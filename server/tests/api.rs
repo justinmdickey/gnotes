@@ -900,6 +900,69 @@ async fn import_zip_of_markdown_folders() {
     assert_eq!(res.status(), 400);
 }
 
+#[tokio::test]
+async fn import_evernote_export() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let enex = include_bytes!("evernote.enex").to_vec();
+    let res = import(&alice, None, vec![("Home Stuff.enex", enex.clone())]).await;
+    assert!(res.status().is_success(), "{}", res.status());
+    let result: Value = res.json().await.unwrap();
+    assert_eq!((result["notes"].as_i64(), result["notebooks"].as_i64(), result["attachments"].as_i64()), (Some(2), Some(1), Some(2)));
+    assert_eq!(result["skipped"], json!([]));
+
+    // The export is a notebook named after its file; notes keep Evernote's titles and times.
+    let tree = alice.get("/tree").await;
+    let notebook = tree["notebooks"].as_array().unwrap().iter().find(|n| n["name"] == "Home Stuff").unwrap().clone();
+    assert_eq!(notebook["id"], result["notebook_id"]);
+    let notes = tree["notes"].as_array().unwrap();
+    let groceries = notes.iter().find(|n| n["title"] == "Groceries").unwrap();
+    assert_eq!(groceries["notebook_id"], notebook["id"]);
+    assert_eq!(groceries["updated_at"], 1_699_261_200_000i64);
+    let created: i64 = sqlx::query_scalar("SELECT created_at FROM notes WHERE id = ?").bind(groceries["id"].as_str()).fetch_one(&server.state.db).await.unwrap();
+    assert_eq!(created, 1_699_194_153_000);
+    let trip = notes.iter().find(|n| n["title"] == "Trip & plans").unwrap();
+    assert_eq!(trip["updated_at"], 1_646_208_000_000i64);
+
+    // The body is Markdown: tags, checkboxes as tasks, a table, the photo inline, a note where an
+    // encrypted part was.
+    let id: Uuid = groceries["id"].as_str().unwrap().parse().unwrap();
+    let body = gnotes_server::rooms::note_body(&server.state, id).await.unwrap();
+    let att = body.split("(att:").nth(1).unwrap().split(')').next().unwrap().to_owned();
+    assert!(body.starts_with("# Groceries\n#home\n\n## This week\n\n- [x] Milk\n- [ ] Eggs & bacon\n\n| Item  | Qty |"), "{body}");
+    assert!(body.contains(&format!("![photo.png](att:{att})")), "{body}");
+    assert!(body.contains("*An encrypted section was skipped"), "{body}");
+    assert!(body.contains("**Bold** and [a link](https://example.com)"), "{body}");
+    let res = alice.http.get(alice.url(&format!("/attachments/{att}"))).send().await.unwrap();
+    assert_eq!(res.headers()["content-type"], "image/png");
+    assert!(res.bytes().await.unwrap().starts_with(b"\x89PNG"));
+    let tasks = alice.get("/tasks").await;
+    let texts: Vec<&str> = tasks["tasks"].as_array().unwrap().iter().filter_map(|t| t["text"].as_str()).collect();
+    assert!(texts.contains(&"Eggs & bacon"), "{tasks}");
+
+    // A file the body never shows is linked at the end, named from its type.
+    let id: Uuid = trip["id"].as_str().unwrap().parse().unwrap();
+    let body = gnotes_server::rooms::note_body(&server.state, id).await.unwrap();
+    assert!(body.starts_with("# Trip & plans\n#travel #big-ideas\n\nPassport, tickets.\n\n- Pack the *charger*\n\n[attachment.pdf](att:"), "{body}");
+
+    // A zip of two exports makes a notebook of each.
+    let zip = zip_of(&[("Work.enex", &enex), ("Play.enex", &enex)]);
+    let result: Value = import(&alice, None, vec![("evernote.zip", zip)]).await.json().await.unwrap();
+    assert_eq!((result["notes"].as_i64(), result["notebooks"].as_i64()), (Some(4), Some(2)));
+    let tree = alice.get("/tree").await;
+    for name in ["Work", "Play"] {
+        let nb = tree["notebooks"].as_array().unwrap().iter().find(|n| n["name"] == name).unwrap();
+        assert!(nb["parent_id"].is_null(), "{name} sits at the top");
+    }
+
+    // A note that can't be read is listed as skipped; the others still come in.
+    let broken = String::from_utf8(enex).unwrap().replacen("<data encoding=\"base64\">", "<data encoding=\"base64\">!!", 1);
+    let result: Value = import(&alice, None, vec![("Broken.enex", broken.into_bytes())]).await.json().await.unwrap();
+    assert_eq!(result["notes"].as_i64(), Some(1));
+    assert_eq!(result["skipped"], json!(["Broken.enex: Groceries"]));
+}
+
 /// A stand-in for an OpenAI-compatible speech-to-text server. Returns its base URL.
 async fn fake_whisper() -> String {
     let fake = axum::Router::new()

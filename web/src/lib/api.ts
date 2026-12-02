@@ -410,7 +410,7 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, data.error ?? "unknown", data.message ?? res.statusText);
     return data as AttachmentMeta;
   },
-  /** Markdown files or zips of them; a zip becomes a notebook. `notebookId` null is the top folder. */
+  /** Markdown files, zips of them or Evernote exports; a zip or an export becomes a notebook. `notebookId` null is the top folder. */
   async importNotes(files: File[], notebookId: string | null): Promise<ImportResult> {
     const form = new FormData();
     if (notebookId) form.append("notebook_id", notebookId);

@@ -233,14 +233,14 @@
       <h2 class="group-title">Notes</h2>
       <ul class="boxed">
         <li>
-          <span class="label">Import notes<span class="dim sub">Markdown files, or a .zip of folders from Obsidian, Bear or another app</span></span>
+          <span class="label">Import notes<span class="dim sub">Markdown files, a .zip from Obsidian or Bear, or Evernote exports (.enex)</span></span>
           <button onclick={() => picker?.click()}>Import…</button>
           <input
             bind:this={picker}
             class="picker"
             type="file"
             multiple
-            accept=".md,.markdown,.txt,.zip,text/markdown,text/plain,application/zip"
+            accept=".md,.markdown,.txt,.zip,.enex,text/markdown,text/plain,application/zip"
             onchange={(e) => {
               const files = [...(e.currentTarget.files ?? [])].filter(importable);
               e.currentTarget.value = "";

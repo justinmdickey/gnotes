@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE en-export SYSTEM "http://xml.evernote.com/pub/evernote-export4.dtd">
+<en-export export-date="20241201T120000Z" application="Evernote" version="10.0">
+<note><title>Groceries</title><created>20231105T142233Z</created><updated>20231106T090000Z</updated><tag>home</tag><note-attributes><author>Test</author></note-attributes><content><![CDATA[<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE en-note SYSTEM "http://xml.evernote.com/pub/enml2.dtd">
+<en-note><h2>This week</h2><div><en-todo checked="true"/>Milk</div><div><en-todo checked="false"/>Eggs &amp; bacon</div><table><tr><th>Item</th><th>Qty</th></tr><tr><td>Flour</td><td>2</td></tr></table><div><en-media hash="274a7d91c96fd99669edcda2c2bc69b7" type="image/png"/></div><en-crypt hint="the usual" cipher="AES" length="128">RU5DMEFCQ0RFRg==</en-crypt><div><b>Bold</b> and <a href="https://example.com">a link</a>&nbsp;here.</div></en-note>]]></content>
+<resource><data encoding="base64">
+iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaqvAAAAH0lEQVR4nGMwSV1CFcQwatCoQaMG
+jRo0atCoQQNvEABA0MlfWKMAmQAAAABJRU5ErkJggg==
+</data><mime>image/png</mime><width>24</width><height>24</height><resource-attributes><file-name>photo.png</file-name></resource-attributes></resource>
+</note>
+<note><title>Trip &amp; plans</title><content><![CDATA[<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE en-note SYSTEM "http://xml.evernote.com/pub/enml2.dtd">
+<en-note><div>Passport, tickets.</div><ul><li>Pack the <i>charger</i></li></ul></en-note>]]></content><created>20220301T080000Z</created><updated>20220302T080000Z</updated><tag>travel</tag><tag>big ideas</tag>
+<resource><data encoding="base64">JVBERi0xLjQKMSAwIG9iajw8L1R5cGUvQ2F0YWxvZy9QYWdlcyAyIDAgUj4+ZW5kb2JqIDIgMCBv
+Ymo8PC9UeXBlL1BhZ2VzL0tpZHNbMyAwIFJdL0NvdW50IDE+PmVuZG9iaiAzIDAgb2JqPDwvVHlw
+ZS9QYWdlL1BhcmVudCAyIDAgUi9NZWRpYUJveFswIDAgNjEyIDc5Ml0vQ29udGVudHMgNCAwIFI+
+PmVuZG9iaiA0IDAgb2JqPDwvTGVuZ3RoIDQ0Pj5zdHJlYW0KQlQgL0YxIDI0IFRmIDcyIDcyMCBU
+ZCAoV2FycmFudHkgY2FyZCkgVGogRVQKZW5kc3RyZWFtIGVuZG9iagp0cmFpbGVyPDwvUm9vdCAx
+IDAgUj4+CiUlRU9GCg==</data><mime>application/pdf</mime><resource-attributes><source-url>file://x</source-url></resource-attributes></resource>
+</note>
+</en-export>

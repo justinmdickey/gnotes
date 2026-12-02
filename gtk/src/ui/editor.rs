@@ -1430,7 +1430,7 @@ impl Editor {
             glib::spawn_future_local(async move {
                 let files = read_uri_list(&d).await;
                 d.finish(if files.is_empty() { gdk::DragAction::empty() } else { gdk::DragAction::COPY });
-                // Markdown and zips are notes to import; anything else goes in this note.
+                // Markdown, zips and Evernote exports are notes to import; anything else goes in this note.
                 let (notes, attach): (Vec<gio::File>, Vec<gio::File>) =
                     files.into_iter().partition(|f| f.basename().is_some_and(|n| super::settings::importable(&n.to_string_lossy())));
                 if !notes.is_empty()

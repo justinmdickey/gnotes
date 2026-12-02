@@ -101,7 +101,7 @@ fn account_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::Prefer
     page.add(&account);
 
     let notes = adw::PreferencesGroup::builder().title("Notes").build();
-    let import = adw::ActionRow::builder().title("Import Notes").subtitle("Markdown files, or a zip of them, as from Obsidian or Bear").build();
+    let import = adw::ActionRow::builder().title("Import Notes").subtitle("Markdown files, a zip from Obsidian or Bear, or Evernote exports (.enex)").build();
     let pick = button("Import…");
     let m = main.clone();
     pick.connect_clicked(move |_| pick_import(&m));
@@ -375,8 +375,8 @@ fn new_key_dialog(main: &Rc<Main>, parent: &adw::PreferencesDialog, reload: Rc<d
 
 pub fn pick_import(main: &Rc<Main>) {
     let filter = gtk::FileFilter::new();
-    filter.set_name(Some("Markdown, text and zip files"));
-    for p in ["*.md", "*.markdown", "*.txt", "*.zip"] {
+    filter.set_name(Some("Markdown, text, zip and Evernote files"));
+    for p in ["*.md", "*.markdown", "*.txt", "*.zip", "*.enex"] {
         filter.add_pattern(p);
     }
     let filters = gio::ListStore::new::<gtk::FileFilter>();
@@ -391,10 +391,10 @@ pub fn pick_import(main: &Rc<Main>) {
     });
 }
 
-/// Whether a file can be imported: Markdown, text, or a zip of them.
+/// Whether a file can be imported: Markdown, text, a zip of them, or an Evernote export.
 pub fn importable(name: &str) -> bool {
     let lower = name.to_lowercase();
-    [".md", ".markdown", ".txt", ".zip"].iter().any(|e| lower.ends_with(e))
+    [".md", ".markdown", ".txt", ".zip", ".enex"].iter().any(|e| lower.ends_with(e))
 }
 
 /// Imports files into the current notebook, as Settings › Import and dropping files on the window do.
@@ -411,7 +411,7 @@ pub async fn import(main: &Rc<Main>, files: Vec<gio::File>) {
         }
     }
     if parts.is_empty() {
-        main.toast("Only Markdown, text and zip files can be imported");
+        main.toast("Only Markdown, text, zip and Evernote (.enex) files can be imported");
         return;
     }
     let (api, folder) = (main.store.api.clone(), main.folder.borrow().clone());

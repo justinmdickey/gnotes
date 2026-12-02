@@ -90,13 +90,14 @@ These copies are for backup and leaving the app. The SQL database and Loro snaps
 
 ### Import
 
-`POST /import` brings existing Markdown in, for moving from Obsidian, Bear or a plain folder. The PWA sends files from Account › Import, or from a drop anywhere on the window into the open folder.
+`POST /import` brings existing notes in, for moving from Obsidian, Bear, Evernote or a plain folder. The PWA sends files from Account › Import, or from a drop anywhere on the window into the open folder.
 
 - A `.zip` becomes a notebook named after its one top folder, or after the zip. Folders inside become notebooks; folders with no notes (e.g. `attachments/`) don't.
 - Loose `.md`/`.txt` files go straight into the target notebook.
 - `![alt](path)`, Obsidian's `![[path]]`, and a plain `[name](path)` to a file in the zip become attachments, of any type. Paths resolve next to the note first, then by file name anywhere in the zip.
 - YAML front matter is dropped; its `title:` is kept. A note whose first line isn't a heading gets `# <file name>` on top, so the list shows a real title.
 - Notes keep the zip's modified times, so an import doesn't flood Recent. Hidden files and folders (`.obsidian`) are ignored; anything else unused is listed as skipped.
+- An Evernote export (`.enex`, alone or in a zip) becomes a notebook named after its file, since the export doesn't name its notebook. `server/src/enex.rs` reads it with a streaming XML reader and turns each note's ENML into Markdown with `htmd`: `# <title>`, a line of `#tags`, checkboxes as `- [ ]` items (so they show in Tasks), tables, links and lists. `<en-media>` points at a resource by the MD5 of its bytes; images become `![name](att:…)`, other files `[name](att:…)`, and files the body never shows are linked at the end. Evernote's created and updated times are kept. An encrypted section becomes a line saying it was skipped, and a note that can't be read is listed as skipped by title.
 - Content is written as a fresh Loro snapshot. Everything lands in one transaction, so a failed import leaves no half-made notebooks.
 
 ## Permissions
@@ -161,7 +162,7 @@ DELETE /shares/:id
 
 POST   /attachments                multipart {note_id, file}   (phase 2)
 GET    /attachments/:id                                        (phase 2)
-POST   /import                     multipart {notebook_id?, file...}: .md, .txt or .zip -> counts, skipped
+POST   /import                     multipart {notebook_id?, file...}: .md, .txt, .zip or .enex -> counts, skipped
 GET    /features                   which optional services are on: transcription, photo_text, summaries,
                                    semantic_search, ask, ...
 

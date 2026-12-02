@@ -12,7 +12,7 @@ Self-hosted Markdown notes with live shared editing. Write on your phone or desk
 - **AI in the note** — summarize it, tidy up its structure, or rewrite it as you ask.
 - **Voice memos & photos** — record a memo and watch it transcribe live; attach a photo and pull out its text.
 - **Works offline, installs as an app** — an installable app that keeps editing with no connection.
-- **Plain Markdown** — every note keeps a plain `.md` copy; import from Obsidian, Bear or a folder.
+- **Plain Markdown** — every note keeps a plain `.md` copy; import from Obsidian, Bear, Evernote or a folder.
 - **Agent API** — let a script or agent read and write your notes with an API key.
 - **GNOME app** — a native GTK client for Linux desktops, with the same live editing and offline copies.
 

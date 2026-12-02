@@ -1377,6 +1377,22 @@ try {
   await alice.evaluate((h) => (location.hash = h), askedNote);
   await alice.waitForFunction(() => document.querySelector(".cm-content")?.innerText.includes("cheese"));
 
+  // An Evernote export picked in Settings becomes a notebook of its notes, with photos and checkboxes.
+  await alice.click("nav button[aria-label='Settings']");
+  const [enexPicker] = await Promise.all([alice.waitForFileChooser(), alice.click(".settings-layer ::-p-text(Import…)")]);
+  await enexPicker.accept([join(root, "server/tests/evernote.enex")]);
+  await alice.waitForFunction(() => document.querySelector(".toast")?.innerText.includes("Imported 2 notes"), { timeout: 10000 });
+  await alice.click(".toast ::-p-text(Show)");
+  await alice.waitForFunction(() => !document.querySelector(".settings-layer") && document.querySelector(".hero h1")?.textContent === "evernote");
+  await alice.click(".pane.list .note-title ::-p-text(Groceries)");
+  await alice.waitForSelector(".cm-attachment img", { timeout: 5000 });
+  check(await alice.evaluate(() => document.querySelector(".cm-content").innerText.includes("Eggs & bacon")), "an imported Evernote note shows its photo and checkboxes");
+  await alice.click("nav .row ::-p-text(Tasks)");
+  await alice.waitForFunction(() => [...document.querySelectorAll(".pane.list .task .text")].some((t) => t.textContent === "Eggs & bacon"), { timeout: 5000 });
+  check(true, "an Evernote checkbox shows in Tasks");
+  await alice.evaluate((h) => (location.hash = h), askedNote);
+  await alice.waitForFunction(() => document.querySelector(".cm-content")?.innerText.includes("cheese"));
+
   // A zip picked in Settings becomes a notebook with its folders inside, and the toast's Show opens it.
   const beforeImport = await alice.evaluate(() => location.hash);
   const vault = join(data, "vault");

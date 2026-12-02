@@ -192,7 +192,7 @@ impl Main {
         window.add_breakpoint(bp);
 
         main.add_actions();
-        // Markdown files or zips dropped anywhere but a note are imported into the current notebook.
+        // Markdown files, zips or Evernote exports dropped anywhere but a note are imported into the current notebook.
         // Read as text/uri-list by hand, as a note's own drop is: see Editor.
         let target = gtk::DropTargetAsync::new(Some(gtk::gdk::ContentFormats::new(&["text/uri-list"])), gtk::gdk::DragAction::COPY);
         target.connect_drag_enter(|_, _, _, _| gtk::gdk::DragAction::COPY);

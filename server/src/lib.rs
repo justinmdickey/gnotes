@@ -6,6 +6,7 @@ pub mod attachments;
 pub mod authors;
 pub mod auth;
 pub mod chat;
+pub mod enex;
 pub mod error;
 pub mod export;
 pub mod import;

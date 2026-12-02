@@ -1,4 +1,4 @@
-//! Bringing existing Markdown notes in: a zip of folders, or loose .md files. See "Import" in docs/DESIGN.md.
+//! Bringing existing notes in: a zip of folders, loose .md files, or Evernote exports (.enex). See "Import" in docs/DESIGN.md.
 
 use std::{
     collections::HashMap,
@@ -35,6 +35,8 @@ struct Doc {
     stem: String,
     text: String,
     modified: Option<i64>,
+    /// When it was written, where the source says (Evernote does); otherwise `modified`.
+    created: Option<i64>,
 }
 
 #[derive(Default)]
@@ -42,6 +44,8 @@ struct Unpacked {
     docs: Vec<Doc>,
     /// Everything else, by full path, for resolving image links.
     files: HashMap<String, Vec<u8>>,
+    /// File types the source states, by path; others go by the file's extension.
+    mimes: HashMap<String, String>,
     skipped: Vec<String>,
 }
 
@@ -84,6 +88,27 @@ pub struct ImportResult {
 fn is_note(name: &str) -> bool {
     let lower = name.to_lowercase();
     lower.ends_with(".md") || lower.ends_with(".markdown") || lower.ends_with(".txt")
+}
+
+fn is_enex(name: &str) -> bool {
+    name.to_lowercase().ends_with(".enex")
+}
+
+impl Unpacked {
+    /// Adds an Evernote export as a notebook named after the file, inside the folders `dir`.
+    fn add_enex(&mut self, mut dir: Vec<String>, name: &str, bytes: &[u8]) {
+        dir.push(stem(name));
+        let export = crate::enex::parse(bytes, name);
+        for note in export.notes {
+            for f in note.files {
+                let path = [dir.join("/"), f.path].join("/");
+                self.mimes.insert(path.clone(), f.mime);
+                self.files.insert(path, f.bytes);
+            }
+            self.docs.push(Doc { dir: dir.clone(), stem: note.title, text: note.body, modified: note.updated.or(note.created), created: note.created });
+        }
+        self.skipped.extend(export.skipped);
+    }
 }
 
 fn stem(name: &str) -> String {
@@ -135,12 +160,18 @@ fn unzip(bytes: Vec<u8>, zip_name: &str) -> Result<Unpacked, AppError> {
         entries.iter().all(|(p, _, _)| p.len() > 1 && p[0] == first[0])
     });
     for (mut parts, data, modified) in entries {
+        // An export inside the zip is a notebook of its own, where the zip has it.
+        if parts.last().is_some_and(|n| is_enex(n)) {
+            let name = parts.pop().unwrap_or_default();
+            out.add_enex(parts, &name, &data);
+            continue;
+        }
         if !wrapped {
             parts.insert(0, stem(zip_name));
         }
         let name = parts.pop().unwrap_or_default();
         if is_note(&name) {
-            out.docs.push(Doc { dir: parts, stem: stem(&name), text: text(&data), modified });
+            out.docs.push(Doc { dir: parts, stem: stem(&name), text: text(&data), modified, created: None });
         } else {
             parts.push(name);
             out.files.insert(parts.join("/"), data);
@@ -256,8 +287,9 @@ fn note_body(doc: &Doc, link: &mut impl FnMut(&str) -> Option<String>) -> String
     }
 }
 
-/// `POST /import`, multipart with an optional `notebook_id` then one or more `file`s (.zip, .md, .txt).
-/// A zip becomes a notebook with its folders as notebooks inside; loose files land in the target notebook.
+/// `POST /import`, multipart with an optional `notebook_id` then one or more `file`s (.zip, .md, .txt, .enex).
+/// A zip becomes a notebook with its folders as notebooks inside; loose files land in the target notebook;
+/// each Evernote export becomes a notebook named after its file.
 pub async fn import(
     State(state): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -267,6 +299,7 @@ pub async fn import(
     let mut target: Option<String> = None;
     let mut loose = Unpacked::default();
     let mut zips = Vec::new();
+    let mut enexes = Vec::new();
     while let Some(field) = form.next_field().await.map_err(|e| bad(&e.body_text()))? {
         match field.name() {
             Some("notebook_id") => {
@@ -280,8 +313,10 @@ pub async fn import(
                 let bytes = field.bytes().await.map_err(|e| bad(&e.body_text()))?.to_vec();
                 if name.to_lowercase().ends_with(".zip") || bytes.starts_with(b"PK\x03\x04") {
                     zips.push((name, bytes));
+                } else if is_enex(&name) {
+                    enexes.push((name, bytes));
                 } else if is_note(&name) {
-                    loose.docs.push(Doc { dir: Vec::new(), stem: stem(&name), text: text(&bytes), modified: None });
+                    loose.docs.push(Doc { dir: Vec::new(), stem: stem(&name), text: text(&bytes), modified: None, created: None });
                 } else {
                     loose.skipped.push(name);
                 }
@@ -294,8 +329,22 @@ pub async fn import(
         let unpacked = tokio::task::spawn_blocking(move || unzip(bytes, &name)).await.map_err(anyhow::Error::from)??;
         batches.push(unpacked);
     }
+    for (name, bytes) in enexes {
+        let unpacked = tokio::task::spawn_blocking(move || {
+            let mut out = Unpacked::default();
+            out.add_enex(Vec::new(), &name, &bytes);
+            out
+        })
+        .await
+        .map_err(anyhow::Error::from)?;
+        batches.push(unpacked);
+    }
     if batches.iter().all(|b| b.docs.is_empty()) {
-        return Err(bad("No Markdown notes found. Import .md files, or a .zip of folders with .md files."));
+        let skipped: Vec<String> = batches.iter().flat_map(|b| b.skipped.iter().cloned()).collect();
+        if !skipped.is_empty() && skipped.iter().any(|s| s.contains(": ")) {
+            return Err(AppError::BadRequest(format!("No notes could be read. Skipped: {}", skipped.join(", "))));
+        }
+        return Err(bad("No notes found. Import .md files, a .zip of folders with .md files, or Evernote exports (.enex)."));
     }
 
     let owner = match &target {
@@ -350,6 +399,7 @@ pub async fn import(
             });
             let (title, preview) = summarize(&body);
             let when = doc.modified.unwrap_or(now);
+            let created = doc.created.unwrap_or(when);
             sqlx::query(
                 "INSERT INTO notes (id, owner_id, notebook_id, title, preview, created_at, updated_at)
                  VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -359,7 +409,7 @@ pub async fn import(
             .bind(&parent)
             .bind(&title)
             .bind(&preview)
-            .bind(when)
+            .bind(created)
             .bind(when)
             .execute(&mut *tx)
             .await?;
@@ -371,7 +421,7 @@ pub async fn import(
                 let bytes = &batch.files[&path];
                 let sha = store_blob(&state, bytes).await?;
                 let filename = clean_filename(&path);
-                let mime = mime_for(&path).unwrap_or("application/octet-stream");
+                let mime = batch.mimes.get(&path).map(String::as_str).or_else(|| mime_for(&path)).unwrap_or("application/octet-stream");
                 sqlx::query(
                     "INSERT INTO attachments (id, note_id, uploader_id, filename, mime, size, sha256, created_at)
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -416,7 +466,7 @@ mod tests {
     use super::*;
 
     fn body(stem: &str, text: &str) -> String {
-        let doc = Doc { dir: Vec::new(), stem: stem.into(), text: text.into(), modified: None };
+        let doc = Doc { dir: Vec::new(), stem: stem.into(), text: text.into(), modified: None, created: None };
         note_body(&doc, &mut |t| match t {
             "img.png" => Some("ID".to_owned()),
             "manual.pdf" => Some("PDF".to_owned()),
