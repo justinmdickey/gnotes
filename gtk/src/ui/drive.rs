@@ -303,6 +303,13 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
                 e.press_enter();
             }
         }
+        "backspace" | "delete" => {
+            if let Some(e) = editor() {
+                for _ in 0..arg.parse().unwrap_or(1) {
+                    e.press_delete(cmd == "backspace");
+                }
+            }
+        }
         "undo" | "redo" => {
             if let Some(e) = editor() {
                 e.run_undo(cmd == "redo");

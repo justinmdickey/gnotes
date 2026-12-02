@@ -92,6 +92,13 @@ open recent
 wait-list Snippets
 new-note
 type Fresh idea
+type \\n- one\\ntwo
+backspace 4
+dump ${f("bs-item.json")}
+backspace 1
+dump ${f("bs-join.json")}
+backspace 5
+dump ${f("bs-back.json")}
 signal ${f("fresh")}
 wait-file ${f("fresh-checked")}
 type \\n[[Groceries|the list]]
@@ -160,6 +167,9 @@ try {
   signal("garden");
   await waitFile("fresh");
   check("a notebook made elsewhere appears without a restart", true);
+  check("Backspace at the start of a list item removes its bullet", dump("bs-item.json").text === "Fresh idea\n- one\n", dump("bs-item.json").text);
+  check("the next Backspace joins the line above", dump("bs-join.json").text === "Fresh idea\n- one", dump("bs-join.json").text);
+  check("Backspace takes a list item back to nothing, a visible piece at a time", dump("bs-back.json").text === "Fresh idea", dump("bs-back.json").text);
   d = dump("viewer.json");
   check("a note shared to view is read-only", d.editable === false && /read this note/.test(d.banner ?? ""), d);
   check("search lists notes by a word in them", true);

@@ -331,6 +331,57 @@ pub fn continue_prefix(line: &str) -> Option<String> {
     Some(prefix.to_owned())
 }
 
+/// The block marker on line `n` of `lines`, in characters; 0 inside a fenced code block, where text is literal.
+fn marker_chars(lines: &[&str], n: usize) -> usize {
+    let fences = lines[..n].iter().filter(|l| l.trim_start().starts_with("```") || l.trim_start().starts_with("~~~")).count();
+    if fences % 2 == 1 {
+        return 0;
+    }
+    line_prefix(lines[n]).chars().count()
+}
+
+/// What Backspace at `cursor` (in characters) deletes when it isn't one plain character, as a
+/// character range: at the start of a heading, list item, checkbox or quote its marker, so the line
+/// turns plain; just before one, the line break and the marker, joining the line above. Like a word
+/// processor, a press never goes on a marker the reader can't see.
+pub fn backspace(text: &str, cursor: usize) -> Option<(usize, usize)> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut start = 0;
+    for (n, line) in lines.iter().enumerate() {
+        let len = line.chars().count();
+        if cursor <= start + len {
+            let marker = marker_chars(&lines, n);
+            return match marker {
+                0 => None,
+                _ if cursor == start + marker => Some((start, start + marker)),
+                _ if cursor == start && n > 0 => Some((start - 1, start + marker)),
+                _ => None,
+            };
+        }
+        start += len + 1;
+    }
+    None
+}
+
+/// What Delete at `cursor` deletes when it ends a line and the next has a marker: the line break and
+/// the marker, so "a" and "- b" make "ab".
+pub fn delete_forward(text: &str, cursor: usize) -> Option<(usize, usize)> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let mut start = 0;
+    for (n, line) in lines.iter().enumerate() {
+        let end = start + line.chars().count();
+        if cursor <= end {
+            if cursor != end || n + 1 == lines.len() {
+                return None;
+            }
+            let marker = marker_chars(&lines, n + 1);
+            return (marker > 0).then_some((end, end + 1 + marker));
+        }
+        start = end + 1;
+    }
+    None
+}
+
 /// The first `@YYYY-MM-DD` standing on its own in `line`: where its `@` is, in bytes, and the date.
 /// The same form the server reads as a task's due date (server/src/tasks.rs).
 fn due_in(line: &str) -> Option<(usize, &str)> {
@@ -363,6 +414,19 @@ mod tests {
         assert!(t.contains(&("*it*".into(), "italic")));
         assert!(t.contains(&("`code`".into(), "code")));
         assert!(t.contains(&("~~gone~~".into(), "strike")));
+    }
+
+    #[test]
+    fn backspace_deletes_what_shows() {
+        let t = "Title\n- one\n## Two\n```\n- code\n```";
+        assert_eq!(backspace(t, 8), Some((6, 8)), "at an item's text: its bullet");
+        assert_eq!(backspace(t, 6), Some((5, 8)), "before a bullet: the break and the bullet");
+        assert_eq!(backspace(t, 15), Some((12, 15)), "at a heading's text: its hashes");
+        assert_eq!(backspace(t, 9), None, "inside the text: one character");
+        assert_eq!(backspace(t, 5), None, "a plain line");
+        assert_eq!(backspace(t, 25), None, "code stays literal");
+        assert_eq!(delete_forward(t, 5), Some((5, 8)), "Delete joins the next item without its bullet");
+        assert_eq!(delete_forward(t, 9), None);
     }
 
     #[test]

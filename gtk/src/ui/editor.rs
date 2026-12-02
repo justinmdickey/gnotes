@@ -1487,7 +1487,27 @@ impl Editor {
         if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) && !shift && self.can_edit() && self.continue_list() {
             return stop;
         }
+        if matches!(key, gdk::Key::BackSpace | gdk::Key::Delete | gdk::Key::KP_Delete) && self.can_edit() && self.delete_marker(key == gdk::Key::BackSpace) {
+            return stop;
+        }
         glib::Propagation::Proceed
+    }
+
+    /// Backspace (or Delete, forward) by what shows: a heading's or list item's marker goes with the
+    /// line break next to it or on its own, never one hidden character at a time. False when the key
+    /// should just delete a character.
+    fn delete_marker(&self, backward: bool) -> bool {
+        let buffer = &self.buffer;
+        if buffer.has_selection() {
+            return false;
+        }
+        let text = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true);
+        let cursor = buffer.iter_at_mark(&buffer.get_insert()).offset() as usize;
+        let range = if backward { markdown::backspace(&text, cursor) } else { markdown::delete_forward(&text, cursor) };
+        let Some((from, to)) = range else { return false };
+        self.edit(|b| b.delete(&mut b.iter_at_offset(from as i32), &mut b.iter_at_offset(to as i32)));
+        self.view.scroll_mark_onscreen(&buffer.get_insert());
+        true
     }
 
     /// Enter in a list item starts the next one; Enter on an empty item ends the list.
@@ -3161,6 +3181,22 @@ impl Editor {
     pub fn press_enter(&self) {
         if !self.continue_list() {
             self.buffer.insert_interactive_at_cursor("\n", self.view.is_editable());
+        }
+    }
+
+    /// Backspace, or Delete with `backward` false, at the cursor.
+    pub fn press_delete(&self, backward: bool) {
+        if self.delete_marker(backward) {
+            return;
+        }
+        let b = &self.buffer;
+        let mut at = b.iter_at_mark(&b.get_insert());
+        if backward {
+            b.backspace(&mut at, true, self.view.is_editable());
+        } else {
+            let mut end = at;
+            end.forward_char();
+            b.delete_interactive(&mut at, &mut end, self.view.is_editable());
         }
     }
 
