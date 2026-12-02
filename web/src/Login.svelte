@@ -29,7 +29,9 @@
       app.signedOutReason = "";
     } catch (err) {
       if (setup) error = err instanceof ApiError ? err.message : "Couldn't reach the server";
-      else error = err instanceof ApiError && err.status === 401 ? "Wrong username or password" : "Couldn't reach the server";
+      else if (err instanceof ApiError && err.status === 401) error = "Wrong username or password";
+      else if (err instanceof ApiError && err.status === 429) error = err.message;
+      else error = "Couldn't reach the server";
     } finally {
       busy = false;
     }

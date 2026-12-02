@@ -178,12 +178,20 @@ pub async fn login(
     .fetch_optional(&state.db)
     .await?;
 
+    let name = body.username.trim().to_lowercase();
+    let ip = crate::throttle::client_ip(&headers);
+    if state.login_throttle.blocked(&name, ip.as_deref()) {
+        return Err(AppError::TooManyAttempts);
+    }
     let Some((id, username, display_name, is_admin, scribe_access, password_hash)) = row else {
+        state.login_throttle.failed(&name, ip.as_deref());
         return Err(AppError::Unauthorized);
     };
     if !verify_password(body.password, password_hash).await? {
+        state.login_throttle.failed(&name, ip.as_deref());
         return Err(AppError::Unauthorized);
     }
+    state.login_throttle.succeeded(&name);
 
     let jar = start_session(&state, &id, &headers, jar).await?;
     Ok((jar, Json(User { id, username, display_name, is_admin, scribe_access })))

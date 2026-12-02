@@ -31,6 +31,7 @@ pub async fn start(dir: &Path, name: &str) -> anyhow::Result<(Api, User)> {
         // No web app: the GTK app is the only client.
         web_dir: dir.join("no-web"),
         public_url: None,
+        extra_origins: vec![],
         whisper: None,
         vision: None,
         summary: None,

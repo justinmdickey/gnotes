@@ -19,6 +19,8 @@ pub enum AppError {
     /// Also used when the caller has no access, so hidden items don't leak.
     NotFound,
     Conflict(String),
+    /// Too many wrong passwords; try again later.
+    TooManyAttempts,
     /// The chat service answered 400 to a request that offered tools; fall back to answer-only.
     ToolsRejected,
     Internal(anyhow::Error),
@@ -38,6 +40,11 @@ impl IntoResponse for AppError {
             AppError::NotAllowed(m) => (StatusCode::FORBIDDEN, "forbidden", m),
             AppError::NotFound => (StatusCode::NOT_FOUND, "not_found", "Not found".into()),
             AppError::Conflict(m) => (StatusCode::CONFLICT, "conflict", m),
+            AppError::TooManyAttempts => (
+                StatusCode::TOO_MANY_REQUESTS,
+                "too_many_attempts",
+                "Too many wrong passwords. Try again in 15 minutes.".into(),
+            ),
             AppError::ToolsRejected => (StatusCode::CONFLICT, "conflict", "The chat service doesn't support tools".into()),
             AppError::Internal(e) => {
                 tracing::error!("internal error: {e:#}");

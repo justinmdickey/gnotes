@@ -67,6 +67,12 @@ Gnotes is now at `https://<machine>.<tailnet>.ts.net`. Set `GNOTES_PUBLIC_URL` t
 
 Once it's set, opening Gnotes at another address (e.g. `http://192.168.1.10:8080`) loads the app, but live editing won't connect. Use the public address.
 
+Serving the same Gnotes at a second address too (say a LAN name and an internet name)? List the others in `GNOTES_EXTRA_ORIGINS`.
+
+### Facing the internet
+
+Only people with an invite link can make an account, and each sees only their own notes and what's shared with them. Wrong passwords are limited: 5 for one username, or 20 from one address across usernames, lock it for 15 minutes from the last try. The address comes from `CF-Connecting-IP`, `X-Forwarded-For` or `X-Real-IP`, so put Gnotes behind a proxy that sets one, and don't expose its port directly.
+
 ## Configuration
 
 Settings are environment variables, e.g. `docker run -e GNOTES_PUBLIC_URL=https://notes.example.com`.
@@ -74,6 +80,7 @@ Settings are environment variables, e.g. `docker run -e GNOTES_PUBLIC_URL=https:
 | Variable | Default | What it does |
 |---|---|---|
 | `GNOTES_PUBLIC_URL` | unset | The address people open. See [above](#what-gnotes_public_url-does). |
+| `GNOTES_EXTRA_ORIGINS` | unset | Other addresses the same server is opened at, comma-separated, e.g. `https://notes.example.com`. Live editing accepts them too. |
 | `GNOTES_DATA_DIR` | `/data` in Docker, `./data` otherwise | Where the database, attachments and Markdown copies live. |
 | `GNOTES_BIND` | `0.0.0.0:8080` | Address and port to listen on. |
 | `GNOTES_WEB_DIR` | `/app/web` in Docker, `./web/dist` otherwise | The built web app the server hands out. |

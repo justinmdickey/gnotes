@@ -38,7 +38,7 @@ pub(crate) fn origin_allowed(state: &AppState, headers: &HeaderMap) -> bool {
         return true;
     };
     if let Some(public) = &state.config.public_url {
-        return origin == public.trim_end_matches('/');
+        return origin == public.trim_end_matches('/') || state.config.extra_origins.iter().any(|o| o == origin);
     }
     let host = headers.get(HOST).and_then(|v| v.to_str().ok()).unwrap_or_default();
     origin.split_once("://").is_some_and(|(_, rest)| rest == host)

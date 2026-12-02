@@ -20,6 +20,7 @@ pub mod settings;
 pub mod shares;
 pub mod summary;
 pub mod tasks;
+pub mod throttle;
 pub mod tidy;
 pub mod tree;
 pub mod util;
@@ -56,6 +57,9 @@ pub struct Config {
     pub web_dir: PathBuf,
     /// e.g. `https://notes.example.com`. Enables Secure cookies and pins the websocket Origin.
     pub public_url: Option<String>,
+    /// More origins the websocket accepts besides `public_url`, e.g. a second hostname for the same
+    /// server. From `GNOTES_EXTRA_ORIGINS`, comma-separated.
+    pub extra_origins: Vec<String>,
     /// Default speech-to-text for voice notes, from env. An admin's saved setting overrides it.
     pub whisper: Option<WhisperConfig>,
     /// Default photo reading, from env. An admin's saved setting overrides it.
@@ -105,6 +109,12 @@ impl Config {
                 .context("GNOTES_BIND must be host:port")?,
             web_dir: env::var("GNOTES_WEB_DIR").unwrap_or_else(|_| "./web/dist".into()).into(),
             public_url: env::var("GNOTES_PUBLIC_URL").ok().filter(|s| !s.is_empty()),
+            extra_origins: env::var("GNOTES_EXTRA_ORIGINS")
+                .unwrap_or_default()
+                .split(',')
+                .map(|s| s.trim().trim_end_matches('/').to_owned())
+                .filter(|s| !s.is_empty())
+                .collect(),
             whisper: env::var("GNOTES_WHISPER_URL").ok().filter(|s| !s.is_empty()).map(|url| WhisperConfig {
                 url,
                 model: env::var("GNOTES_WHISPER_MODEL").unwrap_or_else(|_| "whisper-1".into()),
@@ -142,6 +152,8 @@ pub struct AppState {
     pub export: Arc<export::Exporter>,
     /// Keeps the notes' embeddings for semantic search up to date.
     pub embedder: Arc<semantic::Embedder>,
+    /// Locks out password guessing.
+    pub login_throttle: Arc<throttle::LoginThrottle>,
 }
 
 impl AppState {
@@ -271,6 +283,7 @@ pub async fn build(config: Config) -> anyhow::Result<AppState> {
         rooms: Default::default(),
         hub: Default::default(),
         export: Default::default(),
+        login_throttle: Default::default(),
         http: reqwest::Client::builder().timeout(Duration::from_secs(300)).build()?,
     };
     search::backfill(&state).await?;

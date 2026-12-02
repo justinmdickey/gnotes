@@ -32,6 +32,7 @@ async fn start_with(dir: &TempDir, whisper: Option<WhisperConfig>) -> Server {
         bind: "127.0.0.1:0".parse().unwrap(),
         web_dir: dir.path().join("web"),
         public_url: None,
+        extra_origins: vec![],
         whisper,
     };
     let state = build(config).await.unwrap();
@@ -272,14 +273,17 @@ async fn login_me_logout() {
         .unwrap();
     assert_eq!(bad.status(), 401);
 
-    // A burst of bad logins queues for the few password checks that run at once, and every one is still answered.
+    // A burst of bad logins queues for the few password checks that run at once, and every one is
+    // still answered: wrong, or locked once the username has had too many. On someone else's account,
+    // so alice can still log in below.
+    auth::create_user(&server.state.db, "bob", "Bob", "password123", false).await.unwrap();
     let burst = (0..40).map(|_| {
         http.post(format!("http://{}/api/auth/login", server.base))
-            .json(&json!({ "username": "alice", "password": "wrong-password" }))
+            .json(&json!({ "username": "bob", "password": "wrong-password" }))
             .send()
     });
     for res in futures_util::future::join_all(burst).await {
-        assert_eq!(res.unwrap().status(), 401);
+        assert!(matches!(res.unwrap().status().as_u16(), 401 | 429));
     }
 
     let alice = login(&server.base, "alice").await;
@@ -291,6 +295,39 @@ async fn login_me_logout() {
     alice.post("/auth/logout", json!({})).await;
     let res = alice.http.get(alice.url("/me")).header("cookie", &alice.cookie).send().await.unwrap();
     assert_eq!(res.status(), 401, "the session must be gone server-side, not just the cookie");
+}
+
+#[tokio::test]
+async fn wrong_passwords_lock_the_username_then_the_address() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let http = reqwest::Client::new();
+    let url = format!("http://{}/api/auth/login", server.base);
+    auth::create_user(&server.state.db, "alice", "Alice", "password123", true).await.unwrap();
+    auth::create_user(&server.state.db, "bob", "Bob", "password123", false).await.unwrap();
+    let try_login = |user: &str, password: &str, ip: &str| {
+        http.post(&url)
+            .header("cf-connecting-ip", ip)
+            .json(&json!({ "username": user, "password": password }))
+            .send()
+    };
+
+    for _ in 0..gnotes_server::throttle::PER_USER {
+        assert_eq!(try_login("alice", "wrong-password", "203.0.113.1").await.unwrap().status(), 401);
+    }
+    // Locked: even the right password is refused, from any address, so guessing can't get through.
+    assert_eq!(try_login("alice", "password123", "203.0.113.1").await.unwrap().status(), 429);
+    assert_eq!(try_login("alice", "password123", "198.51.100.7").await.unwrap().status(), 429);
+    // Other people are unaffected.
+    assert_eq!(try_login("bob", "password123", "203.0.113.1").await.unwrap().status(), 200);
+
+    // Spraying many usernames from one address locks the address.
+    for i in 0..gnotes_server::throttle::PER_IP {
+        let status = try_login(&format!("guess{i}"), "x", "192.0.2.9").await.unwrap().status();
+        assert_eq!(status, 401);
+    }
+    assert_eq!(try_login("bob", "password123", "192.0.2.9").await.unwrap().status(), 429);
+    assert_eq!(try_login("bob", "password123", "203.0.113.1").await.unwrap().status(), 200);
 }
 
 #[tokio::test]
