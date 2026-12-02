@@ -9,7 +9,7 @@
   import { EphemeralStore, LoroDoc, UndoManager, type VersionVector } from "loro-crdt";
   import { LoroExtensions, getCursorEphemeralKey, getUserEphemeralKey } from "loro-codemirror";
   import { api, type Role } from "./lib/api";
-  import { activeFormats, formatKeymap, type Block, type Inline } from "./lib/format";
+  import { activeFormats, deleteKeymap, formatKeymap, type Block, type Inline } from "./lib/format";
   import Icon from "./lib/Icon.svelte";
   import { codeBlocks } from "./lib/codeBlocks";
   import { linkClicks, livePreview, setWikiNotes } from "./lib/livePreview";
@@ -498,6 +498,7 @@
           dropFiles,
           EditorView.lineWrapping,
           steps.keymap,
+          deleteKeymap,
           keymap.of([...formatKeymap, ...defaultKeymap]),
           // While typing, the text moves up a line at a time to keep this much room below the
           // cursor, so the line being written never touches the format bar or keyboard.

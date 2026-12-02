@@ -553,6 +553,30 @@ try {
   const ticked = await alice.evaluate(() => document.querySelector(".cm-content").cmTile.root.view.state.doc.toString());
   check(ticked.includes("- [ ] jam\n- [x] butter"), `a ticked item sinks below the open ones in its list (${JSON.stringify(ticked.slice(-40))})`);
 
+  // Backspace deletes what you see: a list item's text, then its bullet, then the line break.
+  const doc = () => alice.evaluate(() => document.querySelector(".cm-content").cmTile.root.view.state.doc.toString());
+  await alice.click(".cm-content");
+  await alice.keyboard.down("Control");
+  await alice.keyboard.press("End");
+  await alice.keyboard.up("Control");
+  await alice.keyboard.type("\n- one\ntwo");
+  for (let i = 0; i < 4; i++) await alice.keyboard.press("Backspace");
+  check((await doc()) === `${ticked}\n- one\n`, "Backspace at the start of a list item removes its bullet");
+  await alice.keyboard.press("Backspace");
+  check((await doc()) === `${ticked}\n- one`, "the next Backspace joins the line above");
+  await alice.keyboard.press("Home");
+  await alice.keyboard.press("Backspace");
+  check((await doc()) === `${ticked}one`, "Backspace before a list item joins it to the line above without its bullet");
+  await alice.keyboard.press("End");
+  for (let i = 0; i < 3; i++) await alice.keyboard.press("Backspace");
+  await alice.keyboard.type("\n- one");
+  await alice.keyboard.press("Home");
+  await alice.keyboard.press("ArrowLeft");
+  await alice.keyboard.press("Delete");
+  check((await doc()) === `${ticked}one`, `Delete at the end of a line joins the next one without its bullet (${JSON.stringify((await doc()).slice(-20))})`);
+  for (let i = 0; i < 3; i++) await alice.keyboard.press("Delete");
+  check((await doc()) === ticked, "the note is back as it was");
+
   // ---- Tables and kanban boards (lib/tables.ts, lib/kanban.ts) ----
   // Alice builds both in a new note; Bob, who can only view it, watches them change live.
   const markdown = (page) => page.evaluate(() => document.querySelector(".cm-content").cmTile.root.view.state.doc.toString());

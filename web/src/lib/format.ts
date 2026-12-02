@@ -1,7 +1,7 @@
 // Formatting commands for the toolbar and shortcuts. They edit the Markdown directly.
 import { syntaxTree } from "@codemirror/language";
-import { EditorSelection, type EditorState } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
+import { EditorSelection, Prec, type EditorState } from "@codemirror/state";
+import { keymap, type EditorView } from "@codemirror/view";
 import { EMBED } from "./attachments";
 
 export type Block = "title" | "heading" | "subheading" | "body" | "check" | "bullet" | "number" | "quote";
@@ -123,3 +123,54 @@ export const formatKeymap = [
   { key: "Mod-Shift-7", run: (v: EditorView) => setBlock(v, "number") },
   { key: "Mod-Shift-8", run: (v: EditorView) => setBlock(v, "bullet") },
 ];
+
+/** The hidden block marker that starts line `n`, or 0 in code and on photo lines, where text is literal. */
+function markerLength(state: EditorState, n: number): number {
+  const line = state.doc.line(n);
+  if (EMBED.test(line.text)) return 0;
+  for (let node: { name: string; parent: unknown } | null = syntaxTree(state).resolveInner(line.from, 1); node; node = node.parent as typeof node) {
+    if (node.name === "FencedCode" || node.name === "CodeBlock") return 0;
+  }
+  return blockOf(line.text).prefixLength;
+}
+
+/**
+ * Backspace deletes what you see, like a word processor. At the start of a heading, list item,
+ * checkbox or quote it first turns the line back into plain text; at the start of a plain line it
+ * joins the line above. Never spends a press on a marker the reader can't see.
+ */
+function deleteBackward(view: EditorView): boolean {
+  const { state } = view;
+  const sel = state.selection.main;
+  if (!sel.empty || state.selection.ranges.length > 1) return false;
+  const line = state.doc.lineAt(sel.head);
+  const marker = markerLength(state, line.number);
+  if (!marker) return false;
+  let change: { from: number; to: number };
+  if (sel.head === line.from + marker) change = { from: line.from, to: line.from + marker };
+  else if (sel.head === line.from && line.number > 1) change = { from: line.from - 1, to: line.from + marker };
+  else return false;
+  view.dispatch({ changes: change, selection: { anchor: change.from }, scrollIntoView: true, userEvent: "delete.backward" });
+  return true;
+}
+
+/** Delete at the end of a line joins the next one without its marker, so "a" and "- b" make "ab". */
+function deleteForward(view: EditorView): boolean {
+  const { state } = view;
+  const sel = state.selection.main;
+  if (!sel.empty || state.selection.ranges.length > 1) return false;
+  const line = state.doc.lineAt(sel.head);
+  if (sel.head !== line.to || line.number === state.doc.lines) return false;
+  const marker = markerLength(state, line.number + 1);
+  if (!marker) return false;
+  view.dispatch({ changes: { from: line.to, to: line.to + 1 + marker }, scrollIntoView: true, userEvent: "delete.forward" });
+  return true;
+}
+
+/** Above lang-markdown's own Backspace, which turns a list marker into invisible spaces. */
+export const deleteKeymap = Prec.highest(
+  keymap.of([
+    { key: "Backspace", run: deleteBackward },
+    { key: "Delete", run: deleteForward },
+  ]),
+);
