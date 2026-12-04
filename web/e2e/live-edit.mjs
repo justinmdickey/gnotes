@@ -1097,58 +1097,6 @@ try {
   await alice.waitForFunction(() => !document.querySelector("[role=menuitem]"));
   check(true, "tapping outside closes the note's actions");
 
-  // History: the note's past versions, one entry per editing session. A fresh note shared with Bob
-  // keeps whose text is whose clear: Alice's first session, Bob's edit, then more from Alice.
-  await alice.click(".pane.editor header button[aria-label='New note']");
-  await alice.waitForSelector(".cm-content[contenteditable=true]");
-  await alice.click(".cm-content");
-  await alice.keyboard.type("# History check\nFirst version");
-  const histId = await alice.evaluate(() => location.hash.split("/note/")[1]);
-  await alice.click("button[aria-label='Share']");
-  await alice.waitForSelector("dialog button.add");
-  await alice.evaluate(() => [...document.querySelectorAll("dialog li")].find((li) => li.textContent.includes("Bob")).querySelector("button.add").click());
-  await alice.waitForFunction(() => [...document.querySelectorAll("dialog li")].some((li) => li.textContent.includes("Bob") && li.querySelector("select")));
-  await alice.click("dialog .actions button");
-  await closed(alice);
-  await bob.evaluate((id) => (location.hash = `#/shared/note/${id}`), histId);
-  await bob.waitForSelector(".cm-content[contenteditable=true]");
-  await bob.click(".cm-content");
-  await bob.keyboard.down("Control");
-  await bob.keyboard.press("End");
-  await bob.keyboard.up("Control");
-  await bob.keyboard.type("\nBob was here");
-  await new Promise((r) => setTimeout(r, 600));
-  await alice.click(".cm-content");
-  await alice.keyboard.down("Control");
-  await alice.keyboard.press("End");
-  await alice.keyboard.up("Control");
-  await alice.keyboard.type("\nMore from Alice");
-  await new Promise((r) => setTimeout(r, 600));
-  await noteAction(alice, "History");
-  await alice.waitForSelector("dialog .boxed-list .row");
-  const histRows = await alice.evaluate(() => [...document.querySelectorAll("dialog .boxed-list .row")].map((b) => b.textContent.trim()));
-  check(histRows.length >= 3 && histRows.some((r) => r.includes("Bob")), `History lists Current and the note's saved versions, by who made them (${histRows.join(" | ")})`);
-  // The earliest entry is Alice's first session; restoring it puts the note back to that text.
-  await alice.evaluate(() => [...document.querySelectorAll("dialog .boxed-list .row")].at(-1).click());
-  await alice.waitForSelector("dialog .version-text");
-  check(
-    await alice.evaluate(() => document.querySelector("dialog .version-text").textContent.trim() === "# History check\nFirst version"),
-    "an older version shows the note as it was then, read-only",
-  );
-  await alice.click("dialog ::-p-text(Restore This Version)");
-  await closed(alice);
-  await alice.waitForFunction(() => [...document.querySelectorAll(".toast")].some((t) => t.textContent.includes("Version restored")), { timeout: 5000 });
-  await alice.waitForFunction(() => document.querySelector(".cm-content").cmTile.root.view.state.doc.toString() === "# History check\nFirst version", { timeout: 5000 });
-  check(true, "Restore This Version makes the old text the note's current text, as a new edit");
-  // The note has served its purpose: trash it for good and get both editors back to Groceries.
-  await alice.evaluate(async (id) => {
-    await fetch(`/api/notes/${id}`, { method: "DELETE" });
-    await fetch(`/api/trash/note/${id}`, { method: "DELETE" });
-  }, histId);
-  const groceriesId = await alice.evaluate(async () => (await fetch("/api/tree").then((r) => r.json())).notes.find((n) => n.title === "Groceries").id);
-  await alice.evaluate((id) => (location.hash = `#/note/${id}`), groceriesId);
-  await alice.waitForFunction(() => document.querySelector(".cm-content")?.innerText.includes("bread"));
-  await bob.evaluate(() => (location.hash = "#/all"));
 
   // Tidy Up, from the note's actions: a rendered preview, then Apply writes it into the note, and Undo takes it back.
   await noteAction(alice, "Tidy Up");
@@ -2778,6 +2726,48 @@ try {
   );
   check(true, "a search that matches a PDF's text names the file before the snippet");
   await alice.click(".pane.list .search .clear");
+
+  // ---- Note history (#5) ----
+  // One entry per editing session. A fresh note shared with Bob keeps whose text is whose clear:
+  // Alice's first session, Bob's edit, then more from Alice.
+  const histId = await alice.evaluate(() => fetch("/api/notes", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) => r.json()).then((n) => n.id));
+  await alice.evaluate((id) => fetch("/api/shares", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ resource_type: "note", resource_id: id, username: "bob", role: "editor" }) }), histId);
+  await alice.evaluate((id) => (location.hash = `#/note/${id}`), histId);
+  await alice.waitForSelector(".cm-content[contenteditable=true]", { timeout: 5000 });
+  await new Promise((r) => setTimeout(r, 300));
+  await alice.evaluate(() => document.querySelector(".cm-content")?.focus());
+  await alice.keyboard.type("# History check\nFirst version");
+  await new Promise((r) => setTimeout(r, 600));
+  await bob.evaluate((id) => (location.hash = `#/shared/note/${id}`), histId);
+  await bob.waitForFunction(() => document.querySelector(".cm-content")?.cmTile?.root.view.state.doc.toString().includes("First version"), { timeout: 5000 });
+  await bob.evaluate(() => {
+    const v = document.querySelector(".cm-content").cmTile.root.view;
+    v.dispatch({ changes: { from: v.state.doc.length, insert: "\nBob was here" } });
+  });
+  await alice.waitForFunction(() => document.querySelector(".cm-content").cmTile.root.view.state.doc.toString().includes("Bob was here"), { timeout: 5000 });
+  await new Promise((r) => setTimeout(r, 300));
+  await alice.evaluate(() => {
+    const v = document.querySelector(".cm-content").cmTile.root.view;
+    v.dispatch({ changes: { from: v.state.doc.length, insert: "\nMore from Alice" } });
+    v.contentDOM.blur();
+  });
+  await new Promise((r) => setTimeout(r, 600));
+  await noteAction(alice, "History");
+  await alice.waitForSelector("dialog .boxed-list .row");
+  const histRows = await alice.evaluate(() => [...document.querySelectorAll("dialog .boxed-list .row")].map((b) => b.textContent.trim()));
+  check(histRows.length >= 3 && histRows.some((r) => r.includes("Bob")), `History lists Current and the note's saved versions, by who made them (${histRows.join(" | ")})`);
+  // The earliest entry is Alice's first session; restoring it puts the note back to that text.
+  await alice.evaluate(() => [...document.querySelectorAll("dialog .boxed-list .row")].at(-1).click());
+  await alice.waitForSelector("dialog .version-text");
+  check(
+    await alice.evaluate(() => document.querySelector("dialog .version-text").textContent.trim() === "# History check\nFirst version"),
+    "an older version shows the note as it was then, read-only",
+  );
+  await alice.click("dialog ::-p-text(Restore This Version)");
+  await closed(alice);
+  await alice.waitForFunction(() => [...document.querySelectorAll(".toast")].some((t) => t.textContent.includes("Version restored")), { timeout: 5000 });
+  await alice.waitForFunction(() => document.querySelector(".cm-content").cmTile.root.view.state.doc.toString() === "# History check\nFirst version", { timeout: 5000 });
+  check(true, "Restore This Version makes the old text the note's current text, as a new edit");
 
   console.log("all checks passed");
 } finally {
