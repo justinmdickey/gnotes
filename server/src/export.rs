@@ -79,12 +79,6 @@ fn safe_name(name: &str, fallback: &str) -> String {
     if out.is_empty() { fallback.into() } else { out.into() }
 }
 
-/// A file or notebook name as it appears in a zip: as written, since a zip has no character rules.
-fn zip_name(name: &str, fallback: &str) -> String {
-    let trimmed = name.trim();
-    if trimmed.is_empty() { fallback.into() } else { trimmed.into() }
-}
-
 /// The end of an id, which is its random part for UUIDv7, so it tells apart notes made in the same minute.
 fn short_id(id: &str) -> &str {
     &id[id.len().saturating_sub(8)..]
@@ -210,7 +204,8 @@ pub async fn notebook_zip(state: AppState, notebook_id: &str, user_id: &str) -> 
             .await?;
     // The full chains include the top notebook's own name, which the zip's folder already is.
     let dirs = notebook_dirs(&all);
-    let top = zip_name(&name, "Notebook");
+    // The same safe name as the plain copies: a "/" or ".." in a notebook name must not become a path in the zip.
+    let top = safe_name(&name, "Notebook");
     let visible: HashSet<&str> = futures_util::future::join_all(
         all.iter()
             .filter(|(id, ..)| id != notebook_id)
