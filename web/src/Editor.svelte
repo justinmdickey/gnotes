@@ -183,6 +183,11 @@
   // The notes that link here with [[this note's title]], under the text. Refetched when the tree
   // changes, since titles and links move as notes are edited.
   let backlinks = $state<Backlink[]>([]);
+  // A different note starts with an empty list, so the last note's never shows under this one.
+  $effect.pre(() => {
+    void noteId;
+    backlinks = [];
+  });
   $effect(() => {
     void app.tree;
     if (!loaded || lost) return;

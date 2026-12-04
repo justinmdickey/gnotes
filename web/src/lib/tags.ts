@@ -30,7 +30,8 @@ export function maskSpans(line: string): string {
       i += 1;
       continue;
     }
-    for (let j = i; j < end; j++) chars[j] = " ";
+    // As many spaces as UTF-16 units, so offsets into the line still line up for emoji.
+    for (let j = i; j < end && j < chars.length; j++) chars[j] = " ".repeat(chars[j].length);
     i = end;
   }
   return chars.join("");

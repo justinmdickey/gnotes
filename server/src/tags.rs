@@ -29,7 +29,7 @@ fn mask(line: &str) -> String {
     let mut i = 0;
     while i < chars.len() {
         let end = if chars[i..].starts_with(&['[', '[']) {
-            chars[i + 2..].iter().position(|&c| c == ']').map(|p| i + 2 + p + 2)
+            chars[i + 2..].iter().position(|&c| c == ']').map(|p| (i + 2 + p + 2).min(chars.len()))
         } else if chars[i] == '`' {
             chars[i + 1..].iter().position(|&c| c == '`').map(|p| i + 1 + p + 1)
         } else {
