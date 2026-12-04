@@ -296,6 +296,7 @@ async function login(browser, username) {
   await page.setViewport({ width: 1280, height: 800 });
   page.on("pageerror", (e) => console.error(`[${username}] page error:`, e.message));
   await page.goto(base);
+  await page.waitForSelector("input[name=username]");
   await page.type("input[name=username]", username);
   await page.type("input[name=password]", "password123");
   await page.click("button[type=submit]");
@@ -513,6 +514,37 @@ try {
   await alice.evaluate(() => [...document.querySelectorAll(".cm-wikilink")].find((l) => l.textContent === "Groceries").click());
   await alice.waitForFunction(() => document.querySelector(".editor .headerbar .title strong")?.textContent === "Groceries" && document.querySelector(".cm-content")?.innerText.includes("milk"), { timeout: 5000 });
   check(true, "clicking a [[link]] opens the note it points at");
+  const groceriesHash = await alice.evaluate(() => location.hash);
+  // The "Linked From" section under Groceries lists Recipes, which links here; tapping it opens Recipes.
+  await alice.waitForFunction(() => [...document.querySelectorAll(".backlink-title")].some((t) => t.textContent === "Recipes"), { timeout: 5000 });
+  check(true, "a note lists the notes that link to it under Linked From");
+  if (process.env.SHOTS) await alice.screenshot({ path: join(process.env.SHOTS, "desktop-backlinks.png") });
+  await alice.evaluate(() => [...document.querySelectorAll(".backlink")].find((b) => b.textContent.includes("Recipes")).click());
+  await alice.waitForFunction(() => document.querySelector(".editor .headerbar .title strong")?.textContent === "Recipes", { timeout: 5000 });
+  check(true, "clicking a Linked From entry opens the note that links here");
+  // Tags: #word in a note tags it; the Tags page lists every tag with its count, and a tag's page lists its notes.
+  await alice.click(".cm-content");
+  await alice.keyboard.down("Control");
+  await alice.keyboard.press("End");
+  await alice.keyboard.up("Control");
+  await alice.keyboard.type("\n#errands");
+  await alice.evaluate(() => document.activeElement?.blur());
+  await alice.waitForFunction(() => [...document.querySelectorAll(".cm-tag")].some((t) => t.textContent === "#errands"), { timeout: 5000 });
+  check(true, "a #tag shows as a tag in the editor");
+  // The Tags page, from the sidebar on desktop, lists it with its count.
+  await alice.evaluate(() => (location.hash = "#/tags"));
+  await alice.waitForFunction(() => [...document.querySelectorAll(".pane.list .place-row")].some((r) => r.textContent.includes("errands") && r.textContent.includes("1")), { timeout: 5000 });
+  check(true, "the Tags page lists a tag with its count");
+  if (process.env.SHOTS) await alice.screenshot({ path: join(process.env.SHOTS, "desktop-tags.png") });
+  // Tapping the tag lists the notes that hold it; one opens its note.
+  await alice.evaluate(() => [...document.querySelectorAll(".pane.list .place-row")].find((r) => r.textContent.includes("errands"))?.click());
+  await alice.waitForFunction(() => [...document.querySelectorAll(".pane.list .note")].some((b) => b.textContent.includes("Recipes")), { timeout: 5000 });
+  check(true, "a tag's page lists the notes that hold it");
+  await alice.evaluate(() => [...document.querySelectorAll(".pane.list .note")].find((b) => b.textContent.includes("Recipes"))?.click());
+  await alice.waitForFunction(() => document.querySelector(".editor .headerbar .title strong")?.textContent === "Recipes", { timeout: 5000 });
+  check(true, "clicking a note in a tag's page opens it");
+  await alice.evaluate((h) => (location.hash = h), groceriesHash);
+  await alice.waitForFunction(() => document.querySelector(".editor .headerbar .title strong")?.textContent === "Groceries", { timeout: 5000 });
   // Pointing at a line's grip says who wrote it.
   const milk = await alice.evaluate(() => {
     const r = [...document.querySelectorAll(".cm-line")].find((l) => l.textContent.includes("milk")).getBoundingClientRect();
@@ -921,7 +953,7 @@ try {
   );
   const plain = await openNoteActions(alice);
   // This note has a ticked checklist item, so it also offers Hide from Tasks and Clear Done.
-  check(plain.join(",") === "Photo,Voice Memo,File,Hide from Tasks,Clear Done,Move to…,Move to Trash", `without AI, the note's actions are Photo, Voice Memo, File, its Tasks actions, Move to… and Move to Trash (${plain})`);
+  check(plain.join(",") === "Photo,Voice Memo,File,Hide from Tasks,Clear Done,History,Pin,Move to…,Move to Trash", `without AI, the note's actions are Photo, Voice Memo, File, its Tasks actions, History, Pin, Move to… and Move to Trash (${plain})`);
   await alice.keyboard.press("Escape");
   await alice.waitForFunction(() => !document.querySelector("[role=menuitem]"));
   check(await alice.evaluate(() => document.activeElement?.matches("button[aria-label='Note actions']")), "Escape closes the note's actions, back on their button");
@@ -1059,11 +1091,12 @@ try {
   await new Promise((r) => setTimeout(r, 600));
   const untidy = await markdown(alice);
   const withAI = await openNoteActions(alice);
-  check(withAI.join(",") === "Photo,Voice Memo,File,Summary,Edit with AI,Tidy Up,Hide from Tasks,Clear Done,Move to…,Move to Trash", `with AI, the note's actions add Summary, Edit with AI and Tidy Up (${withAI})`);
+  check(withAI.join(",") === "Photo,Voice Memo,File,Summary,Edit with AI,Tidy Up,Hide from Tasks,Clear Done,History,Pin,Move to…,Move to Trash", `with AI, the note's actions add Summary, Edit with AI and Tidy Up (${withAI})`);
   if (process.env.SHOTS) await (await new Promise((r) => setTimeout(r, 400)), alice.screenshot({ path: join(process.env.SHOTS, "desktop-note-actions.png") }));
   await alice.mouse.click(400, 300);
   await alice.waitForFunction(() => !document.querySelector("[role=menuitem]"));
   check(true, "tapping outside closes the note's actions");
+
 
   // Tidy Up, from the note's actions: a rendered preview, then Apply writes it into the note, and Undo takes it back.
   await noteAction(alice, "Tidy Up");
@@ -1510,6 +1543,12 @@ try {
   await alice.click(".toast ::-p-text(Open)");
   await alice.waitForFunction(() => document.querySelector(".hero h1")?.textContent === "Packing" && document.querySelector(".hero .crumbs")?.textContent.includes("Vault"));
   check(true, "the sidebar + makes a notebook inside the folder you point at, and Open goes inside");
+  // The empty folder page offers New Note itself; it opens a note in this folder, and leaving it blank puts the page back.
+  await alice.click(".pane.list .status button.suggested");
+  await alice.waitForSelector(".pane.editor .cm-content[contenteditable=true]");
+  await alice.click(".pane.editor header button[aria-label='Back to Packing']");
+  await alice.waitForFunction(() => document.querySelector(".pane.list .status")?.textContent.includes("Empty Notebook"));
+  check(true, "New Note on an empty folder page opens a note in that folder");
   await alice.hover("nav li:has(button[aria-label='New in Packing'])");
   await alice.click("nav button[aria-label='New in Packing']");
   await alice.click(".popover ::-p-text(New Note)");
@@ -1517,6 +1556,36 @@ try {
   await alice.keyboard.type("Socks");
   await alice.waitForFunction(() => [...document.querySelectorAll(".note-title")].some((t) => t.textContent.trim() === "Socks"));
   check(await alice.evaluate(() => document.querySelector(".hero h1")?.textContent === "Packing"), "the sidebar + makes a note inside the folder you point at");
+
+  // Pinning a note from its actions puts it at the top of the folder's list, with a pin glyph on its row:
+  // a newer note "Later" goes in first, then the older "Socks" is pinned above it.
+  // Socks is still open in the editor, so wait for the new, empty note to replace it before typing.
+  const socksHash = await alice.evaluate(() => location.hash);
+  await alice.hover("nav li:has(button[aria-label='New in Packing'])");
+  await alice.click("nav button[aria-label='New in Packing']");
+  await alice.click(".popover ::-p-text(New Note)");
+  await alice.waitForFunction((h) => location.hash !== h && document.querySelector(".pane.editor .cm-content[contenteditable=true]")?.textContent.trim() === "", {}, socksHash);
+  await alice.focus(".pane.editor .cm-content");
+  await alice.keyboard.type("Later");
+  await alice.waitForFunction(() => [...document.querySelectorAll(".note-title")].some((t) => t.textContent.trim() === "Later"));
+  await alice.click(".pane.editor header button[aria-label='Back to Packing']");
+  await alice.waitForFunction(() => document.querySelector(".pane.list .note")?.textContent.includes("Later"));
+  await alice.evaluate(() => [...document.querySelectorAll(".pane.list .note")].find((b) => b.textContent.includes("Socks")).click());
+  await alice.waitForFunction(() => document.querySelector(".pane.editor .cm-content[contenteditable=true]")?.textContent.includes("Socks"));
+  // The note's role arrives a moment after it opens; until then its menu has only the insert actions.
+  for (let i = 0; i < 20; i++) {
+    if ((await openNoteActions(alice)).includes("Pin")) break;
+    await alice.keyboard.press("Escape");
+    await alice.waitForFunction(() => !document.querySelector(".editor [role=menuitem]"));
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  await alice.evaluate(() => [...document.querySelectorAll(".editor [role=menuitem]")].find((b) => b.textContent.trim() === "Pin").click());
+  await alice.click(".pane.editor header button[aria-label='Back to Packing']");
+  await alice.waitForFunction(() => {
+    const rows = [...document.querySelectorAll(".pane.list .note")];
+    return rows[0]?.querySelector(".pin-badge") && rows[0].textContent.includes("Socks") && rows[1]?.textContent.includes("Later") && !rows[1].querySelector(".pin-badge");
+  });
+  check(true, "pinning a note puts it at the top of its folder's list, with a pin glyph");
 
   // Desktop drag and drop: a note from the list and a notebook in the sidebar move onto sidebar folders.
   const tree = () => alice.evaluate(() => fetch("/api/tree").then((r) => r.json()));
@@ -1572,12 +1641,12 @@ try {
   await dave.waitForFunction(() => document.querySelector(".hero h1")?.textContent === "Club");
   const daveSub = await dave.$eval(".hero-text .dim", (e) => e.textContent);
   check(daveSub === "Shared by Alice · can edit", `a notebook shared with you says who shared it (${daveSub})`);
-  // Shared sits up top with Tasks and Recent, with its own icon, and what's shared with you folds under it.
+  // Shared sits up top with Tasks, Recent, Tags and Today, with its own icon, and what's shared with you folds under it.
   const daveTop = await dave.evaluate(() =>
     [...document.querySelectorAll("nav .scroll > .group:first-child .row")].map((r) => [r.querySelector(".label").textContent, !!r.querySelector("svg")]),
   );
   check(
-    JSON.stringify(daveTop.slice(1).map(([l]) => l)) === '["Tasks","Recent","Shared","Club"]' && daveTop.every(([, icon]) => icon),
+    JSON.stringify(daveTop.slice(1).map(([l]) => l)) === '["Tasks","Recent","Tags","Today","Shared","Club"]' && daveTop.every(([, icon]) => icon),
     `Shared is a top row with an icon, the shared notebook under it (${JSON.stringify(daveTop)})`,
   );
   if (process.env.SHOTS) await dave.screenshot({ path: join(process.env.SHOTS, "desktop-sidebar-shared.png") });
@@ -1691,15 +1760,30 @@ try {
     const r = [...document.querySelectorAll(".cm-line")].find((l) => l.textContent.replace("•", "").trim() === t).getBoundingClientRect();
     return { x: r.x, y: r.y, w: r.width, h: r.height };
   }, t);
-  const two = await lineBox("two");
-  await alice.mouse.move(two.x + 60, two.y + two.h / 2);
-  await alice.waitForSelector(".cm-drag-grip.shown");
+  // The note refetches its lists when the tree changes after the blur, which can re-lay out the editor
+  // under a resting pointer, so point again until the grip shows.
+  let two;
+  for (let i = 0; i < 20; i++) {
+    two = await lineBox("two");
+    await alice.mouse.move(two.x + 59, two.y + two.h / 2);
+    await alice.mouse.move(two.x + 60, two.y + two.h / 2);
+    if (await alice.waitForSelector(".cm-drag-grip.shown", { timeout: 500 }).then(() => true, () => false)) break;
+  }
+  await alice.waitForSelector(".cm-drag-grip.shown", { timeout: 2000 });
   const grip = await (await alice.$(".cm-drag-grip")).boundingBox();
   check(Math.abs(grip.y + grip.height / 2 - (two.y + two.h / 2)) < 4 && grip.x + grip.width <= two.x + 30, "pointing at a list item shows a grip beside it");
   check(await alice.$eval(".cm-drag-grip.shown", (g) => g.title === "Drag to move"), "a note only you edit doesn't say who wrote each line");
-  const one = await lineBox("one");
   // Edits less than a second apart undo together, so let the typing settle into its own step.
   await new Promise((r) => setTimeout(r, 1100));
+  // Measure again after the wait: a late refetch can shift the lines, and a stale grip position
+  // would pick up the wrong block.
+  const two2 = await lineBox("two");
+  await alice.mouse.move(two2.x + 59, two2.y + two2.h / 2);
+  await alice.mouse.move(two2.x + 60, two2.y + two2.h / 2);
+  await alice.waitForFunction((y) => { const g = document.querySelector(".cm-drag-grip.shown")?.getBoundingClientRect(); return g && Math.abs(g.y + g.height / 2 - y) < 4; }, { timeout: 3000 }, two2.y + two2.h / 2);
+  const grip2 = await (await alice.$(".cm-drag-grip")).boundingBox();
+  Object.assign(grip, grip2);
+  const one = await lineBox("one");
   await alice.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
   await alice.mouse.down();
   for (let i = 1; i <= 8; i++) await alice.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 + ((one.y + 2 - grip.y - grip.height / 2) * i) / 8);
@@ -1752,10 +1836,17 @@ try {
   await alice.click(".pane.list .folder-row ::-p-text(Kitchen)", { button: "right" });
   await alice.waitForSelector(".popover[aria-label=Kitchen] [role=menuitem]");
   const folderActions = await alice.$$eval(".popover [role=menuitem]", (els) => els.map((e) => e.textContent.trim()).join(","));
-  check(folderActions === "Move to…,Rename…,Share…,Move to Trash" && (await alice.evaluate(() => location.hash)) === listHash, `right-clicking a notebook row shows its actions and stays put (${folderActions})`);
+  check(folderActions === "Export,Move to…,Rename…,Share…,Move to Trash" && (await alice.evaluate(() => location.hash)) === listHash, `right-clicking a notebook row shows its actions and stays put (${folderActions})`);
   if (process.env.SHOTS) await alice.screenshot({ path: join(process.env.SHOTS, "desktop-row-menu.png") });
   await alice.keyboard.press("Escape");
   await alice.waitForFunction(() => !document.querySelector(".popover"));
+  // Export downloads the notebook as a zip the app's own Import reads back.
+  const exportStatus = await alice.evaluate(async () => {
+    const id = (await (await fetch("/api/tree")).json()).notebooks.find((n) => n.name === "Kitchen").id;
+    const r = await fetch(`/api/notebooks/${id}/export`);
+    return [r.status, r.headers.get("content-type")];
+  });
+  check(exportStatus[0] === 200 && exportStatus[1] === "application/zip", `a notebook's export downloads as a zip (${exportStatus.join(", ")})`);
   await alice.evaluate((id) => (location.hash = `${location.hash}/note/${id}`), pantry);
   await alice.waitForFunction(() => document.querySelector(".cm-content")?.innerText.includes("Pantry"));
   await noteAction(alice, "Move to…");
@@ -1784,7 +1875,7 @@ try {
   await alice.click(".pane.list .note ::-p-text(Pantry)", { button: "right" });
   await alice.waitForSelector(".popover [role=menuitem]");
   const noteActions = await alice.$$eval(".popover [role=menuitem]", (els) => els.map((e) => e.textContent.trim()).join(","));
-  check(noteActions === "Move to…,Share…,Move to Trash", `right-clicking a note row shows its actions (${noteActions})`);
+  check(noteActions === "Pin,Move to…,Share…,Move to Trash", `right-clicking a note row shows its actions (${noteActions})`);
   await alice.click(".popover ::-p-text(Move to…)");
   await alice.waitForSelector("dialog [aria-label=Destinations]");
   await alice.evaluate(() => [...document.querySelectorAll("dialog [aria-label=Destinations] button")].find((b) => b.textContent.trim() === "Garage").click());
@@ -2159,7 +2250,7 @@ try {
     await alice.waitForSelector("dialog [role=menu][aria-label=Home] [role=menuitem]");
     await new Promise((r) => setTimeout(r, 400));
     const sheetActions = await alice.$$eval("dialog [role=menuitem]", (els) => els.map((e) => e.textContent.trim()).join(","));
-    check(sheetActions === "Move to…,Rename…,Share…,Move to Trash" && (await alice.evaluate(() => location.hash)) === rowHash, `a long-press on a phone row opens its actions as a sheet, without opening the row (${sheetActions})`);
+    check(sheetActions === "Export,Move to…,Rename…,Share…,Move to Trash" && (await alice.evaluate(() => location.hash)) === rowHash, `a long-press on a phone row opens its actions as a sheet, without opening the row (${sheetActions})`);
     await shot("phone-row-menu-dark");
     await alice.tap("dialog .actions button");
     await closed(alice);
@@ -2499,10 +2590,10 @@ try {
     await alice.evaluate(() => [...document.querySelectorAll(".tabbar button")].find((b) => b.textContent.includes("Shared")).click());
     await alice.waitForFunction(() => !document.querySelector(".tab-page") && location.hash === "#/shared");
     check(true, "another tab leaves Account");
-    // Trash is the last row of the Notes tab, as on the desktop sidebar; it keeps Notes lit and Back returns there.
+    // The Notes tab ends with Today, Recent, Tags and Trash, as on the desktop sidebar; Trash keeps Notes lit and Back returns there.
     await alice.evaluate(() => [...document.querySelectorAll(".tabbar button")].find((b) => b.textContent.includes("Notes")).click());
     await alice.waitForFunction(() => document.querySelector(".pane.list .hero h1")?.textContent === "Notes");
-    check(await alice.evaluate(() => /^\s*Recent\s*Trash\s*$/.test(document.querySelector(".pane.list .scroll > :last-child")?.textContent ?? "")), "Recent and Trash are the last rows on the phone's Notes screen");
+    check(await alice.evaluate(() => /^\s*Today\s*Recent\s*Tags\s*Trash\s*$/.test(document.querySelector(".pane.list .scroll > :last-child")?.textContent ?? "")), "Today, Recent, Tags and Trash are the last rows on the phone's Notes screen");
     await alice.click(".pane.list .trash-link li:last-child button");
     await alice.waitForFunction(() => document.querySelector(".pane.list .hero h1")?.textContent === "Trash");
     check(await alice.evaluate(() => document.querySelector(".tabbar .tab.on")?.textContent.includes("Notes")), "Trash opens from the Notes tab and keeps it lit");
@@ -2643,6 +2734,80 @@ try {
   );
   check(true, "a search that matches a PDF's text names the file before the snippet");
   await alice.click(".pane.list .search .clear");
+
+  // ---- Note history (#5) ----
+  // One entry per editing session. A fresh note shared with Hal (a new account: Bob
+  // was signed out by the password reset) keeps whose text is whose clear: Alice's first
+  // session, Hal's edit, then more from Alice.
+  await alice.evaluate(() => fetch("/api/admin/users", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "hal", display_name: "Hal", password: "password123" }) }));
+  const hal = await login(browser, "hal");
+  const histId = await alice.evaluate(() => fetch("/api/notes", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) => r.json()).then((n) => n.id));
+  await alice.evaluate((id) => fetch("/api/shares", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ resource_type: "note", resource_id: id, username: "hal", role: "editor" }) }), histId);
+  await alice.evaluate((id) => (location.hash = `#/note/${id}`), histId);
+  await alice.waitForSelector(".cm-content[contenteditable=true]", { timeout: 5000 });
+  await new Promise((r) => setTimeout(r, 300));
+  await alice.evaluate(() => document.querySelector(".cm-content")?.focus());
+  await alice.keyboard.type("# History check\nFirst version");
+  await new Promise((r) => setTimeout(r, 600));
+  await hal.evaluate((id) => (location.hash = `#/shared/note/${id}`), histId);
+  const halSees = await hal.waitForFunction(() => document.querySelector(".cm-content")?.cmTile?.root.view.state.doc.toString().includes("First version"), { timeout: 8000 }).then(() => true, () => false);
+  if (!halSees) console.log("DEBUG history", await hal.evaluate(() => JSON.stringify({ hash: location.hash, title: document.querySelector(".editor .headerbar .title strong")?.textContent, text: document.querySelector(".cm-content")?.innerText, body: document.body.innerText.slice(0, 300) })), await alice.evaluate(async (id) => JSON.stringify({ hash: location.hash, text: document.querySelector(".cm-content")?.innerText, note: await fetch(`/api/notes/${id}`).then((r) => r.status) }), histId));
+  check(halSees, "a note shared for history opens for Hal with Alice's text");
+  await hal.evaluate(() => {
+    const v = document.querySelector(".cm-content").cmTile.root.view;
+    v.dispatch({ changes: { from: v.state.doc.length, insert: "\nHal was here" } });
+  });
+  await alice.waitForFunction(() => document.querySelector(".cm-content").cmTile.root.view.state.doc.toString().includes("Hal was here"), { timeout: 5000 });
+  await new Promise((r) => setTimeout(r, 300));
+  await alice.evaluate(() => {
+    const v = document.querySelector(".cm-content").cmTile.root.view;
+    v.dispatch({ changes: { from: v.state.doc.length, insert: "\nMore from Alice" } });
+    v.contentDOM.blur();
+  });
+  await new Promise((r) => setTimeout(r, 600));
+  await noteAction(alice, "History");
+  await alice.waitForSelector("dialog .boxed-list .row");
+  const histRows = await alice.evaluate(() => [...document.querySelectorAll("dialog .boxed-list .row")].map((b) => b.textContent.trim()));
+  check(histRows.length >= 3 && histRows.some((r) => r.includes("Hal")), `History lists Current and the note's saved versions, by who made them (${histRows.join(" | ")})`);
+  // The earliest entry is Alice's first session; restoring it puts the note back to that text.
+  await alice.evaluate(() => [...document.querySelectorAll("dialog .boxed-list .row")].at(-1).click());
+  await alice.waitForSelector("dialog .version-text");
+  check(
+    await alice.evaluate(() => document.querySelector("dialog .version-text").textContent.trim() === "# History check\nFirst version"),
+    "an older version shows the note as it was then, read-only",
+  );
+  await alice.click("dialog ::-p-text(Restore This Version)");
+  await closed(alice);
+  await alice.waitForFunction(() => [...document.querySelectorAll(".toast")].some((t) => t.textContent.includes("Version restored")), { timeout: 5000 });
+  await alice.waitForFunction(() => document.querySelector(".cm-content").cmTile.root.view.state.doc.toString() === "# History check\nFirst version", { timeout: 5000 });
+  check(true, "Restore This Version makes the old text the note's current text, as a new edit");
+
+  // ---- Today's note ----
+  // The Today row opens today's note in the Daily notebook, making either when missing, with the
+  // date as a heading; tapping it again opens that same note instead of making a second one.
+  const today = new Date().toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+  const clickToday = () =>
+    alice.evaluate(() => [...document.querySelectorAll(".pane.sidebar .row")].find((r) => r.querySelector(".label")?.textContent === "Today")?.click());
+  await clickToday();
+  await alice.waitForFunction((t) => document.querySelector(".pane.editor .headerbar .title strong")?.textContent === t, { timeout: 8000 }, today);
+  check(
+    await alice.$eval(".pane.editor .notebook-chip", (e) => e.textContent.includes("Daily")),
+    "Today opens today's note, titled with the date, in the Daily notebook",
+  );
+  // The list shows the note once its title has synced, which is what the next tap matches on.
+  await alice.waitForFunction(
+    (t) => [...document.querySelectorAll(".pane.list .note")].some((b) => b.querySelector(".t")?.textContent === t),
+    { timeout: 8000 },
+    today,
+  );
+  const todayHash = await alice.evaluate(() => location.hash);
+  await clickToday();
+  await new Promise((r) => setTimeout(r, 800));
+  const after = await alice.evaluate((t) => ({
+    hash: location.hash,
+    rows: [...document.querySelectorAll(".pane.list .note")].filter((b) => b.querySelector(".t")?.textContent === t).length,
+  }), today);
+  check(after.hash === todayHash && after.rows === 1, `Today again opens the same note, making no second one (${after.hash} vs ${todayHash})`);
 
   console.log("all checks passed");
 } finally {

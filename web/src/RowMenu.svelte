@@ -4,10 +4,11 @@
   /** A row whose actions are open: what it is, and where the press was. */
   export type RowPress = { kind: "note" | "notebook"; id: string; x: number; y: number };
 
-  /** Whether a row has anything to offer: viewers can't move, share or trash. */
+  /** Whether a row has anything to offer. A notebook always does: viewers can export it, and
+   * nobody can move, share or trash. */
   export function hasActions(kind: "note" | "notebook", id: string) {
     const item = kind === "note" ? app.tree.notes.find((n) => n.id === id) : app.tree.notebooks.find((n) => n.id === id);
-    return !!item && item.role !== "viewer";
+    return !!item && (kind === "notebook" || item.role !== "viewer");
   }
 </script>
 
@@ -37,7 +38,11 @@
 
   const items = $derived.by(() => {
     const out: MenuItem[] = [];
-    if (!item || item.role === "viewer") return out;
+    if (!item) return out;
+    // Anyone who can see a notebook can export it; viewers get nothing else from this menu.
+    if (kind === "notebook") out.push({ label: "Export", icon: "download", onselect: () => exportNotebook(id, name) });
+    if (item.role === "viewer") return out;
+    if (kind === "note" && "pinned" in item) out.push({ label: item.pinned ? "Unpin" : "Pin", icon: "pin", onselect: () => void api.pinNote(id, !item.pinned) });
     out.push({ label: "Move to…", icon: "move", onselect: () => (step = "move") });
     if (item.role !== "owner") return out;
     if (kind === "notebook") out.push({ label: "Rename…", icon: "rename", onselect: () => ((newName = name), (step = "rename")) });
@@ -50,6 +55,16 @@
     });
     return out;
   });
+
+  /** Downloads the notebook's zip through a plain link, so the session cookie rides along. */
+  function exportNotebook(id: string, name: string) {
+    const a = document.createElement("a");
+    a.href = api.exportNotebookUrl(id);
+    a.download = `${name}.zip`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+  }
 
   async function rename(e: SubmitEvent) {
     e.preventDefault();

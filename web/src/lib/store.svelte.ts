@@ -15,7 +15,11 @@ export type View =
   /** Search and Ask in one screen: Ask once AI search is set up, plain Search before. */
   | { kind: "ask" }
   /** Every open checkbox in every note you can see. */
-  | { kind: "tasks" };
+  | { kind: "tasks" }
+  /** Every #tag in your notes, with its count. */
+  | { kind: "tags" }
+  /** The notes holding one #tag. */
+  | { kind: "tag"; tag: string };
 
 export const app = $state({
   user: null as User | null,
@@ -29,6 +33,8 @@ export const app = $state({
   freshNote: null as string | null,
   /** What the fresh note was made for instead of typing: a voice memo, or photos already picked. */
   freshAdd: null as "memo" | File[] | null,
+  /** Text a fresh note opens with already in it, like Today's note's date heading; the editor inserts it once, when ready. */
+  freshInsert: null as string | null,
   /** The Settings screen covers the whole app while open. */
   settings: false,
   /** The note editor or Ask's field has focus, so the phone's tab bar steps aside for the keyboard. */
@@ -59,12 +65,15 @@ export function viewTitle(view: View, tree: Tree): string {
   if (view.kind === "trash") return "Trash";
   if (view.kind === "ask") return "Scribe";
   if (view.kind === "tasks") return "Tasks";
+  if (view.kind === "tags") return "Tags";
+  if (view.kind === "tag") return `#${view.tag}`;
   return tree.notebooks.find((n) => n.id === view.id)?.name ?? "Notes";
 }
 
 /** Where new notes from `view` go: Shared, Trash and view-only notebooks can't take them, so the top folder does. */
 export function addableView(view: View): View {
-  if (view.kind === "shared-notes" || view.kind === "trash" || view.kind === "ask" || view.kind === "tasks") return { kind: "root" };
+  if (view.kind === "shared-notes" || view.kind === "trash" || view.kind === "ask" || view.kind === "tasks" || view.kind === "tags" || view.kind === "tag")
+    return { kind: "root" };
   if (view.kind === "notebook") {
     const id = view.id;
     if (app.tree.notebooks.find((n) => n.id === id)?.role === "viewer") return { kind: "root" };
@@ -97,8 +106,44 @@ export async function composeNote(view: View = app.view, add: "memo" | File[] | 
   }
   app.freshNote = id;
   app.freshAdd = add;
+  app.freshInsert = null;
   navigate(view, id);
   if (!queued) void refreshTree();
+}
+
+/** Today's note's title and heading: the long-form date, e.g. "Friday, December 4, 2026". */
+export function todayTitle(): string {
+  return new Date().toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+}
+
+/**
+ * The Today action: opens today's note in the "Daily" notebook, making either when missing. A new
+ * note starts with the date as a heading, and the editor leaves the cursor on the line under it.
+ */
+export async function openToday() {
+  const title = todayTitle();
+  try {
+    const daily = () => app.tree.notebooks.find((n) => n.name === "Daily" && n.role === "owner" && n.parent_id === null);
+    let nb = daily();
+    if (!nb) {
+      await api.createNotebook("Daily", null);
+      await refreshTree();
+      nb = daily();
+    }
+    if (!nb) return toast("Couldn't open today's note");
+    const view: View = { kind: "notebook", id: nb.id };
+    // The tree holds live notes only, so one titled with today's date here is not in the trash.
+    const existing = app.tree.notes.find((n) => n.notebook_id === nb!.id && n.role === "owner" && n.title === title);
+    if (existing) return navigate(view, existing.id);
+    const id = uuidv7();
+    await api.createNote(nb.id, id);
+    app.freshNote = id;
+    app.freshInsert = `# ${title}\n`;
+    navigate(view, id);
+    void refreshTree();
+  } catch (err) {
+    toast(err instanceof ApiError ? err.message : "Couldn't reach the server");
+  }
 }
 
 /** Keeps the tree on the device, so the app opens offline. */
@@ -248,6 +293,7 @@ export async function endSession() {
 //   #/trash                           deleted notes and notebooks
 //   #/ask                             Ask: a conversation with your notes
 //   #/tasks                           Tasks: open checkboxes from every note
+//   #/tags  #/tag/<tag>               Tags with their counts, and one tag's notes
 //   #/note/<id>  #/nb/<id>/note/<id>  a note, remembering the list it came from
 
 function viewPath(view: View): string {
@@ -256,6 +302,8 @@ function viewPath(view: View): string {
   if (view.kind === "trash") return "trash";
   if (view.kind === "ask") return "ask";
   if (view.kind === "tasks") return "tasks";
+  if (view.kind === "tags") return "tags";
+  if (view.kind === "tag") return `tag/${view.tag}`;
   return view.kind === "shared-notes" ? "shared" : "all";
 }
 
@@ -313,8 +361,10 @@ export function goBack() {
 
 /** The screen above a note list: a notebook's parent notebook or the top folder, or nothing for tabs. */
 export function parentView(view: View): View | null {
-  // Trash sits at the bottom of the top folder, and on phones Recent does too.
-  if (view.kind === "trash" || (view.kind === "all" && media.phone)) return { kind: "root" };
+  // Trash sits at the bottom of the top folder, and on phones Recent does too; Tags sits with them.
+  if (view.kind === "trash" || view.kind === "tags" || (view.kind === "all" && media.phone)) return { kind: "root" };
+  // A tag's notes sit under the Tags page.
+  if (view.kind === "tag") return { kind: "tags" };
   if (view.kind !== "notebook") return null;
   const nb = app.tree.notebooks.find((n) => n.id === view.id);
   if (nb?.parent_id && app.tree.notebooks.some((n) => n.id === nb.parent_id)) return { kind: "notebook", id: nb.parent_id };
@@ -368,6 +418,9 @@ export function readHash() {
   else if (base === "trash") view = { kind: "trash" };
   else if (base === "ask") view = { kind: "ask" };
   else if (base === "tasks") view = { kind: "tasks" };
+  else if (base === "tags") view = { kind: "tags" };
+  // A tag may hold "/" (like home/garden), so its name is everything after "tag/".
+  else if (base.startsWith("tag/")) view = { kind: "tag", tag: base.slice(4).toLowerCase() };
   apply(view, note);
 }
 
@@ -389,6 +442,8 @@ export function notesFor(view: View, tree: Tree): TreeNote[] {
     case "trash":
     case "ask":
     case "tasks":
+    case "tags":
+    case "tag":
       return [];
   }
 }

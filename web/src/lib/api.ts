@@ -35,6 +35,30 @@ export interface TreeNote {
   shared_with?: string[];
   /** Its checkboxes are a plain list, kept out of Tasks. Missing from trees saved by older versions. */
   hide_tasks?: boolean;
+  /** Pinned to the top of every list it appears in. Missing from trees saved by older versions. */
+  pinned?: boolean;
+}
+
+/** A note that links to another one with [[its title]], as /notes/:id/backlinks lists them. */
+export interface Backlink {
+  id: string;
+  title: string;
+  notebook_id: string | null;
+  updated_at: number;
+}
+
+/** A #tag and how many of your notes hold it, as /tags lists them. */
+export interface TagInfo {
+  tag: string;
+  count: number;
+}
+
+/** A note a tag holds, as /tags/:tag/notes lists them. */
+export interface TagNote {
+  id: string;
+  title: string;
+  notebook_id: string | null;
+  updated_at: number;
 }
 
 export interface SharedRoot {
@@ -212,6 +236,14 @@ export interface AskAction {
   line?: number | null;
 }
 
+/** One saved version of a note, as /notes/:id/history lists them: an editing session's end state. */
+export interface NoteVersion {
+  id: number;
+  user_id: string | null;
+  display_name: string | null;
+  created_at: number;
+}
+
 /** A note's AI summary. `summary` is null until someone asks for one. */
 export interface NoteSummary {
   summary: string | null;
@@ -371,7 +403,17 @@ export const api = {
   moveNote: (id: string, notebook_id: string | null) => request("PATCH", `/notes/${id}`, { notebook_id }),
   /** Keeps a note's checkboxes out of Tasks, or lets them back in. */
   hideTasks: (id: string, hide_tasks: boolean) => request("PATCH", `/notes/${id}`, { hide_tasks }),
+  /** Holds a note at the top of every list it appears in, or lets it drop back. */
+  pinNote: (id: string, pinned: boolean) => request("PUT", `/notes/${id}/pin`, { pinned }),
+  /** The notes that link to this one with [[its title]], newest first; only the ones the caller can see. */
+  backlinks: (id: string) => request<Backlink[]>("GET", `/notes/${id}/backlinks`),
+  /** Every #tag in your notes with its count, sorted by tag; trashed notes don't count. */
+  tags: () => request<TagInfo[]>("GET", "/tags"),
+  /** The notes holding `tag`, newest first; only the ones the caller can see. */
+  tagNotes: (tag: string) => request<TagNote[]>("GET", `/tags/${tag}/notes`),
   deleteNotebook: (id: string) => request("DELETE", `/notebooks/${id}`),
+  /** The notebook as a zip of Markdown, for a plain `<a download>` link; the session cookie rides along. */
+  exportNotebookUrl: (id: string) => `/api/notebooks/${id}/export`,
 
   /** `id` is a client-made UUIDv7, so a note made offline keeps the same id. */
   createNote: (notebook_id: string | null, id?: string) => request<{ id: string }>("POST", "/notes", { id, notebook_id }),
@@ -390,6 +432,12 @@ export const api = {
   summary: (noteId: string) => request<NoteSummary>("GET", `/notes/${noteId}/summary`),
   /** Whose editing session each Loro peer was, for showing who wrote what. */
   authors: (noteId: string) => request<{ peers: Record<string, { user_id: string | null; name: string | null }> }>("GET", `/notes/${noteId}/authors`),
+  /** The note's saved versions, newest first; one entry per editing session. */
+  history: (noteId: string) => request<NoteVersion[]>("GET", `/notes/${noteId}/history`),
+  /** The note's text as it was at a saved version. */
+  historyVersion: (noteId: string, vid: number) => request<{ text: string }>("GET", `/notes/${noteId}/history/${vid}`),
+  /** Makes a saved version's text the note's current text, as a new edit credited to you. */
+  restoreVersion: (noteId: string, vid: number) => request<{ text: string }>("POST", `/notes/${noteId}/history/${vid}/restore`, {}),
   summarize: (noteId: string) => request<NoteSummary>("POST", `/notes/${noteId}/summary`, {}),
   /** `text` improved by the summary chat model, with nothing of it lost. Nothing is saved. */
   tidy: (noteId: string, text: string) => request<{ original: string; text: string }>("POST", `/notes/${noteId}/tidy`, { text }),

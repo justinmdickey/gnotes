@@ -8,7 +8,7 @@
   import { tags } from "@lezer/highlight";
   import { EphemeralStore, LoroDoc, UndoManager, type VersionVector } from "loro-crdt";
   import { LoroExtensions, getCursorEphemeralKey, getUserEphemeralKey } from "loro-codemirror";
-  import { api, type Role } from "./lib/api";
+  import { api, type Backlink, type Role } from "./lib/api";
   import { activeFormats, deleteKeymap, formatKeymap, type Block, type Inline } from "./lib/format";
   import Icon from "./lib/Icon.svelte";
   import { codeBlocks } from "./lib/codeBlocks";
@@ -27,7 +27,7 @@
   import Fab from "./lib/Fab.svelte";
   import type { MenuItem } from "./lib/Menu.svelte";
   import StatusPage from "./lib/StatusPage.svelte";
-  import { app, colorFor, composeNote, goBack, importable, navigate, pathOf, refreshTree, retitle, saveTree, trashNote, twoPane, viewTitle, type View } from "./lib/store.svelte";
+  import { app, colorFor, composeNote, goBack, importable, navigate, openNote, pathOf, refreshTree, retitle, saveTree, trashNote, twoPane, viewTitle, type View } from "./lib/store.svelte";
   import { bloom, media, scrollEdge } from "./lib/ui.svelte";
   import FormatBar from "./FormatBar.svelte";
   import Recorder from "./Recorder.svelte";
@@ -35,6 +35,7 @@
   import type { LiveHandlers } from "./lib/live";
   import { toast } from "./lib/ui.svelte";
   import { ApiError } from "./lib/api";
+  import HistoryDialog from "./HistoryDialog.svelte";
   import MoveDialog from "./MoveDialog.svelte";
   import ShareDialog from "./ShareDialog.svelte";
   import Dialog from "./lib/Dialog.svelte";
@@ -65,6 +66,7 @@
   let peers = $state<{ name: string; color: string }[]>([]);
   let sharing = $state(false);
   let moving = $state(false);
+  let historyOpen = $state(false);
   let recording = $state(false);
   let photoInput: HTMLInputElement;
   let fileInput: HTMLInputElement;
@@ -173,12 +175,39 @@
     if (app.freshNote === ownId && canEdit) {
       // Made to hold a memo or photos (the tab bar's long-press menu): start on that instead of typing.
       const add = app.freshAdd;
-      app.freshNote = app.freshAdd = null;
+      const insert = app.freshInsert;
+      app.freshNote = app.freshAdd = app.freshInsert = null;
       if (add === "memo") startRecording();
       else if (add && view) void withBusy(() => addImages(view!, ownId, add, true));
-      else view?.focus();
+      else if (insert && view) {
+        // Today's note: the date heading goes in first, and the cursor lands on the line under it.
+        const at = view.state.doc.length;
+        view.dispatch({ changes: { from: at, insert }, selection: EditorSelection.cursor(at + insert.length), scrollIntoView: true });
+        view.focus();
+      } else view?.focus();
     }
   }
+
+  // The notes that link here with [[this note's title]], under the text. Refetched when the tree
+  // changes, since titles and links move as notes are edited.
+  let backlinks = $state<Backlink[]>([]);
+  // A different note starts with an empty list, so the last note's never shows under this one.
+  $effect.pre(() => {
+    void noteId;
+    backlinks = [];
+  });
+  $effect(() => {
+    void app.tree;
+    if (!loaded || lost) return;
+    let stale = false;
+    api
+      .backlinks(noteId)
+      .then((list) => !stale && (backlinks = list))
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  });
 
   // Opened from Tasks: scroll to the task's line and light it up for a moment, without bringing up the keyboard.
   $effect(() => {
@@ -392,6 +421,8 @@
       ? [{ label: note?.hide_tasks ? "Show in Tasks" : "Hide from Tasks", icon: "checklist" as const, onselect: () => void hideTasks(!note?.hide_tasks) }]
       : []),
     ...(canEdit && checklist.done ? [{ label: "Clear Done", icon: "check" as const, onselect: clearDone }] : []),
+    ...(loaded && !lost ? [{ label: "History", icon: "clock" as const, onselect: () => (historyOpen = true) }] : []),
+    ...(role && role !== "viewer" ? [{ label: note?.pinned ? "Unpin" : "Pin", icon: "pin" as const, onselect: () => void pin(!note?.pinned) }] : []),
     ...(role && role !== "viewer" ? [{ label: "Move to…", icon: "move" as const, onselect: () => (moving = true) }] : []),
     ...(role === "owner" ? [{ label: "Move to Trash", icon: "trash" as const, destructive: true, onselect: () => trashNote(noteId) }] : []),
   ]);
@@ -407,6 +438,16 @@
       datePicker.showPicker();
     } catch {
       datePicker.focus();
+    }
+  }
+
+  /** Holds the note at the top of every list it appears in, or lets it drop back. */
+  async function pin(pinned: boolean) {
+    try {
+      await api.pinNote(noteId, pinned);
+      await refreshTree();
+    } catch {
+      toast("Couldn't reach the server");
     }
   }
 
@@ -835,6 +876,24 @@
         class:can-read={canEdit && app.features.photo_text}
         class:can-transcribe={canEdit && app.features.transcription}
         bind:this={parent}></div>
+      {#if loaded && !lost && backlinks.length}
+        <!-- The notes that link here with [[this note's title]]; a tap opens the note it names. -->
+        <div class="backlinks">
+          <div class="backlinks-head dim"><Icon name="link" size={14} /><span>Linked From</span></div>
+          {#each backlinks as link (link.id)}
+            <button
+              class="backlink"
+              title="Open {link.title || "New Note"}"
+              onclick={(e) => (e.stopPropagation(), openNote(link.id))}
+            >
+              <span class="backlink-title">{link.title || "New Note"}</span>
+              {#if link.notebook_id}
+                <span class="dim backlink-notebook">{app.tree.notebooks.find((n) => n.id === link.notebook_id)?.name ?? ""}</span>
+              {/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
     </div>
   </div>
   <!-- Under the note, like a GNOME app's bottom toolbar; on phones it rides on the keyboard. -->
@@ -954,6 +1013,10 @@
 
 {#if sharing}
   <ShareDialog kind="note" id={noteId} name={note?.title ?? ""} onclose={() => (sharing = false)} />
+{/if}
+
+{#if historyOpen}
+  <HistoryDialog noteId={noteId} current={() => view?.state.doc.toString() ?? ""} canRestore={!!canEdit} onclose={() => (historyOpen = false)} />
 {/if}
 
 <style>
@@ -1459,6 +1522,56 @@
     max-width: 100%;
   }
 
+  /* The notes that link here, quiet under the text, lined up with it like the notebook chip. */
+  .backlinks {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 28px max(var(--gutter), calc((100% - var(--measure)) / 2)) 40px max(18px, calc((100% - var(--measure)) / 2 - 6px));
+  }
+
+  .backlinks-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-sm);
+    margin-bottom: 4px;
+  }
+
+  .backlink {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    max-width: 100%;
+    padding: 4px 8px;
+    margin-left: -8px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--fg);
+    font: inherit;
+    font-size: var(--text-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .backlink:hover {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .backlink-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .backlink-notebook {
+    flex-shrink: 0;
+    font-size: var(--text-xs);
+  }
+
   /* Summarizing…, when it was made, or that the note has moved on since. */
   .summary-state {
     display: flex;
@@ -1686,6 +1799,16 @@
     text-decoration: underline dotted;
     text-underline-offset: 2px;
     cursor: default;
+  }
+
+  /* A #tag reads as a soft pill in the accent color; clicking it opens the tag's page. */
+  .page :global(.cm-tag) {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-radius: var(--radius-pill);
+    padding: 1px 4px;
+    margin: 0 1px;
+    cursor: pointer;
   }
 
   /* Bullets and checkboxes (with the space after them) are --marker wide, so wrapped lines hang there. */

@@ -7,7 +7,7 @@
   import NewNotebookDialog from "./NewNotebookDialog.svelte";
   import RowMenu, { hasActions, type RowPress } from "./RowMenu.svelte";
   import { tasks } from "./lib/tasks.svelte";
-  import { app, canMoveTo, colorFor, composeNote, drag, moveTo, navigate, notesFor, openSettings, type View } from "./lib/store.svelte";
+  import { app, canMoveTo, colorFor, composeNote, drag, moveTo, navigate, notesFor, openSettings, openToday, type View } from "./lib/store.svelte";
   import { media, scrollEdge } from "./lib/ui.svelte";
 
   /** Items directly inside, notebooks and notes alike, the same count the folder rows show. */
@@ -18,6 +18,8 @@
     if (view.kind === "notebook") return notes + (byParent.get(view.id)?.length ?? 0);
     // Open tasks, once Tasks has been opened; nothing before then rather than a wrong 0.
     if (view.kind === "tasks") return tasks.items ? tasks.items.filter((t) => !t.done).length || "" : "";
+    // Tags count with their own page; the row itself carries no number.
+    if (view.kind === "tags" || view.kind === "tag") return "";
     return notes;
   }
 
@@ -329,7 +331,7 @@
   </header>
 
   <div class="scroll" use:scrollEdge>
-    <!-- The same places as the phone's tab bar: Ask (Search, into the Notes list, without AI), Tasks, Recent and Shared, with
+    <!-- The same places as the phone's tab bar: Ask (Search, into the Notes list, without AI), Tasks, Recent, Tags and Shared, with
          what's shared with you folding under it. Then your folders under a heading, so the tree starts at the left edge. -->
     <ul class="group">
       <li>
@@ -347,6 +349,14 @@
       </li>
       {@render row({ kind: "tasks" }, "checklist", "Tasks")}
       {@render row({ kind: "all" }, "clock", "Recent")}
+      {@render row({ kind: "tags" }, "tag", "Tags")}
+      <li>
+        <!-- An action, not a place: Today opens (or makes) today's note in the Daily notebook. -->
+        <button class="row flat" onclick={() => void openToday()}>
+          <Icon name="calendar" />
+          <span class="label">Today</span>
+        </button>
+      </li>
       {#if sharedRoots.length || hasSharedNotes || sharedByMe}
         {@render row({ kind: "shared-notes" }, "people", "Shared", "", 0, sharedRoots.length || sharedNotes.length ? SHARED : null)}
         {#if !folded(SHARED)}

@@ -7,12 +7,14 @@ Self-hosted Markdown notes with live shared editing. Write on your phone or desk
 ## Features
 
 - **Live shared editing** — write on your phone or desktop, share a note or a whole notebook, and watch each other type. Edits merge automatically, even offline.
-- **Links** — type `[[Title]]` to link to another note, or paste a web address or `[text](url)`; tap either to open.
+- **Links** — type `[[Title]]` to link to another note, or paste a web address or `[text](url)`; tap either to open. Each note lists the notes that link to it.
+- **Tags, pins and Today** — write `#word` to tag a note and browse by tag, pin notes to the top, and open a note for the day in one tap.
+- **History** — see who changed a note and when, view any earlier version, and restore it.
 - **Ask your notes** — a chat that finds notes by word or meaning and answers from them, with links to the sources.
 - **AI in the note** — summarize it, tidy up its structure, or rewrite it as you ask.
 - **Voice memos & photos** — record a memo and watch it transcribe live; attach a photo and pull out its text.
 - **Works offline, installs as an app** — an installable app that keeps editing with no connection.
-- **Plain Markdown** — every note keeps a plain `.md` copy; import from Obsidian, Bear, Evernote or a folder.
+- **Plain Markdown** — every note keeps a plain `.md` copy; import from Obsidian, Bear, Evernote or a folder, and export any notebook as a zip.
 - **Agent API** — let a script or agent read and write your notes with an API key.
 - **GNOME app** — a native GTK client for Linux desktops, with the same live editing and offline copies.
 

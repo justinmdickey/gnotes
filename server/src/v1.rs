@@ -223,6 +223,8 @@ struct NoteSummary {
     owner: String,
     role: Role,
     updated_at: String,
+    /// Pinned to the top of every list it appears in.
+    pinned: bool,
 }
 
 #[derive(Deserialize)]
@@ -250,6 +252,7 @@ async fn list_notes(State(state): State<AppState>, key: KeyUser, Query(q): Query
             owner: n.owner.clone(),
             role: n.role,
             updated_at: timestamp(n.updated_at),
+            pinned: n.pinned,
         })
         .collect();
     Ok(Json(notes))
@@ -264,6 +267,8 @@ struct Note {
     owner: String,
     role: Role,
     updated_at: String,
+    /// Pinned to the top of every list it appears in.
+    pinned: bool,
     /// The text as of this read. Send it back with a change to merge with edits made since.
     version: String,
     text: String,
@@ -272,8 +277,8 @@ struct Note {
 /// The note as `user` sees it now; not found when they can't see it.
 async fn load_note(state: &AppState, user: &str, id: &str) -> ApiResult<Note> {
     let role = note_role(&state.db, user, id).await?.ok_or(AppError::NotFound)?;
-    let (notebook_id, title, owner, updated_at): (Option<String>, String, String, i64) = sqlx::query_as(
-        "SELECT n.notebook_id, n.title, u.display_name, n.updated_at FROM notes n JOIN users u ON u.id = n.owner_id WHERE n.id = ?",
+    let (notebook_id, title, owner, updated_at, pinned): (Option<String>, String, String, i64, bool) = sqlx::query_as(
+        "SELECT n.notebook_id, n.title, u.display_name, n.updated_at, n.pinned FROM notes n JOIN users u ON u.id = n.owner_id WHERE n.id = ?",
     )
     .bind(id)
     .fetch_one(&state.db)
@@ -284,7 +289,7 @@ async fn load_note(state: &AppState, user: &str, id: &str) -> ApiResult<Note> {
         _ => None,
     };
     let text = read_text(state, note_id(id)?).await?;
-    Ok(Note { id: id.to_owned(), notebook_id, title, owner, role, updated_at: timestamp(updated_at), version: text.version, text: text.text })
+    Ok(Note { id: id.to_owned(), notebook_id, title, owner, role, updated_at: timestamp(updated_at), pinned, version: text.version, text: text.text })
 }
 
 async fn require_editor(state: &AppState, user: &str, id: &str) -> ApiResult<()> {

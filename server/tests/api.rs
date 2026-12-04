@@ -583,6 +583,237 @@ async fn discard_only_removes_blank_notes() {
 }
 
 #[tokio::test]
+async fn recent_moves_only_on_edit_not_on_open() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let note = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    let updated_at = || async {
+        sqlx::query_scalar::<_, i64>("SELECT updated_at FROM notes WHERE id = ?")
+            .bind(&note)
+            .fetch_one(&server.state.db)
+            .await
+            .unwrap()
+    };
+
+    let t0 = updated_at().await;
+    // Opening a note doesn't count as an edit.
+    let mut ws = alice.ws().await;
+    ws.join_and_sync(&note, None).await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(updated_at().await, t0, "opening a note doesn't move updated_at");
+
+    // A real edit moves it.
+    let doc = LoroDoc::new();
+    let first = edit(&doc, 0, "Hello\n");
+    ws.send_frame(0x01, &note, &first).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let t1 = updated_at().await;
+    assert!(t1 > t0, "an edit moves updated_at: {t0} -> {t1}");
+
+    // Re-sending the same update changes nothing, so it leaves updated_at alone.
+    ws.send_frame(0x01, &note, &first).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(updated_at().await, t1, "a no-op update doesn't move updated_at");
+
+    // A later real edit moves it again.
+    let more = edit(&doc, doc.get_text("body").len_unicode(), "more");
+    ws.send_frame(0x01, &note, &more).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(updated_at().await > t1, "a later edit moves updated_at again");
+}
+
+#[tokio::test]
+async fn moving_a_note_keeps_its_updated_at() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let notebook = alice.post("/notebooks", json!({ "name": "Home" })).await["id"].as_str().unwrap().to_owned();
+    let note = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    let stamp = || async {
+        sqlx::query_scalar::<_, i64>("SELECT updated_at FROM notes WHERE id = ?")
+            .bind(&note)
+            .fetch_one(&server.state.db)
+            .await
+            .unwrap()
+    };
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let before = stamp().await;
+    let res = alice.send(reqwest::Method::PATCH, &format!("/notes/{note}"), json!({ "notebook_id": notebook })).await;
+    assert!(res.status().is_success());
+    assert_eq!(stamp().await, before, "a move isn't an edit");
+}
+
+#[tokio::test]
+async fn pinning_a_note_keeps_its_updated_at() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let bob = user(&server, "bob").await;
+    let note = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    let stamp = || async {
+        sqlx::query_scalar::<_, i64>("SELECT updated_at FROM notes WHERE id = ?")
+            .bind(&note)
+            .fetch_one(&server.state.db)
+            .await
+            .unwrap()
+    };
+    let pinned = || async {
+        let tree = alice.get("/tree").await;
+        tree["notes"].as_array().unwrap().iter().find(|n| n["id"] == note).unwrap()["pinned"].as_bool().unwrap()
+    };
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let before = stamp().await;
+    assert!(!pinned().await);
+
+    let res = alice.send(reqwest::Method::PUT, &format!("/notes/{note}/pin"), json!({ "pinned": true })).await;
+    assert!(res.status().is_success());
+    assert!(pinned().await);
+    assert_eq!(stamp().await, before, "pinning isn't an edit");
+    let res = alice.send(reqwest::Method::PUT, &format!("/notes/{note}/pin"), json!({ "pinned": false })).await;
+    assert!(res.status().is_success());
+    assert!(!pinned().await);
+
+    // A viewer can't pin, like any other edit.
+    alice
+        .post("/shares", json!({ "resource_type": "note", "resource_id": note, "username": "bob", "role": "viewer" }))
+        .await;
+    let res = bob.send(reqwest::Method::PUT, &format!("/notes/{note}/pin"), json!({ "pinned": true })).await;
+    assert!(res.status().is_client_error(), "a viewer can't pin: {}", res.status());
+    assert!(!pinned().await);
+}
+
+#[tokio::test]
+async fn backlinks_list_who_links_to_a_note() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let bob = user(&server, "bob").await;
+    let carol = user(&server, "carol").await;
+    let a = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    let b = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    let c = carol.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+
+    /// Writes a note's whole text over its room, like an editor would.
+    async fn write(user: &User, note: &str, text: &str) {
+        let mut ws = user.ws().await;
+        let (_, _, data) = ws.join_and_sync(note, None).await;
+        let doc = LoroDoc::new();
+        doc.import(&data).unwrap();
+        ws.send_frame(0x01, note, &set_text(&doc, text)).await;
+    }
+    async fn backlinks(user: &User, note: &str) -> Value {
+        user.get(&format!("/notes/{note}/backlinks")).await
+    }
+    fn ids_of(v: &Value) -> Vec<String> {
+        v.as_array().unwrap().iter().map(|n| n["id"].as_str().unwrap().to_owned()).collect()
+    }
+    /// The index catches up with the text a moment after; wait for `note`'s list to become `want`.
+    async fn settles(user: &User, note: &str, want: Vec<String>) {
+        for _ in 0..50 {
+            if ids_of(&backlinks(user, note).await) == want {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("{note}'s backlinks never became {want:?}");
+    }
+
+    write(&alice, &a, "# Groceries\n").await;
+    write(&alice, &b, "see [[groceries]]\n").await;
+    write(&carol, &c, "see [[Groceries]] too\n").await;
+    settles(&alice, &a, vec![b.clone()]).await;
+
+    // A viewer of the note sees the backlinks he can see; the notes he can't stay out.
+    alice
+        .post("/shares", json!({ "resource_type": "note", "resource_id": a, "username": "bob", "role": "viewer" }))
+        .await;
+    alice
+        .post("/shares", json!({ "resource_type": "note", "resource_id": b, "username": "bob", "role": "viewer" }))
+        .await;
+    settles(&bob, &a, vec![b.clone()]).await;
+
+    // A note's own link doesn't list it.
+    write(&alice, &a, "# Groceries\nsee [[groceries]]\n").await;
+    settles(&alice, &a, vec![b.clone()]).await;
+
+    // With the link gone, nothing Alice can see links to A any more.
+    write(&alice, &b, "nothing links here\n").await;
+    settles(&alice, &a, Vec::new()).await;
+
+    // The alias form [[Groceries|the list]] counts the same.
+    write(&alice, &b, "see [[Groceries|the list]]\n").await;
+    settles(&alice, &a, vec![b.clone()]).await;
+}
+
+#[tokio::test]
+async fn tags_list_who_holds_them() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let bob = user(&server, "bob").await;
+    let a = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    let b = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    let c = bob.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+
+    /// Writes a note's whole text over its room, like an editor would.
+    async fn write(user: &User, note: &str, text: &str) {
+        let mut ws = user.ws().await;
+        let (_, _, data) = ws.join_and_sync(note, None).await;
+        let doc = LoroDoc::new();
+        doc.import(&data).unwrap();
+        ws.send_frame(0x01, note, &set_text(&doc, text)).await;
+    }
+    /// The tag list as `[(tag, count)]`, sorted by tag as the server returns it.
+    fn pairs(v: &Value) -> Vec<(String, i64)> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|t| (t["tag"].as_str().unwrap().to_owned(), t["count"].as_i64().unwrap()))
+            .collect()
+    }
+    /// The index catches up with the text a moment after; wait for the list to become `want`.
+    async fn settles(user: &User, want: Vec<(&str, i64)>) {
+        let want: Vec<(String, i64)> = want.into_iter().map(|(t, n)| (t.to_owned(), n)).collect();
+        for _ in 0..50 {
+            if pairs(&user.get("/tags").await) == want {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the tags never became {want:?}");
+    }
+
+    // Tags compare case-insensitively and are stored lowercased; headings, code and URL fragments
+    // hold none, and a tag may hold "/".
+    write(&alice, &a, "# Title\n#work #Home and #home/garden\nsee https://x.com/#frag and `#code`\n").await;
+    write(&alice, &b, "#work again\n").await;
+    write(&bob, &c, "#work and #secret\n").await;
+    settles(&alice, vec![("home", 1), ("home/garden", 1), ("work", 2)]).await;
+
+    // Another user's note's tags don't show.
+    settles(&bob, vec![("secret", 1), ("work", 1)]).await;
+
+    // A tag's page lists the notes that hold it, a slash in the tag and all.
+    let notes = alice.get("/tags/home/garden/notes").await;
+    assert_eq!(notes.as_array().unwrap().len(), 1);
+    assert_eq!(notes[0]["id"].as_str().unwrap(), a);
+    let work = alice.get("/tags/work/notes").await;
+    let mut ids: Vec<&str> = work.as_array().unwrap().iter().map(|n| n["id"].as_str().unwrap()).collect();
+    ids.sort();
+    assert_eq!(ids, vec![a.as_str(), b.as_str()]);
+
+    // Removing tags from the text updates the counts; B keeps its own #work.
+    write(&alice, &a, "#work only now\n").await;
+    settles(&alice, vec![("work", 2)]).await;
+
+    // A trashed note's tags don't count.
+    let res = alice.send(reqwest::Method::DELETE, &format!("/notes/{a}"), json!({})).await;
+    assert!(res.status().is_success());
+    settles(&alice, vec![("work", 1)]).await;
+}
+
+#[tokio::test]
 async fn invite_link_creates_account_and_shares() {
     let dir = TempDir::new().unwrap();
     let server = start(&dir).await;
@@ -750,6 +981,47 @@ async fn attachments_follow_note_access() {
 }
 
 #[tokio::test]
+async fn purging_a_note_removes_its_attachment_file() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let note = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    assert!(upload(&alice, &note, "photo.png", "image/png", b"one note's picture".to_vec()).await.status().is_success());
+    let sha: String = sqlx::query_scalar("SELECT sha256 FROM attachments").fetch_one(&server.state.db).await.unwrap();
+    let blob = dir.path().join("blobs").join(&sha[..2]).join(&sha);
+    assert!(blob.exists());
+
+    alice.send(reqwest::Method::DELETE, &format!("/notes/{note}"), json!({})).await;
+    alice.send(reqwest::Method::DELETE, &format!("/trash/note/{note}"), json!({})).await;
+    assert!(!blob.exists(), "the purge removed the file no attachment references");
+}
+
+#[tokio::test]
+async fn a_shared_file_survives_until_the_last_note_goes() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let one = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    let two = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    let bytes = b"the same picture".to_vec();
+    assert!(upload(&alice, &one, "photo.png", "image/png", bytes.clone()).await.status().is_success());
+    assert!(upload(&alice, &two, "photo.png", "image/png", bytes).await.status().is_success());
+    let sha: String = sqlx::query_scalar("SELECT sha256 FROM attachments").fetch_one(&server.state.db).await.unwrap();
+    let blob = dir.path().join("blobs").join(&sha[..2]).join(&sha);
+    assert!(blob.exists());
+
+    // Purging one note leaves the file: the other note still references the same bytes.
+    alice.send(reqwest::Method::DELETE, &format!("/notes/{one}"), json!({})).await;
+    alice.send(reqwest::Method::DELETE, &format!("/trash/note/{one}"), json!({})).await;
+    assert!(blob.exists(), "the other note still uses these bytes");
+
+    // Purging the last one takes the file with it.
+    alice.send(reqwest::Method::DELETE, &format!("/notes/{two}"), json!({})).await;
+    alice.send(reqwest::Method::DELETE, &format!("/trash/note/{two}"), json!({})).await;
+    assert!(!blob.exists(), "no attachment is left to reference the file");
+}
+
+#[tokio::test]
 async fn any_file_attaches_and_serves_safely() {
     let dir = TempDir::new().unwrap();
     let server = start(&dir).await;
@@ -898,6 +1170,80 @@ async fn import_zip_of_markdown_folders() {
     assert_eq!(res.status(), 403);
     let res = import(&alice, None, vec![("x.pdf", b"%PDF".to_vec())]).await;
     assert_eq!(res.status(), 400);
+}
+
+#[tokio::test]
+async fn export_a_notebook_as_a_zip() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let bob = user(&server, "bob").await;
+    let vault = alice.post("/notebooks", json!({ "name": "Vault" })).await["id"].as_str().unwrap().to_owned();
+    let trips = alice.post("/notebooks", json!({ "name": "Trips", "parent_id": vault })).await["id"].as_str().unwrap().to_owned();
+    let note_a = alice.post("/notes", json!({ "notebook_id": vault })).await["id"].as_str().unwrap().to_owned();
+    let note_b = alice.post("/notes", json!({ "notebook_id": trips })).await["id"].as_str().unwrap().to_owned();
+    let gone = alice.post("/notes", json!({ "notebook_id": vault })).await["id"].as_str().unwrap().to_owned();
+
+    let png = b"\x89PNG fake image bytes".to_vec();
+    let short_a = &note_a[note_a.len() - 8..];
+    let att = upload(&alice, &note_a, "photo.png", "image/png", png.clone()).await.json::<Value>().await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let body_a = format!("# Note A\n\nbeach ![photo](att:{att})");
+    for (note, text) in [(&note_a, body_a.as_str()), (&note_b, "# Note B\n\npacking"), (&gone, "# Gone")] {
+        let mut ws = alice.ws().await;
+        let (_, vv, _) = ws.join_and_sync(note, None).await;
+        ws.send_frame(0x01, note, &edit(&LoroDoc::new(), 0, text)).await;
+        ws.join_and_sync(note, Some(&vv)).await;
+    }
+    alice.send(reqwest::Method::DELETE, &format!("/notes/{gone}"), json!({})).await;
+
+    // The zip: one folder named after the notebook, a note per live note, the attachment beside it.
+    let res = alice.http.get(alice.url(&format!("/notebooks/{vault}/export"))).send().await.unwrap();
+    assert!(res.status().is_success(), "{}", res.status());
+    assert_eq!(res.headers()["content-type"], "application/zip");
+    assert!(res.headers()["content-disposition"].to_str().unwrap().starts_with("attachment; filename=\"Vault.zip\""));
+    let bytes = res.bytes().await.unwrap().to_vec();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.clone())).unwrap();
+    let mut names: Vec<String> = (0..archive.len()).map(|i| archive.by_index(i).unwrap().name().to_owned()).collect();
+    names.sort();
+    assert_eq!(
+        names,
+        vec![
+            format!("Vault/Note A ({short_a}).md"),
+            format!("Vault/Trips/Note B ({}).md", &note_b[note_b.len() - 8..]),
+            format!("Vault/attachments/photo ({}).png", &att[att.len() - 8..]),
+        ],
+        "the trashed note isn't in the zip"
+    );
+
+    // Note A's Markdown links at the attachment's place in the zip.
+    let mut note_file = archive.by_name(&format!("Vault/Note A ({short_a}).md")).unwrap();
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut note_file, &mut text).unwrap();
+    let short_att = &att[att.len() - 8..];
+    assert_eq!(text, format!("# Note A\n\nbeach ![photo](attachments/photo%20%28{short_att}%29.png)"));
+
+    // Bob gets nothing: no access means 404, and a share would make him a viewer, who can export.
+    let res = bob.http.get(bob.url(&format!("/notebooks/{vault}/export"))).send().await.unwrap();
+    assert_eq!(res.status(), 404);
+    alice
+        .post("/shares", json!({ "resource_type": "notebook", "resource_id": vault, "username": "bob", "role": "viewer" }))
+        .await;
+    let res = bob.http.get(bob.url(&format!("/notebooks/{vault}/export"))).send().await.unwrap();
+    assert!(res.status().is_success(), "{}", res.status());
+
+    // Importing the zip recreates the notes with the same text.
+    let res = import(&alice, None, vec![("Vault.zip", bytes)]).await;
+    assert!(res.status().is_success(), "{}", res.status());
+    let result: Value = res.json().await.unwrap();
+    assert_eq!((result["notes"].as_i64(), result["attachments"].as_i64()), (Some(2), Some(1)), "{result}");
+    let tree = alice.get("/tree").await;
+    let back = tree["notes"].as_array().unwrap().iter().find(|n| n["title"] == "Note A").unwrap();
+    assert_eq!(note_text(&server, back["id"].as_str().unwrap()).await, body_a);
+    let back_b = tree["notes"].as_array().unwrap().iter().find(|n| n["title"] == "Note B").unwrap();
+    assert_eq!(note_text(&server, back_b["id"].as_str().unwrap()).await, "# Note B\n\npacking");
 }
 
 #[tokio::test]
@@ -1955,6 +2301,10 @@ async fn meaning_settles(user: &User, q: &str, want: &[&str]) {
 
 #[tokio::test]
 async fn semantic_search_and_ask_follow_meaning_and_sharing() {
+    // Ask's search-first path depends on the process-wide "tools rejected" flag the Scribe fallback
+    // test sets, so it takes the same lock and starts from a cleared flag.
+    let _serial = SCRIBE_LOCK.lock().await;
+    gnotes_server::ask::tools_rejected_reset();
     let (fake_url, seen) = fake_ai().await;
     let dir = TempDir::new().unwrap();
     let server = start(&dir).await;
@@ -2600,8 +2950,14 @@ async fn scribe(user: &User, q: &str) -> (Vec<Value>, Value) {
     (actions, done)
 }
 
+/// Tests that talk to the chat service share the server's process-wide "tools rejected" flag
+/// (ask.rs): the Scribe fallback test sets it when its service answers 400, and other turns skip
+/// tools while it's set. They take this lock so they never run at the same time.
+static SCRIBE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[tokio::test]
 async fn scribe_acts_at_the_level_chosen() {
+    let _serial = SCRIBE_LOCK.lock().await;
     let (fake_url, seen) = fake_tools(false).await;
     let dir = TempDir::new().unwrap();
     let server = start(&dir).await;
@@ -2757,6 +3113,7 @@ async fn scribe_acts_at_the_level_chosen() {
 
 #[tokio::test]
 async fn scribe_falls_back_when_the_service_rejects_tools() {
+    let _serial = SCRIBE_LOCK.lock().await;
     let (fake_url, seen) = fake_tools(true).await;
     let dir = TempDir::new().unwrap();
     let server = start(&dir).await;
@@ -2845,4 +3202,148 @@ async fn note_snapshots_only_visible_and_unchanged() {
 async fn note_text(server: &Server, note: &str) -> String {
     let id = uuid::Uuid::parse_str(note).unwrap();
     gnotes_server::rooms::note_body(&server.state, id).await.unwrap()
+}
+
+#[tokio::test]
+async fn note_history_lists_versions_and_restores_them() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    auth::create_user(&server.state.db, "bob", "Bob", "password123", false).await.unwrap();
+    let bob = login(&server.base, "bob").await;
+    auth::create_user(&server.state.db, "carol", "Carol", "password123", false).await.unwrap();
+    let carol = login(&server.base, "carol").await;
+    let dave = user(&server, "dave").await;
+    let note = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    alice
+        .post("/shares", json!({ "resource_type": "note", "resource_id": note, "username": "bob", "role": "editor" }))
+        .await;
+    alice
+        .post("/shares", json!({ "resource_type": "note", "resource_id": note, "username": "carol", "role": "viewer" }))
+        .await;
+
+    let mut alice_ws = alice.ws().await;
+    let alice_doc = LoroDoc::new();
+    alice_ws.join_and_sync(&note, None).await;
+
+    // Two edits by the same user within the checkpoint window fold into one entry, holding the
+    // session's end state. (The window is ten minutes and the tests run on the real clock.)
+    alice_ws.send_frame(0x01, &note, &edit(&alice_doc, 0, "# Groceries\nmilk")).await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    alice_ws.send_frame(0x01, &note, &edit(&alice_doc, alice_doc.get_text("body").len_unicode(), " and eggs")).await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let history = alice.get(&format!("/notes/{note}/history")).await;
+    assert_eq!(history.as_array().unwrap().len(), 1, "one session by one user is one entry");
+
+    // An edit by another user starts a second entry, named after them.
+    let mut bob_ws = bob.ws().await;
+    let bob_doc = LoroDoc::new();
+    let (_, _, data) = bob_ws.join_and_sync(&note, None).await;
+    bob_doc.import(&data).unwrap();
+    bob_ws.send_frame(0x01, &note, &edit(&bob_doc, bob_doc.get_text("body").len_unicode(), "\ncheese")).await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let history = alice.get(&format!("/notes/{note}/history")).await;
+    let history = history.as_array().unwrap();
+    assert_eq!(history.len(), 2);
+    assert_eq!(history[0]["display_name"], "Bob");
+    assert_eq!(history[0]["user_id"], bob.get("/me").await["id"]);
+
+    // Restoring the oldest entry makes its text the note's current text, as a new edit: the entry
+    // of its own (the latest checkpoint is Bob's), credited to the restorer.
+    let oldest = history[1]["id"].as_i64().unwrap();
+    let restored = alice.post(&format!("/notes/{note}/history/{oldest}/restore"), json!({})).await;
+    assert_eq!(restored["text"], "# Groceries\nmilk and eggs");
+    assert_eq!(note_text(&server, &note).await, "# Groceries\nmilk and eggs");
+    let history = alice.get(&format!("/notes/{note}/history")).await;
+    let history = history.as_array().unwrap();
+    assert_eq!(history.len(), 3, "the restore shows up in history");
+    assert_eq!(history[0]["display_name"], "alice");
+
+    // A version's text is the note as it was then, even after later edits.
+    let version = alice.get(&format!("/notes/{note}/history/{oldest}")).await;
+    assert_eq!(version["text"], "# Groceries\nmilk and eggs");
+
+    // A viewer can list and view versions, but not restore.
+    assert_eq!(carol.get(&format!("/notes/{note}/history")).await.as_array().unwrap().len(), 3);
+    assert_eq!(carol.get(&format!("/notes/{note}/history/{oldest}")).await["text"], "# Groceries\nmilk and eggs");
+    let res = carol.send(reqwest::Method::POST, &format!("/notes/{note}/history/{oldest}/restore"), json!({})).await;
+    assert_eq!(res.status(), 403);
+
+    // A second restore by the same user right after is still its own entry, so the text the
+    // first restore wrote stays in history and can be restored back.
+    let bobs = history[1]["id"].as_i64().unwrap();
+    let restored = alice.post(&format!("/notes/{note}/history/{bobs}/restore"), json!({})).await;
+    assert_eq!(restored["text"], "# Groceries\nmilk and eggs\ncheese");
+    let history = alice.get(&format!("/notes/{note}/history")).await;
+    let history = history.as_array().unwrap();
+    assert_eq!(history.len(), 4, "each restore is its own entry");
+    assert_eq!(alice.get(&format!("/notes/{note}/history/{}", history[1]["id"])).await["text"], "# Groceries\nmilk and eggs");
+
+    // Someone with no access at all gets 404, not 403.
+    for path in [
+        format!("/notes/{note}/history"),
+        format!("/notes/{note}/history/{oldest}"),
+        format!("/notes/{note}/history/{oldest}/restore"),
+    ] {
+        let method = if path.ends_with("/restore") { reqwest::Method::POST } else { reqwest::Method::GET };
+        let res = dave.send(method, &path, json!({})).await;
+        assert_eq!(res.status(), 404, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn note_history_survives_snapshots_and_reloads() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    auth::create_user(&server.state.db, "bob", "Bob", "password123", false).await.unwrap();
+    let bob = login(&server.base, "bob").await;
+    let note = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    alice
+        .post("/shares", json!({ "resource_type": "note", "resource_id": note, "username": "bob", "role": "editor" }))
+        .await;
+
+    let mut alice_ws = alice.ws().await;
+    let alice_doc = LoroDoc::new();
+    alice_ws.join_and_sync(&note, None).await;
+    alice_ws.send_frame(0x01, &note, &edit(&alice_doc, 0, "first")).await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+
+    // Bob's edit freezes Alice's entry, so it stays a version the later edits don't move.
+    let mut bob_ws = bob.ws().await;
+    let bob_doc = LoroDoc::new();
+    let (_, _, data) = bob_ws.join_and_sync(&note, None).await;
+    bob_doc.import(&data).unwrap();
+    bob_ws.send_frame(0x01, &note, &edit(&bob_doc, 0, "second")).await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let history = alice.get(&format!("/notes/{note}/history")).await;
+    let oldest = history.as_array().unwrap()[1]["id"].as_i64().unwrap();
+
+    // 500 more edits take the room past its snapshot mark: the update log is compacted away and
+    // the old version must still rebuild from the snapshot's op history.
+    for _ in 0..500 {
+        alice_ws.send_frame(0x01, &note, &edit(&alice_doc, 0, "x")).await;
+    }
+    // The snapshot lands as the frames are processed; wait for it rather than guess when.
+    let mut snapshots = 0;
+    for _ in 0..100 {
+        snapshots = sqlx::query_scalar("SELECT COUNT(*) FROM note_snapshots").fetch_one(&server.state.db).await.unwrap();
+        if snapshots == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(snapshots, 1, "the room snapshotted");
+    assert_eq!(alice.get(&format!("/notes/{note}/history/{oldest}")).await["text"], "first");
+
+    // A version the note never had is 404.
+    let res = alice.http.get(alice.url(&format!("/notes/{note}/history/99999"))).send().await.unwrap();
+    assert_eq!(res.status(), 404);
+
+    // And the version survives the room closing: a server that loads the note from storage
+    // (snapshot alone, its update log gone) still rebuilds it.
+    let server2 = start(&dir).await;
+    let alice2 = login(&server2.base, "alice").await;
+    assert_eq!(alice2.get(&format!("/notes/{note}/history/{oldest}")).await["text"], "first");
+    assert_eq!(alice2.get(&format!("/notes/{note}/history")).await.as_array().unwrap().len(), 3);
 }

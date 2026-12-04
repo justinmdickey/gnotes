@@ -10,7 +10,9 @@ pub mod enex;
 pub mod error;
 pub mod export;
 pub mod import;
+pub mod history;
 pub mod invites;
+pub mod links;
 pub mod live;
 pub mod pdftext;
 pub mod perms;
@@ -19,6 +21,7 @@ pub mod search;
 pub mod semantic;
 pub mod settings;
 pub mod shares;
+pub mod tags;
 pub mod summary;
 pub mod tasks;
 pub mod throttle;
@@ -202,9 +205,12 @@ pub fn router(state: AppState) -> Router {
         .route("/notebooks", post(tree::create_notebook))
         .route("/notebooks/{id}", patch(tree::update_notebook).delete(tree::delete_notebook))
         .route("/notebooks/{id}/shares", get(shares::list_notebook_shares))
+        .route("/notebooks/{id}/export", get(export::download))
         .route("/notes", post(tree::create_note))
         .route("/notes/snapshots", post(tree::note_snapshots))
         .route("/notes/{id}", patch(tree::update_note).delete(tree::delete_note))
+        .route("/notes/{id}/pin", axum::routing::put(tree::set_pin))
+        .route("/notes/{id}/backlinks", get(tree::backlinks))
         .route("/notes/{id}/shares", get(shares::list_note_shares))
         .route("/trash", get(tree::get_trash).delete(tree::empty_trash))
         .route("/trash/{kind}/{id}", axum::routing::delete(tree::delete_forever))
@@ -232,7 +238,13 @@ pub fn router(state: AppState) -> Router {
         .route("/notes/{id}/edit", post(ai_edit::edit))
         .route("/notes/{id}/write", post(ai_edit::write))
         .route("/notes/{id}/authors", get(authors::list_authors))
+        .route("/notes/{id}/history", get(history::list))
+        .route("/notes/{id}/history/{vid}", get(history::get_version))
+        .route("/notes/{id}/history/{vid}/restore", post(history::restore))
         .route("/search", get(search::search))
+        .route("/tags", get(tags::list))
+        // Tags can hold "/" (like #home/garden), so the tag's page is a catch-all that splits itself.
+        .route("/tags/{*tail}", get(tags::tag_notes))
         .route("/tasks", get(tasks::list).post(tasks::create))
         .route("/tasks/toggle", post(tasks::toggle))
         .route("/search/meaning", get(semantic::search))
@@ -289,6 +301,8 @@ pub async fn build(config: Config) -> anyhow::Result<AppState> {
     };
     search::backfill(&state).await?;
     tasks::backfill(&state).await?;
+    links::backfill(&state).await?;
+    tags::backfill(&state).await?;
     // Reading old PDFs can take a while; it doesn't hold up the server starting.
     let pdfs = state.clone();
     tokio::spawn(async move {
@@ -305,13 +319,14 @@ pub async fn serve(state: AppState, listener: tokio::net::TcpListener) -> anyhow
     export::spawn(state.clone());
     semantic::spawn(state.clone());
     let db = state.db.clone();
+    let data_dir = state.config.data_dir.clone();
     let exporter = state.export.clone();
     let embedder = state.embedder.clone();
     tokio::spawn(async move {
         let mut hourly = tokio::time::interval(Duration::from_secs(60 * 60));
         loop {
             hourly.tick().await;
-            if let Err(e) = tree::purge_trash(&db).await {
+            if let Err(e) = tree::purge_trash(&db, &data_dir).await {
                 tracing::error!("purging trash: {e:#}");
             }
             exporter.changed();

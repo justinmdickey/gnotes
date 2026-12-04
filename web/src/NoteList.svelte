@@ -8,7 +8,7 @@
   import Menu from "./lib/Menu.svelte";
   import StatusPage from "./lib/StatusPage.svelte";
   import { liveSearch, matchingNotes } from "./lib/search.svelte";
-  import { app, composeNote, drag, goBack, navigate, notesFor, openAsk, openNote, parentView, pathOf, sharedWithLabel, subtree, trashNotebook, viewTitle } from "./lib/store.svelte";
+  import { app, composeNote, drag, goBack, navigate, notesFor, openAsk, openNote, openToday, parentView, pathOf, sharedWithLabel, subtree, trashNotebook, viewTitle } from "./lib/store.svelte";
   import { media, scrollEdge } from "./lib/ui.svelte";
   import FolderList from "./FolderList.svelte";
   import MoveDialog from "./MoveDialog.svelte";
@@ -157,6 +157,15 @@
     if (path.length) return path.join(" › ");
     return note.role === "owner" ? "Notes" : `Shared by ${note.owner}`;
   }
+  /** Downloads the notebook's zip through a plain link, so the session cookie rides along. */
+  function exportNotebook(id: string, name: string) {
+    const a = document.createElement("a");
+    a.href = api.exportNotebookUrl(id);
+    a.download = `${name}.zip`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+  }
   const menuItems = $derived.by(() => {
     if (!notebook) return [];
     const nb = notebook;
@@ -166,6 +175,9 @@
     }
     if (nb.role === "owner") {
       items.push({ label: "Rename…", icon: "rename" as const, onselect: () => ((newName = nb.name), (renaming = true)) });
+    }
+    items.push({ label: "Export", icon: "download" as const, onselect: () => exportNotebook(nb.id, nb.name) });
+    if (nb.role === "owner") {
       items.push({ label: "Move to Trash", icon: "trash" as const, destructive: true, onselect: () => trashNotebook(nb.id, nb.name) });
     }
     return items;
@@ -203,14 +215,17 @@
         : notesFor(app.view, app.tree),
   );
 
-  /** Apple Notes-style buckets: Today, Yesterday, Previous 7 Days, Previous 30 Days, then by month. */
+  /** Apple Notes-style buckets: Pinned, then Today, Yesterday, Previous 7 Days, Previous 30 Days, then by month. */
   const groups = $derived.by(() => {
     const now = new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     const day = 24 * 60 * 60 * 1000;
     const out: { label: string; notes: TreeNote[] }[] = [];
     if (q) return notes.length ? [{ label: "Notes", notes }] : [];
-    for (const note of notes) {
+    // Pinned notes hold the top, in the order they already have; the rest fall into their date.
+    const pinned = notes.filter((n) => n.pinned);
+    if (pinned.length) out.push({ label: "Pinned", notes: pinned });
+    for (const note of notes.filter((n) => !n.pinned)) {
       const t = note.updated_at;
       const label =
         t >= startOfToday
@@ -349,6 +364,7 @@
         ondragend={() => (drag.item = null)}
       >
         <span class="note-title">
+          {#if note.pinned}<span class="pin-badge" title="Pinned"><Icon name="pin" size={14} /></span>{/if}
           <span class="t">{note.title || "New Note"}</span>
           {#if note.shared}<span class="shared-badge" title="Shared"><Icon name="person" size={16} /></span>{/if}
         </span>
@@ -415,26 +431,48 @@
       {:else if app.view.kind === "shared-notes"}
         <StatusPage icon="people" title="Nothing Shared Yet" description="Notes and notebooks you share, and ones people share with you, show up here." tone="neutral" />
       {:else if notebook}
-        <!-- Phones add notes with the + in the tab bar, wider screens with the pencil in the headerbar. -->
-        <StatusPage
-          icon="folder"
-          title="Empty Notebook"
-          description={!canEdit ? "Nothing has been added here yet." : media.phone ? "Tap + to add the first note." : "Add the first note with the pencil button up top."}
-          tone="neutral"
-        />
+        <!-- The page itself offers the first note and folder, for those who can add here. -->
+        <StatusPage icon="folder" title="Empty Notebook" description="Nothing here yet." tone="neutral">
+          {#if canEdit}
+            <div class="empty-actions">
+              <button class="suggested pill" onclick={() => composeNote()}><Icon name="compose" /> New Note</button>
+              <button class="pill" onclick={() => (creatingFolder = true)}><Icon name="newfolder" /> New Notebook</button>
+            </div>
+          {/if}
+        </StatusPage>
       {:else}
-        <StatusPage icon="note" title="No Notes Yet" description={media.phone ? "Tap + to start one." : "Start one with the pencil button up top."} />
+        <StatusPage icon="note" title="No Notes Yet" description="Nothing here yet.">
+          <div class="empty-actions">
+            <button class="suggested pill" onclick={() => composeNote()}><Icon name="compose" /> New Note</button>
+            <button class="pill" onclick={() => (creatingFolder = true)}><Icon name="newfolder" /> New Notebook</button>
+          </div>
+        </StatusPage>
       {/if}
     {/each}
     {#if asking && !questionLike && (groups.length || folders.length)}{@render askRow(false)}{/if}
     {/key}
     {#if media.phone && app.view.kind === "root" && !q}
-      <!-- Recent left the tab bar for Tasks, so it sits here with Trash, last, where the desktop sidebar keeps Trash too. -->
+      <!-- Recent left the tab bar for Tasks, so it sits here with Tags and Trash, last, where the desktop sidebar keeps them too.
+           Today leads the group: an action that opens today's note, not a place. -->
       <ul class="boxed-list trash-link">
+        <li>
+          <button class="flat place-row" onclick={() => void openToday()}>
+            <Icon name="calendar" />
+            <span class="name">Today</span>
+            <span class="dim chev"><Icon name="next" /></span>
+          </button>
+        </li>
         <li>
           <button class="flat place-row" onclick={() => navigate({ kind: "all" })}>
             <Icon name="clock" />
             <span class="name">Recent</span>
+            <span class="dim chev"><Icon name="next" /></span>
+          </button>
+        </li>
+        <li>
+          <button class="flat place-row" onclick={() => navigate({ kind: "tags" })}>
+            <Icon name="tag" />
+            <span class="name">Tags</span>
             <span class="dim chev"><Icon name="next" /></span>
           </button>
         </li>
@@ -693,6 +731,20 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .pin-badge {
+    flex: none;
+    display: inline-flex;
+    color: var(--accent);
+  }
+
+  /* The empty page's own way in: a note, and a folder next to it. */
+  .empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
   }
 
   .meta {

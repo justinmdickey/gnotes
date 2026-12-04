@@ -55,6 +55,8 @@ pub struct TreeNote {
     pub(crate) shared_with: Vec<String>,
     /// Its checkboxes are a plain list, kept out of Tasks.
     pub(crate) hide_tasks: bool,
+    /// Pinned to the top of every list it appears in.
+    pub(crate) pinned: bool,
 }
 
 /// Something shared with the caller directly, shown under "Shared with me".
@@ -74,7 +76,7 @@ pub struct Tree {
 }
 
 type NotebookRow = (String, Option<String>, String, String, i64);
-type NoteRow = (String, Option<String>, String, String, String, i64, bool);
+type NoteRow = (String, Option<String>, String, String, String, i64, bool, bool);
 
 pub async fn get_tree(State(state): State<AppState>, CurrentUser(me): CurrentUser) -> ApiResult<Json<Tree>> {
     Ok(Json(load_tree(&state, &me).await?))
@@ -246,7 +248,7 @@ pub(crate) async fn load_tree(state: &AppState, me: &User) -> ApiResult<Tree> {
     let shared_ids: Vec<&String> =
         notebooks.values().filter(|nb| nb.role != Role::Owner).map(|nb| &nb.id).collect();
     let own_notes: Vec<NoteRow> = sqlx::query_as(
-        "SELECT n.id, n.notebook_id, n.title, n.preview, u.display_name, n.updated_at, n.hide_tasks
+        "SELECT n.id, n.notebook_id, n.title, n.preview, u.display_name, n.updated_at, n.hide_tasks, n.pinned
          FROM notes n JOIN users u ON u.id = n.owner_id
          WHERE n.owner_id = ? AND n.deleted_at IS NULL",
     )
@@ -254,7 +256,7 @@ pub(crate) async fn load_tree(state: &AppState, me: &User) -> ApiResult<Tree> {
     .fetch_all(db)
     .await?;
     let notebook_notes: Vec<NoteRow> = sqlx::query_as(
-        "SELECT n.id, n.notebook_id, n.title, n.preview, u.display_name, n.updated_at, n.hide_tasks
+        "SELECT n.id, n.notebook_id, n.title, n.preview, u.display_name, n.updated_at, n.hide_tasks, n.pinned
          FROM notes n JOIN users u ON u.id = n.owner_id
          WHERE n.deleted_at IS NULL AND n.owner_id != ?
            AND n.notebook_id IN (SELECT value FROM json_each(?))",
@@ -263,8 +265,8 @@ pub(crate) async fn load_tree(state: &AppState, me: &User) -> ApiResult<Tree> {
     .bind(serde_json::to_string(&shared_ids)?)
     .fetch_all(db)
     .await?;
-    let direct_notes: Vec<(String, Option<String>, String, String, String, i64, bool, String)> = sqlx::query_as(
-        "SELECT n.id, n.notebook_id, n.title, n.preview, u.display_name, n.updated_at, n.hide_tasks, s.role
+    let direct_notes: Vec<(String, Option<String>, String, String, String, i64, bool, bool, String)> = sqlx::query_as(
+        "SELECT n.id, n.notebook_id, n.title, n.preview, u.display_name, n.updated_at, n.hide_tasks, n.pinned, s.role
          FROM shares s JOIN notes n ON n.id = s.resource_id JOIN users u ON u.id = n.owner_id
          WHERE s.user_id = ?1 AND s.resource_type = 'note' AND n.deleted_at IS NULL AND n.owner_id != ?1",
     )
@@ -273,19 +275,19 @@ pub(crate) async fn load_tree(state: &AppState, me: &User) -> ApiResult<Tree> {
     .await?;
 
     let mut notes: HashMap<String, TreeNote> = HashMap::new();
-    for (id, notebook_id, title, preview, owner, updated_at, hide_tasks) in own_notes {
-        notes.insert(id.clone(), TreeNote { id, notebook_id, title, preview, owner, role: Role::Owner, updated_at, shared: false, shared_with: vec![], hide_tasks });
+    for (id, notebook_id, title, preview, owner, updated_at, hide_tasks, pinned) in own_notes {
+        notes.insert(id.clone(), TreeNote { id, notebook_id, title, preview, owner, role: Role::Owner, updated_at, shared: false, shared_with: vec![], hide_tasks, pinned });
     }
-    for (id, notebook_id, title, preview, owner, updated_at, hide_tasks) in notebook_notes {
+    for (id, notebook_id, title, preview, owner, updated_at, hide_tasks, pinned) in notebook_notes {
         let role = notebook_id.as_ref().and_then(|nb| notebooks.get(nb)).map_or(Role::Viewer, |nb| nb.role);
-        notes.insert(id.clone(), TreeNote { id, notebook_id, title, preview, owner, role, updated_at, shared: false, shared_with: vec![], hide_tasks });
+        notes.insert(id.clone(), TreeNote { id, notebook_id, title, preview, owner, role, updated_at, shared: false, shared_with: vec![], hide_tasks, pinned });
     }
-    for (id, notebook_id, title, preview, owner, updated_at, hide_tasks, role) in direct_notes {
+    for (id, notebook_id, title, preview, owner, updated_at, hide_tasks, pinned, role) in direct_notes {
         let role = Role::parse(&role).unwrap_or(Role::Viewer);
         notes
             .entry(id.clone())
             .and_modify(|n| n.role = n.role.max(role))
-            .or_insert(TreeNote { id, notebook_id, title, preview, owner, role, updated_at, shared: false, shared_with: vec![], hide_tasks });
+            .or_insert(TreeNote { id, notebook_id, title, preview, owner, role, updated_at, shared: false, shared_with: vec![], hide_tasks, pinned });
     }
 
     let shared: Vec<SharedRoot> = sqlx::query_as::<_, (String, String, String, bool)>(
@@ -607,17 +609,75 @@ pub async fn update_note(
     Ok(Json(json!({ "ok": true })))
 }
 
+#[derive(Deserialize)]
+pub struct PinPatch {
+    pinned: bool,
+}
+
+/// `PUT /notes/:id/pin`: pins a note to the top of every list it appears in. Pinning isn't an
+/// edit, so `updated_at` stays where it was.
+pub async fn set_pin(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<String>,
+    Json(body): Json<PinPatch>,
+) -> ApiResult<Json<Value>> {
+    require_note(&state, &me.id, &id, Role::Editor).await?;
+    sqlx::query("UPDATE notes SET pinned = ? WHERE id = ?").bind(body.pinned).bind(&id).execute(&state.db).await?;
+    state.hub.tree_changed();
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// A note that links to another one with [[its title]].
+#[derive(Serialize)]
+pub struct Backlink {
+    id: String,
+    title: String,
+    notebook_id: Option<String>,
+    updated_at: i64,
+}
+
+/// `GET /notes/:id/backlinks`: the notes that link here with [[this note's title]], newest first.
+/// Only the ones the caller can see, as in /tree; a note never lists itself.
+pub async fn backlinks(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Vec<Backlink>>> {
+    require_note(&state, &me.id, &id, Role::Viewer).await?;
+    let title: Option<String> = sqlx::query_scalar("SELECT title FROM notes WHERE id = ?").bind(&id).fetch_optional(&state.db).await?;
+    let target = title.unwrap_or_default().trim().to_lowercase();
+    // No title, no link can point at it; the index never holds an empty target.
+    if target.is_empty() {
+        return Ok(Json(vec![]));
+    }
+    let rows: Vec<(String, String, Option<String>, i64)> = sqlx::query_as(concat!(
+        crate::search::visible_notes!(),
+        "SELECT n.id, n.title, n.notebook_id, n.updated_at
+         FROM note_links l JOIN notes n ON n.id = l.note_id
+         WHERE l.target = ?2 AND l.note_id != ?3 AND n.deleted_at IS NULL
+           AND n.id IN (SELECT id FROM visible)
+         ORDER BY n.updated_at DESC"
+    ))
+    .bind(&me.id)
+    .bind(&target)
+    .bind(&id)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|(id, title, notebook_id, updated_at)| Backlink { id, title, notebook_id, updated_at })
+            .collect(),
+    ))
+}
+
 /// Moves a note into `target` (top level when `None`), within its owner's notebooks.
 pub(crate) async fn move_note(state: &AppState, me: &str, id: &str, target: Option<&str>) -> ApiResult<()> {
     require_note(state, me, id, Role::Editor).await?;
     let owner: String = sqlx::query_scalar("SELECT owner_id FROM notes WHERE id = ?").bind(id).fetch_one(&state.db).await?;
     check_move_target(state, me, &owner, target).await?;
-    sqlx::query("UPDATE notes SET notebook_id = ?, updated_at = ? WHERE id = ?")
-        .bind(target)
-        .bind(now_ms())
-        .bind(id)
-        .execute(&state.db)
-        .await?;
+    // A move isn't an edit: `updated_at` stays, so the move doesn't push the note up Recent.
+    sqlx::query("UPDATE notes SET notebook_id = ? WHERE id = ?").bind(target).bind(id).execute(&state.db).await?;
     state.recheck_access().await;
     state.hub.tree_changed();
     state.export.changed();
@@ -766,8 +826,30 @@ pub(crate) async fn restore_item(state: &AppState, user_id: &str, kind: &str, id
     Ok(())
 }
 
+/// The hashes of the attachments the item's notes hold, read before the rows go, so `remove_orphan_blobs`
+/// knows which files to check once they're gone.
+async fn attachment_shas(tx: &mut sqlx::SqliteConnection, kind: &str, id: &str, ts: i64) -> sqlx::Result<Vec<String>> {
+    let shas = if kind == "notebook" {
+        sqlx::query_scalar(
+            "WITH RECURSIVE sub(id) AS (
+                SELECT ?1 UNION SELECT n.id FROM notebooks n JOIN sub ON n.parent_id = sub.id WHERE n.deleted_at = ?2
+             )
+             SELECT a.sha256 FROM attachments a JOIN notes n ON a.note_id = n.id
+             WHERE n.deleted_at = ?2 AND n.notebook_id IN (SELECT id FROM sub)",
+        )
+        .bind(id)
+        .bind(ts)
+        .fetch_all(tx)
+        .await?
+    } else {
+        sqlx::query_scalar("SELECT sha256 FROM attachments WHERE note_id = ?").bind(id).fetch_all(tx).await?
+    };
+    Ok(shas)
+}
+
 /// Removes one trashed item for good: a note, or a notebook with everything trashed along with it.
-async fn purge_item(tx: &mut sqlx::SqliteConnection, kind: &str, id: &str, ts: i64) -> sqlx::Result<()> {
+async fn purge_item(tx: &mut sqlx::SqliteConnection, kind: &str, id: &str, ts: i64, shas: &mut Vec<String>) -> sqlx::Result<()> {
+    shas.extend(attachment_shas(tx, kind, id, ts).await?);
     if kind == "notebook" {
         sqlx::query(
             "WITH RECURSIVE sub(id) AS (
@@ -823,9 +905,11 @@ pub async fn delete_forever(
         return Err(AppError::NotFound);
     };
     let mut tx = state.db.begin().await?;
-    purge_item(&mut tx, &kind, &id, ts).await?;
+    let mut shas = Vec::new();
+    purge_item(&mut tx, &kind, &id, ts, &mut shas).await?;
     drop_dangling_shares(&mut *tx).await?;
     tx.commit().await?;
+    crate::attachments::remove_orphan_blobs(&state.db, &state.config.data_dir, &shas).await;
     state.hub.tree_changed();
     state.export.changed();
     Ok(Json(json!({ "ok": true })))
@@ -835,20 +919,28 @@ pub async fn delete_forever(
 pub async fn empty_trash(State(state): State<AppState>, CurrentUser(me): CurrentUser) -> ApiResult<Json<Value>> {
     let Json(items) = get_trash(State(state.clone()), CurrentUser(me)).await?;
     let mut tx = state.db.begin().await?;
+    let mut shas = Vec::new();
     for item in &items {
-        purge_item(&mut tx, &item.resource_type, &item.id, item.deleted_at).await?;
+        purge_item(&mut tx, &item.resource_type, &item.id, item.deleted_at, &mut shas).await?;
     }
     drop_dangling_shares(&mut *tx).await?;
     tx.commit().await?;
+    crate::attachments::remove_orphan_blobs(&state.db, &state.config.data_dir, &shas).await;
     state.hub.tree_changed();
     state.export.changed();
     Ok(Json(json!({ "deleted": items.len() })))
 }
 
 /// Permanently removes items that have been in the trash longer than the retention window.
-pub async fn purge_trash(db: &sqlx::SqlitePool) -> sqlx::Result<()> {
+pub async fn purge_trash(db: &sqlx::SqlitePool, data_dir: &std::path::Path) -> sqlx::Result<()> {
     let cutoff = now_ms() - TRASH_MS;
+    let shas: Vec<String> =
+        sqlx::query_scalar("SELECT a.sha256 FROM attachments a JOIN notes n ON a.note_id = n.id WHERE n.deleted_at < ?")
+            .bind(cutoff)
+            .fetch_all(db)
+            .await?;
     sqlx::query("DELETE FROM notes WHERE deleted_at < ?").bind(cutoff).execute(db).await?;
     sqlx::query("DELETE FROM notebooks WHERE deleted_at < ?").bind(cutoff).execute(db).await?;
+    crate::attachments::remove_orphan_blobs(db, data_dir, &shas).await;
     drop_dangling_shares(db).await
 }

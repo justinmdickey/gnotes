@@ -30,6 +30,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="2.0.0" date="2026-12-04">
+      <description>
+        <p>Notes can be pinned to the top of their lists, and a note shows which notes link to it. Writing #word tags a note, and Tags lists every tag with its notes. A notebook exports as a zip of Markdown, History shows and restores a note's earlier versions, and Today opens a note for the day in a Daily notebook. Recent now sorts by last edit, and empty notebooks offer New Note.</p>
+      </description>
+    </release>
     <release version="1.12.0" date="2026-12-02">
       <description>
         <p>Import takes Evernote exports (.enex): each becomes a notebook, with checkboxes as tasks and photos in place. Backspace at the start of a heading or list item now removes its style first, then joins the line above.</p>

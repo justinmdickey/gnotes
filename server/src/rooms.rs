@@ -33,6 +33,9 @@ pub const KIND_PRESENCE: u8 = 0x02;
 const PRESENCE_TIMEOUT_MS: i64 = 30_000;
 const SNAPSHOT_EVERY: usize = 500;
 const IDLE_CLOSE: Duration = Duration::from_secs(60);
+/// Edits by the same user within this window fold into one history checkpoint, holding the
+/// session's end state, so one editing session is one entry in the note's history.
+const CHECKPOINT_WINDOW_MS: i64 = 10 * 60 * 1000;
 
 pub type Tx = mpsc::UnboundedSender<Message>;
 
@@ -109,6 +112,13 @@ struct RoomState {
     preview: String,
     /// The note's tasks as last indexed, so an edit that doesn't touch them doesn't rewrite them.
     tasks: Vec<crate::tasks::Task>,
+    /// The note's links as last indexed, for the same reason.
+    links: Vec<String>,
+    /// The note's tags as last indexed, for the same reason.
+    tags: Vec<String>,
+    /// The note's latest history checkpoint as (id, user, created_at), so a new edit can extend
+    /// the session's entry with one write instead of reading the row back.
+    version_row: Option<(i64, Option<String>, i64)>,
     /// Bumped on every join so a pending idle close can tell someone came back.
     generation: u64,
     closed: bool,
@@ -174,7 +184,8 @@ pub fn summarize(body: &str) -> (String, String) {
 
 #[cfg(test)]
 mod tests {
-    use super::summarize;
+    use super::{load, summarize, write_snapshot};
+    use uuid::Uuid;
 
     #[test]
     fn summary_skips_markdown_marks() {
@@ -189,6 +200,49 @@ mod tests {
         assert_eq!(summarize("[[Groceries]]\nbuy milk"), ("Groceries".into(), "buy milk".into()));
         assert_eq!(summarize("See [[Groceries]] for the list"), ("See Groceries for the list".into(), String::new()));
     }
+
+    #[tokio::test]
+    async fn snapshot_skips_a_note_deleted_while_its_room_is_open() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let config = crate::Config {
+            vision: None,
+            summary: None,
+            embed: None,
+            data_dir: dir.path().to_path_buf(),
+            bind: "127.0.0.1:0".parse().unwrap(),
+            web_dir: dir.path().join("web"),
+            public_url: None,
+            extra_origins: vec![],
+            whisper: None,
+        };
+        let db = crate::open_db(&config).await.unwrap();
+        let alice = crate::auth::create_user(&db, "alice", "", "password123", false).await.unwrap();
+        let id = Uuid::now_v7();
+        sqlx::query("INSERT INTO notes (id, owner_id, notebook_id, created_at, updated_at) VALUES (?, ?, NULL, 0, 0)")
+            .bind(id.to_string())
+            .bind(&alice.id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let room = load(&db, id).await.unwrap();
+        let mut st = room.state.lock().await;
+        st.doc.get_text("body").insert(0, "text").unwrap();
+        st.doc.commit();
+        st.unsnapshotted = 1;
+        write_snapshot(&db, &id, &mut st).await.unwrap();
+        let snapshots: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM note_snapshots").fetch_one(&db).await.unwrap();
+        assert_eq!(snapshots, 1);
+
+        // The note is deleted for good while the room stays open; a snapshot after that must skip
+        // quietly instead of failing on the gone note row.
+        sqlx::query("DELETE FROM notes WHERE id = ?").bind(id.to_string()).execute(&db).await.unwrap();
+        st.doc.get_text("body").insert(4, " more").unwrap();
+        st.doc.commit();
+        st.unsnapshotted = 1;
+        write_snapshot(&db, &id, &mut st).await.unwrap();
+        let snapshots: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM note_snapshots").fetch_one(&db).await.unwrap();
+        assert_eq!(snapshots, 0, "the snapshot went with the note");
+    }
 }
 
 #[derive(Default)]
@@ -201,7 +255,7 @@ impl Rooms {
         self.map.lock().await.get(id).cloned()
     }
 
-    async fn get_or_load(&self, db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Arc<Room>> {
+    pub(crate) async fn get_or_load(&self, db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Arc<Room>> {
         let mut map = self.map.lock().await;
         if let Some(room) = map.get(&id) {
             return Ok(room.clone());
@@ -216,7 +270,7 @@ impl Rooms {
     }
 }
 
-async fn load(db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Room> {
+pub(crate) async fn load(db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Room> {
     let key = id.to_string();
     let doc = LoroDoc::new();
     let snapshot: Option<Vec<u8>> = sqlx::query_scalar("SELECT snapshot FROM note_snapshots WHERE note_id = ?")
@@ -241,7 +295,15 @@ async fn load(db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Room> {
         .fetch_optional(db)
         .await?
         .unwrap_or_default();
-    let tasks = crate::tasks::parse(&doc.get_text("body").to_string());
+    let version_row: Option<(i64, Option<String>, i64)> =
+        sqlx::query_as("SELECT id, user_id, created_at FROM note_versions WHERE note_id = ? ORDER BY created_at DESC, id DESC LIMIT 1")
+            .bind(&key)
+            .fetch_optional(db)
+            .await?;
+    let body = doc.get_text("body").to_string();
+    let tasks = crate::tasks::parse(&body);
+    let links = crate::links::parse(&body);
+    let tags = crate::tags::parse(&body);
     Ok(Room {
         id,
         state: Mutex::new(RoomState {
@@ -253,6 +315,9 @@ async fn load(db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Room> {
             title,
             preview,
             tasks,
+            links,
+            tags,
+            version_row,
             generation: 0,
             closed: false,
         }),
@@ -261,9 +326,15 @@ async fn load(db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Room> {
 
 /// Writes a snapshot and drops the update log it covers.
 async fn write_snapshot(db: &sqlx::SqlitePool, id: &Uuid, st: &mut RoomState) -> anyhow::Result<()> {
+    let key = id.to_string();
+    // The note can be deleted for good while its room stays open (Delete Forever, Empty Trash,
+    // discarding a blank note); there is nothing left to snapshot then.
+    let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM notes WHERE id = ?").bind(&key).fetch_optional(db).await?;
+    if exists.is_none() {
+        return Ok(());
+    }
     let snapshot = st.doc.export(ExportMode::Snapshot)?;
     let version = st.doc.oplog_vv().encode();
-    let key = id.to_string();
     let mut tx = db.begin().await?;
     sqlx::query(
         "INSERT INTO note_snapshots (note_id, snapshot, version, updated_at) VALUES (?, ?, ?, ?)
@@ -287,6 +358,24 @@ async fn write_snapshot(db: &sqlx::SqlitePool, id: &Uuid, st: &mut RoomState) ->
 }
 
 impl Room {
+    /// Closes the open history session, so the next edit starts a new entry: a restore must
+    /// never fold into the entry holding the text it replaces.
+    pub async fn end_history_session(&self) {
+        self.state.lock().await.version_row = None;
+    }
+
+    /// The note's text as of a saved history version's frontiers, or None if the doc doesn't
+    /// hold that version.
+    pub async fn text_at(&self, frontiers: &Frontiers) -> Option<String> {
+        let st = self.state.lock().await;
+        let known = st.doc.oplog_vv();
+        if !frontiers.iter().all(|id| known.includes_id(id)) {
+            return None;
+        }
+        let fork = st.doc.fork_at(frontiers).ok()?;
+        Some(fork.get_text("body").to_string())
+    }
+
     /// The whole note as a snapshot, and its current version.
     pub async fn export_snapshot(&self) -> anyhow::Result<(Vec<u8>, Vec<u8>)> {
         let st = self.state.lock().await;
@@ -373,10 +462,19 @@ impl Room {
         let key = self.id.to_string();
         let now = now_ms();
         let body = st.doc.get_text("body").to_string();
+        // `updated_at` marks the last edit, so a resend or a no-op update must not move it.
+        let edited = st.doc.oplog_vv() != *before;
+        // A checkpoint of the doc's state for the note's history. The snapshots keep the whole op
+        // history, so the row only needs the frontiers to rebuild any version from them.
+        let checkpoint = edited.then(|| st.doc.oplog_frontiers().encode());
         let (title, preview) = summarize(&body);
         let summary_changed = title != st.title || preview != st.preview;
         let tasks = crate::tasks::parse(&body);
         let tasks_changed = tasks != st.tasks;
+        let links = crate::links::parse(&body);
+        let links_changed = links != st.links;
+        let tags = crate::tags::parse(&body);
+        let tags_changed = tags != st.tags;
         let persisted = async {
             sqlx::query("INSERT INTO note_updates (note_id, seq, data, user_id, created_at) VALUES (?, ?, ?, ?, ?)")
                 .bind(&key)
@@ -395,22 +493,69 @@ impl Room {
                     .execute(&state.db)
                     .await?;
             }
-            sqlx::query("UPDATE notes SET title = ?, preview = ?, updated_at = ? WHERE id = ?")
-                .bind(&title)
-                .bind(&preview)
-                .bind(now)
-                .bind(&key)
-                .execute(&state.db)
-                .await?;
+            if edited {
+                sqlx::query("UPDATE notes SET title = ?, preview = ?, updated_at = ? WHERE id = ?")
+                    .bind(&title)
+                    .bind(&preview)
+                    .bind(now)
+                    .bind(&key)
+                    .execute(&state.db)
+                    .await?;
+            } else {
+                sqlx::query("UPDATE notes SET title = ?, preview = ? WHERE id = ?")
+                    .bind(&title)
+                    .bind(&preview)
+                    .bind(&key)
+                    .execute(&state.db)
+                    .await?;
+            }
             crate::search::index(&state, &key, &body).await?;
             if tasks_changed {
                 crate::tasks::index(&state.db, &key, &tasks).await?;
             }
-            anyhow::Ok(())
+            if links_changed {
+                crate::links::index(&state.db, &key, &links).await?;
+            }
+            if tags_changed {
+                crate::tags::index(&state.db, &key, &tags).await?;
+            }
+            // The checkpoint: extend the user's open session entry, or start a new one. The result
+            // is the cached latest row, so the next edit knows where this one landed.
+            let mut new_row = None;
+            if let Some(version) = checkpoint.as_deref() {
+                let row = match &st.version_row {
+                    // This user's session entry is still open: extend it with the doc's new state.
+                    Some((vid, Some(owner), created)) if owner == user_id && now - *created < CHECKPOINT_WINDOW_MS => {
+                        sqlx::query("UPDATE note_versions SET version = ?, created_at = ? WHERE id = ?")
+                            .bind(version)
+                            .bind(now)
+                            .bind(vid)
+                            .execute(&state.db)
+                            .await?;
+                        *vid
+                    }
+                    _ => {
+                        sqlx::query_scalar(
+                            "INSERT INTO note_versions (note_id, version, user_id, created_at) VALUES (?, ?, ?, ?) RETURNING id",
+                        )
+                        .bind(&key)
+                        .bind(version)
+                        .bind(user_id)
+                        .bind(now)
+                        .fetch_one(&state.db)
+                        .await?
+                    }
+                };
+                new_row = Some((row, Some(user_id.to_owned()), now));
+            }
+            anyhow::Ok(new_row)
         }
         .await;
-        if let Err(e) = persisted {
+        if let Err(e) = &persisted {
             tracing::error!("saving update for note {key}: {e:#}");
+        }
+        if let Ok(Some(row)) = &persisted {
+            st.version_row = Some(row.clone());
         }
         state.export.changed();
         state.embedder.changed(&key);
@@ -418,9 +563,18 @@ impl Room {
             st.tasks = tasks;
             state.hub.tasks_changed();
         }
+        if links_changed {
+            st.links = links;
+        }
+        if tags_changed {
+            st.tags = tags;
+        }
         if summary_changed {
             st.title = title;
             st.preview = preview;
+        }
+        // Linked From lists and the Tags pages refetch on tree changes, so a new link or tag counts as one.
+        if summary_changed || links_changed || tags_changed {
             state.hub.tree_changed();
         }
         if st.unsnapshotted >= SNAPSHOT_EVERY

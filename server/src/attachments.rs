@@ -42,6 +42,30 @@ pub(crate) fn blob_path(data_dir: &Path, sha: &str) -> PathBuf {
     data_dir.join("blobs").join(&sha[..2]).join(sha)
 }
 
+/// After a purge has removed its notes' attachment rows: deletes the stored files none of the
+/// remaining attachments reference any more (the same bytes can sit in another note). A missing
+/// file is fine; anything else is logged, since the rows are already gone either way.
+pub(crate) async fn remove_orphan_blobs(db: &sqlx::SqlitePool, data_dir: &Path, shas: &[String]) {
+    for sha in shas {
+        // Only a definite "no row uses it" deletes the file; a failed lookup keeps it.
+        let referenced: Result<i64, _> =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM attachments WHERE sha256 = ?)").bind(sha).fetch_one(db).await;
+        match referenced {
+            Ok(0) => {}
+            Ok(_) => continue,
+            Err(e) => {
+                tracing::warn!("checking the attachment blob {sha} failed, keeping it: {e}");
+                continue;
+            }
+        }
+        match tokio::fs::remove_file(blob_path(data_dir, sha)).await {
+            Ok(()) => tracing::info!("removed the orphaned attachment blob {sha}"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => tracing::warn!("removing the attachment blob {sha} failed: {e}"),
+        }
+    }
+}
+
 /// Any file may be attached; the 50 MB limit is the only gate. What a file *is* decides how it's
 /// sent back (inline image, sandboxed PDF, or a named download) in `download`.
 
