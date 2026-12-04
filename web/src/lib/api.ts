@@ -404,6 +404,8 @@ export const api = {
   /** The notes holding `tag`, newest first; only the ones the caller can see. */
   tagNotes: (tag: string) => request<TagNote[]>("GET", `/tags/${tag}/notes`),
   deleteNotebook: (id: string) => request("DELETE", `/notebooks/${id}`),
+  /** The notebook as a zip of Markdown, for a plain `<a download>` link; the session cookie rides along. */
+  exportNotebookUrl: (id: string) => `/api/notebooks/${id}/export`,
 
   /** `id` is a client-made UUIDv7, so a note made offline keeps the same id. */
   createNote: (notebook_id: string | null, id?: string) => request<{ id: string }>("POST", "/notes", { id, notebook_id }),

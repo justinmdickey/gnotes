@@ -1173,6 +1173,80 @@ async fn import_zip_of_markdown_folders() {
 }
 
 #[tokio::test]
+async fn export_a_notebook_as_a_zip() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let bob = user(&server, "bob").await;
+    let vault = alice.post("/notebooks", json!({ "name": "Vault" })).await["id"].as_str().unwrap().to_owned();
+    let trips = alice.post("/notebooks", json!({ "name": "Trips", "parent_id": vault })).await["id"].as_str().unwrap().to_owned();
+    let note_a = alice.post("/notes", json!({ "notebook_id": vault })).await["id"].as_str().unwrap().to_owned();
+    let note_b = alice.post("/notes", json!({ "notebook_id": trips })).await["id"].as_str().unwrap().to_owned();
+    let gone = alice.post("/notes", json!({ "notebook_id": vault })).await["id"].as_str().unwrap().to_owned();
+
+    let png = b"\x89PNG fake image bytes".to_vec();
+    let short_a = &note_a[note_a.len() - 8..];
+    let att = upload(&alice, &note_a, "photo.png", "image/png", png.clone()).await.json::<Value>().await.unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let body_a = format!("# Note A\n\nbeach ![photo](att:{att})");
+    for (note, text) in [(&note_a, body_a.as_str()), (&note_b, "# Note B\n\npacking"), (&gone, "# Gone")] {
+        let mut ws = alice.ws().await;
+        let (_, vv, _) = ws.join_and_sync(note, None).await;
+        ws.send_frame(0x01, note, &edit(&LoroDoc::new(), 0, text)).await;
+        ws.join_and_sync(note, Some(&vv)).await;
+    }
+    alice.send(reqwest::Method::DELETE, &format!("/notes/{gone}"), json!({})).await;
+
+    // The zip: one folder named after the notebook, a note per live note, the attachment beside it.
+    let res = alice.http.get(alice.url(&format!("/notebooks/{vault}/export"))).send().await.unwrap();
+    assert!(res.status().is_success(), "{}", res.status());
+    assert_eq!(res.headers()["content-type"], "application/zip");
+    assert!(res.headers()["content-disposition"].to_str().unwrap().starts_with("attachment; filename=\"Vault.zip\""));
+    let bytes = res.bytes().await.unwrap().to_vec();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes.clone())).unwrap();
+    let mut names: Vec<String> = (0..archive.len()).map(|i| archive.by_index(i).unwrap().name().to_owned()).collect();
+    names.sort();
+    assert_eq!(
+        names,
+        vec![
+            format!("Vault/Note A ({short_a}).md"),
+            format!("Vault/Trips/Note B ({}).md", &note_b[note_b.len() - 8..]),
+            format!("Vault/attachments/photo ({}).png", &att[att.len() - 8..]),
+        ],
+        "the trashed note isn't in the zip"
+    );
+
+    // Note A's Markdown links at the attachment's place in the zip.
+    let mut note_file = archive.by_name(&format!("Vault/Note A ({short_a}).md")).unwrap();
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut note_file, &mut text).unwrap();
+    let short_att = &att[att.len() - 8..];
+    assert_eq!(text, format!("# Note A\n\nbeach ![photo](attachments/photo%20%28{short_att}%29.png)"));
+
+    // Bob gets nothing: no access means 404, and a share would make him a viewer, who can export.
+    let res = bob.http.get(bob.url(&format!("/notebooks/{vault}/export"))).send().await.unwrap();
+    assert_eq!(res.status(), 404);
+    alice
+        .post("/shares", json!({ "resource_type": "notebook", "resource_id": vault, "username": "bob", "role": "viewer" }))
+        .await;
+    let res = bob.http.get(bob.url(&format!("/notebooks/{vault}/export"))).send().await.unwrap();
+    assert!(res.status().is_success(), "{}", res.status());
+
+    // Importing the zip recreates the notes with the same text.
+    let res = import(&alice, None, vec![("Vault.zip", bytes)]).await;
+    assert!(res.status().is_success(), "{}", res.status());
+    let result: Value = res.json().await.unwrap();
+    assert_eq!((result["notes"].as_i64(), result["attachments"].as_i64()), (Some(2), Some(1)), "{result}");
+    let tree = alice.get("/tree").await;
+    let back = tree["notes"].as_array().unwrap().iter().find(|n| n["title"] == "Note A").unwrap();
+    assert_eq!(note_text(&server, back["id"].as_str().unwrap()).await, body_a);
+    let back_b = tree["notes"].as_array().unwrap().iter().find(|n| n["title"] == "Note B").unwrap();
+    assert_eq!(note_text(&server, back_b["id"].as_str().unwrap()).await, "# Note B\n\npacking");
+}
+
+#[tokio::test]
 async fn import_evernote_export() {
     let dir = TempDir::new().unwrap();
     let server = start(&dir).await;

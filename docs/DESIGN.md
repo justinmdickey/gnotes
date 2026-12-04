@@ -100,6 +100,10 @@ These copies are for backup and leaving the app. The SQL database and Loro snaps
 - An Evernote export (`.enex`, alone or in a zip) becomes a notebook named after its file, since the export doesn't name its notebook. `server/src/enex.rs` reads it with a streaming XML reader and turns each note's ENML into Markdown with `htmd`: `# <title>`, a line of `#tags`, checkboxes as `- [ ]` items (so they show in Tasks), tables, links and lists. `<en-media>` points at a resource by the MD5 of its bytes; images become `![name](att:…)`, other files `[name](att:…)`, and files the body never shows are linked at the end. Evernote's created and updated times are kept. An encrypted section becomes a line saying it was skipped, and a note that can't be read is listed as skipped by title.
 - Content is written as a fresh Loro snapshot. Everything lands in one transaction, so a failed import leaves no half-made notebooks.
 
+### Export
+
+`GET /notebooks/:id/export` downloads a notebook as a zip (`<name>.zip`), the mirror of Import: one folder named after the notebook, one `.md` per note with the plain copies' names (`<title> (<short id>).md`), sub-notebooks as folders, and each note's attachments in an `attachments` folder beside it. `att:` links are rewritten to point at those files, so the zip re-imports cleanly with the app's own Import. Viewers and up can export a notebook; it includes the sub-notebooks the caller can see, recursively, and skips trashed notes and notebooks. A missing attachment blob is skipped with a warning, never a failure.
+
 ## Permissions
 
 A user's effective role on a note is the highest of:
@@ -141,6 +145,7 @@ GET    /users                      everyone on the server, for the share picker
 GET    /tree                       notebooks + note metadata visible to me
 POST   /notebooks                  {name, parent_id?}
 PATCH  /notebooks/:id              {name?, parent_id?}
+GET    /notebooks/:id/export       the notebook as a zip of Markdown (viewers and up)
 DELETE /notebooks/:id              to trash
 POST   /notes                      {id?, notebook_id?}  -> {id}
 PATCH  /notes/:id                  {notebook_id?}

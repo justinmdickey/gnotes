@@ -204,6 +204,7 @@ pub fn router(state: AppState) -> Router {
         .route("/notebooks", post(tree::create_notebook))
         .route("/notebooks/{id}", patch(tree::update_notebook).delete(tree::delete_notebook))
         .route("/notebooks/{id}/shares", get(shares::list_notebook_shares))
+        .route("/notebooks/{id}/export", get(export::download))
         .route("/notes", post(tree::create_note))
         .route("/notes/snapshots", post(tree::note_snapshots))
         .route("/notes/{id}", patch(tree::update_note).delete(tree::delete_note))

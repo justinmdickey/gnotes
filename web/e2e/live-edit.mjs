@@ -1827,10 +1827,17 @@ try {
   await alice.click(".pane.list .folder-row ::-p-text(Kitchen)", { button: "right" });
   await alice.waitForSelector(".popover[aria-label=Kitchen] [role=menuitem]");
   const folderActions = await alice.$$eval(".popover [role=menuitem]", (els) => els.map((e) => e.textContent.trim()).join(","));
-  check(folderActions === "Move to…,Rename…,Share…,Move to Trash" && (await alice.evaluate(() => location.hash)) === listHash, `right-clicking a notebook row shows its actions and stays put (${folderActions})`);
+  check(folderActions === "Export,Move to…,Rename…,Share…,Move to Trash" && (await alice.evaluate(() => location.hash)) === listHash, `right-clicking a notebook row shows its actions and stays put (${folderActions})`);
   if (process.env.SHOTS) await alice.screenshot({ path: join(process.env.SHOTS, "desktop-row-menu.png") });
   await alice.keyboard.press("Escape");
   await alice.waitForFunction(() => !document.querySelector(".popover"));
+  // Export downloads the notebook as a zip the app's own Import reads back.
+  const exportStatus = await alice.evaluate(async () => {
+    const id = (await (await fetch("/api/tree")).json()).notebooks.find((n) => n.name === "Kitchen").id;
+    const r = await fetch(`/api/notebooks/${id}/export`);
+    return [r.status, r.headers.get("content-type")];
+  });
+  check(exportStatus[0] === 200 && exportStatus[1] === "application/zip", `a notebook's export downloads as a zip (${exportStatus.join(", ")})`);
   await alice.evaluate((id) => (location.hash = `${location.hash}/note/${id}`), pantry);
   await alice.waitForFunction(() => document.querySelector(".cm-content")?.innerText.includes("Pantry"));
   await noteAction(alice, "Move to…");
@@ -2234,7 +2241,7 @@ try {
     await alice.waitForSelector("dialog [role=menu][aria-label=Home] [role=menuitem]");
     await new Promise((r) => setTimeout(r, 400));
     const sheetActions = await alice.$$eval("dialog [role=menuitem]", (els) => els.map((e) => e.textContent.trim()).join(","));
-    check(sheetActions === "Move to…,Rename…,Share…,Move to Trash" && (await alice.evaluate(() => location.hash)) === rowHash, `a long-press on a phone row opens its actions as a sheet, without opening the row (${sheetActions})`);
+    check(sheetActions === "Export,Move to…,Rename…,Share…,Move to Trash" && (await alice.evaluate(() => location.hash)) === rowHash, `a long-press on a phone row opens its actions as a sheet, without opening the row (${sheetActions})`);
     await shot("phone-row-menu-dark");
     await alice.tap("dialog .actions button");
     await closed(alice);

@@ -157,6 +157,15 @@
     if (path.length) return path.join(" › ");
     return note.role === "owner" ? "Notes" : `Shared by ${note.owner}`;
   }
+  /** Downloads the notebook's zip through a plain link, so the session cookie rides along. */
+  function exportNotebook(id: string, name: string) {
+    const a = document.createElement("a");
+    a.href = api.exportNotebookUrl(id);
+    a.download = `${name}.zip`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+  }
   const menuItems = $derived.by(() => {
     if (!notebook) return [];
     const nb = notebook;
@@ -166,6 +175,9 @@
     }
     if (nb.role === "owner") {
       items.push({ label: "Rename…", icon: "rename" as const, onselect: () => ((newName = nb.name), (renaming = true)) });
+    }
+    items.push({ label: "Export", icon: "download" as const, onselect: () => exportNotebook(nb.id, nb.name) });
+    if (nb.role === "owner") {
       items.push({ label: "Move to Trash", icon: "trash" as const, destructive: true, onselect: () => trashNotebook(nb.id, nb.name) });
     }
     return items;
