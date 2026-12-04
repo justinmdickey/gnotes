@@ -33,6 +33,8 @@ export const app = $state({
   freshNote: null as string | null,
   /** What the fresh note was made for instead of typing: a voice memo, or photos already picked. */
   freshAdd: null as "memo" | File[] | null,
+  /** Text a fresh note opens with already in it, like Today's note's date heading; the editor inserts it once, when ready. */
+  freshInsert: null as string | null,
   /** The Settings screen covers the whole app while open. */
   settings: false,
   /** The note editor or Ask's field has focus, so the phone's tab bar steps aside for the keyboard. */
@@ -104,8 +106,44 @@ export async function composeNote(view: View = app.view, add: "memo" | File[] | 
   }
   app.freshNote = id;
   app.freshAdd = add;
+  app.freshInsert = null;
   navigate(view, id);
   if (!queued) void refreshTree();
+}
+
+/** Today's note's title and heading: the long-form date, e.g. "Friday, December 4, 2026". */
+export function todayTitle(): string {
+  return new Date().toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+}
+
+/**
+ * The Today action: opens today's note in the "Daily" notebook, making either when missing. A new
+ * note starts with the date as a heading, and the editor leaves the cursor on the line under it.
+ */
+export async function openToday() {
+  const title = todayTitle();
+  try {
+    const daily = () => app.tree.notebooks.find((n) => n.name === "Daily" && n.role === "owner" && n.parent_id === null);
+    let nb = daily();
+    if (!nb) {
+      await api.createNotebook("Daily", null);
+      await refreshTree();
+      nb = daily();
+    }
+    if (!nb) return toast("Couldn't open today's note");
+    const view: View = { kind: "notebook", id: nb.id };
+    // The tree holds live notes only, so one titled with today's date here is not in the trash.
+    const existing = app.tree.notes.find((n) => n.notebook_id === nb!.id && n.role === "owner" && n.title === title);
+    if (existing) return navigate(view, existing.id);
+    const id = uuidv7();
+    await api.createNote(nb.id, id);
+    app.freshNote = id;
+    app.freshInsert = `# ${title}\n`;
+    navigate(view, id);
+    void refreshTree();
+  } catch (err) {
+    toast(err instanceof ApiError ? err.message : "Couldn't reach the server");
+  }
 }
 
 /** Keeps the tree on the device, so the app opens offline. */

@@ -1641,12 +1641,12 @@ try {
   await dave.waitForFunction(() => document.querySelector(".hero h1")?.textContent === "Club");
   const daveSub = await dave.$eval(".hero-text .dim", (e) => e.textContent);
   check(daveSub === "Shared by Alice · can edit", `a notebook shared with you says who shared it (${daveSub})`);
-  // Shared sits up top with Tasks, Recent and Tags, with its own icon, and what's shared with you folds under it.
+  // Shared sits up top with Tasks, Recent, Tags and Today, with its own icon, and what's shared with you folds under it.
   const daveTop = await dave.evaluate(() =>
     [...document.querySelectorAll("nav .scroll > .group:first-child .row")].map((r) => [r.querySelector(".label").textContent, !!r.querySelector("svg")]),
   );
   check(
-    JSON.stringify(daveTop.slice(1).map(([l]) => l)) === '["Tasks","Recent","Tags","Shared","Club"]' && daveTop.every(([, icon]) => icon),
+    JSON.stringify(daveTop.slice(1).map(([l]) => l)) === '["Tasks","Recent","Tags","Today","Shared","Club"]' && daveTop.every(([, icon]) => icon),
     `Shared is a top row with an icon, the shared notebook under it (${JSON.stringify(daveTop)})`,
   );
   if (process.env.SHOTS) await dave.screenshot({ path: join(process.env.SHOTS, "desktop-sidebar-shared.png") });
@@ -2590,10 +2590,10 @@ try {
     await alice.evaluate(() => [...document.querySelectorAll(".tabbar button")].find((b) => b.textContent.includes("Shared")).click());
     await alice.waitForFunction(() => !document.querySelector(".tab-page") && location.hash === "#/shared");
     check(true, "another tab leaves Account");
-    // Trash is the last row of the Notes tab, as on the desktop sidebar; it keeps Notes lit and Back returns there.
+    // The Notes tab ends with Today, Recent, Tags and Trash, as on the desktop sidebar; Trash keeps Notes lit and Back returns there.
     await alice.evaluate(() => [...document.querySelectorAll(".tabbar button")].find((b) => b.textContent.includes("Notes")).click());
     await alice.waitForFunction(() => document.querySelector(".pane.list .hero h1")?.textContent === "Notes");
-    check(await alice.evaluate(() => /^\s*Recent\s*Trash\s*$/.test(document.querySelector(".pane.list .scroll > :last-child")?.textContent ?? "")), "Recent and Trash are the last rows on the phone's Notes screen");
+    check(await alice.evaluate(() => /^\s*Today\s*Recent\s*Tags\s*Trash\s*$/.test(document.querySelector(".pane.list .scroll > :last-child")?.textContent ?? "")), "Today, Recent, Tags and Trash are the last rows on the phone's Notes screen");
     await alice.click(".pane.list .trash-link li:last-child button");
     await alice.waitForFunction(() => document.querySelector(".pane.list .hero h1")?.textContent === "Trash");
     check(await alice.evaluate(() => document.querySelector(".tabbar .tab.on")?.textContent.includes("Notes")), "Trash opens from the Notes tab and keeps it lit");
@@ -2781,6 +2781,33 @@ try {
   await alice.waitForFunction(() => [...document.querySelectorAll(".toast")].some((t) => t.textContent.includes("Version restored")), { timeout: 5000 });
   await alice.waitForFunction(() => document.querySelector(".cm-content").cmTile.root.view.state.doc.toString() === "# History check\nFirst version", { timeout: 5000 });
   check(true, "Restore This Version makes the old text the note's current text, as a new edit");
+
+  // ---- Today's note ----
+  // The Today row opens today's note in the Daily notebook, making either when missing, with the
+  // date as a heading; tapping it again opens that same note instead of making a second one.
+  const today = new Date().toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+  const clickToday = () =>
+    alice.evaluate(() => [...document.querySelectorAll(".pane.sidebar .row")].find((r) => r.querySelector(".label")?.textContent === "Today")?.click());
+  await clickToday();
+  await alice.waitForFunction((t) => document.querySelector(".pane.editor .headerbar .title strong")?.textContent === t, { timeout: 8000 }, today);
+  check(
+    await alice.$eval(".pane.editor .notebook-chip", (e) => e.textContent.includes("Daily")),
+    "Today opens today's note, titled with the date, in the Daily notebook",
+  );
+  // The list shows the note once its title has synced, which is what the next tap matches on.
+  await alice.waitForFunction(
+    (t) => [...document.querySelectorAll(".pane.list .note")].some((b) => b.querySelector(".t")?.textContent === t),
+    { timeout: 8000 },
+    today,
+  );
+  const before = await alice.evaluate(() => location.hash);
+  await clickToday();
+  await new Promise((r) => setTimeout(r, 800));
+  const after = await alice.evaluate((t) => ({
+    hash: location.hash,
+    rows: [...document.querySelectorAll(".pane.list .note")].filter((b) => b.querySelector(".t")?.textContent === t).length,
+  }), today);
+  check(after.hash === before && after.rows === 1, `Today again opens the same note, making no second one (${after.hash} vs ${before})`);
 
   console.log("all checks passed");
 } finally {

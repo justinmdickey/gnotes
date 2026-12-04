@@ -7,7 +7,7 @@
   import NewNotebookDialog from "./NewNotebookDialog.svelte";
   import RowMenu, { hasActions, type RowPress } from "./RowMenu.svelte";
   import { tasks } from "./lib/tasks.svelte";
-  import { app, canMoveTo, colorFor, composeNote, drag, moveTo, navigate, notesFor, openSettings, type View } from "./lib/store.svelte";
+  import { app, canMoveTo, colorFor, composeNote, drag, moveTo, navigate, notesFor, openSettings, openToday, type View } from "./lib/store.svelte";
   import { media, scrollEdge } from "./lib/ui.svelte";
 
   /** Items directly inside, notebooks and notes alike, the same count the folder rows show. */
@@ -350,6 +350,13 @@
       {@render row({ kind: "tasks" }, "checklist", "Tasks")}
       {@render row({ kind: "all" }, "clock", "Recent")}
       {@render row({ kind: "tags" }, "tag", "Tags")}
+      <li>
+        <!-- An action, not a place: Today opens (or makes) today's note in the Daily notebook. -->
+        <button class="row flat" onclick={() => void openToday()}>
+          <Icon name="calendar" />
+          <span class="label">Today</span>
+        </button>
+      </li>
       {#if sharedRoots.length || hasSharedNotes || sharedByMe}
         {@render row({ kind: "shared-notes" }, "people", "Shared", "", 0, sharedRoots.length || sharedNotes.length ? SHARED : null)}
         {#if !folded(SHARED)}

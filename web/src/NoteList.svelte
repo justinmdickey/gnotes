@@ -8,7 +8,7 @@
   import Menu from "./lib/Menu.svelte";
   import StatusPage from "./lib/StatusPage.svelte";
   import { liveSearch, matchingNotes } from "./lib/search.svelte";
-  import { app, composeNote, drag, goBack, navigate, notesFor, openAsk, openNote, parentView, pathOf, sharedWithLabel, subtree, trashNotebook, viewTitle } from "./lib/store.svelte";
+  import { app, composeNote, drag, goBack, navigate, notesFor, openAsk, openNote, openToday, parentView, pathOf, sharedWithLabel, subtree, trashNotebook, viewTitle } from "./lib/store.svelte";
   import { media, scrollEdge } from "./lib/ui.svelte";
   import FolderList from "./FolderList.svelte";
   import MoveDialog from "./MoveDialog.svelte";
@@ -452,8 +452,16 @@
     {#if asking && !questionLike && (groups.length || folders.length)}{@render askRow(false)}{/if}
     {/key}
     {#if media.phone && app.view.kind === "root" && !q}
-      <!-- Recent left the tab bar for Tasks, so it sits here with Tags and Trash, last, where the desktop sidebar keeps them too. -->
+      <!-- Recent left the tab bar for Tasks, so it sits here with Tags and Trash, last, where the desktop sidebar keeps them too.
+           Today leads the group: an action that opens today's note, not a place. -->
       <ul class="boxed-list trash-link">
+        <li>
+          <button class="flat place-row" onclick={() => void openToday()}>
+            <Icon name="calendar" />
+            <span class="name">Today</span>
+            <span class="dim chev"><Icon name="next" /></span>
+          </button>
+        </li>
         <li>
           <button class="flat place-row" onclick={() => navigate({ kind: "all" })}>
             <Icon name="clock" />

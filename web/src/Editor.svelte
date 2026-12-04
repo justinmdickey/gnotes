@@ -175,10 +175,16 @@
     if (app.freshNote === ownId && canEdit) {
       // Made to hold a memo or photos (the tab bar's long-press menu): start on that instead of typing.
       const add = app.freshAdd;
-      app.freshNote = app.freshAdd = null;
+      const insert = app.freshInsert;
+      app.freshNote = app.freshAdd = app.freshInsert = null;
       if (add === "memo") startRecording();
       else if (add && view) void withBusy(() => addImages(view!, ownId, add, true));
-      else view?.focus();
+      else if (insert && view) {
+        // Today's note: the date heading goes in first, and the cursor lands on the line under it.
+        const at = view.state.doc.length;
+        view.dispatch({ changes: { from: at, insert }, selection: EditorSelection.cursor(at + insert.length), scrollIntoView: true });
+        view.focus();
+      } else view?.focus();
     }
   }
 
