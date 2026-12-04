@@ -82,7 +82,7 @@ pub fn tools_rejected() -> bool {
     TOOLS_REJECTED.load(Ordering::Relaxed)
 }
 
-pub(crate) fn tools_rejected_reset() {
+pub fn tools_rejected_reset() {
     TOOLS_REJECTED.store(false, Ordering::Relaxed);
 }
 

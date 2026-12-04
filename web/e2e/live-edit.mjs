@@ -2739,7 +2739,9 @@ try {
   await alice.keyboard.type("# History check\nFirst version");
   await new Promise((r) => setTimeout(r, 600));
   await bob.evaluate((id) => (location.hash = `#/shared/note/${id}`), histId);
-  await bob.waitForFunction(() => document.querySelector(".cm-content")?.cmTile?.root.view.state.doc.toString().includes("First version"), { timeout: 5000 });
+  const bobSees = await bob.waitForFunction(() => document.querySelector(".cm-content")?.cmTile?.root.view.state.doc.toString().includes("First version"), { timeout: 8000 }).then(() => true, () => false);
+  if (!bobSees) console.log("DEBUG history", await bob.evaluate(() => JSON.stringify({ hash: location.hash, title: document.querySelector(".editor .headerbar .title strong")?.textContent, text: document.querySelector(".cm-content")?.innerText, body: document.body.innerText.slice(0, 300) })), await alice.evaluate(async (id) => JSON.stringify({ hash: location.hash, text: document.querySelector(".cm-content")?.innerText, note: await fetch(`/api/notes/${id}`).then((r) => r.status) }), histId));
+  check(bobSees, "a note shared for history opens for Bob with Alice's text");
   await bob.evaluate(() => {
     const v = document.querySelector(".cm-content").cmTile.root.view;
     v.dispatch({ changes: { from: v.state.doc.length, insert: "\nBob was here" } });

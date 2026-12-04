@@ -2301,6 +2301,10 @@ async fn meaning_settles(user: &User, q: &str, want: &[&str]) {
 
 #[tokio::test]
 async fn semantic_search_and_ask_follow_meaning_and_sharing() {
+    // Ask's search-first path depends on the process-wide "tools rejected" flag the Scribe fallback
+    // test sets, so it takes the same lock and starts from a cleared flag.
+    let _serial = SCRIBE_LOCK.lock().await;
+    gnotes_server::ask::tools_rejected_reset();
     let (fake_url, seen) = fake_ai().await;
     let dir = TempDir::new().unwrap();
     let server = start(&dir).await;
@@ -2946,9 +2950,9 @@ async fn scribe(user: &User, q: &str) -> (Vec<Value>, Value) {
     (actions, done)
 }
 
-/// The two Scribe tests below share the server's process-wide "tools rejected" flag (ask.rs):
-/// one sets it when its service answers 400, and the other's turns would skip tools while it's
-/// set. They take this lock so they never run at the same time.
+/// Tests that talk to the chat service share the server's process-wide "tools rejected" flag
+/// (ask.rs): the Scribe fallback test sets it when its service answers 400, and other turns skip
+/// tools while it's set. They take this lock so they never run at the same time.
 static SCRIBE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[tokio::test]
