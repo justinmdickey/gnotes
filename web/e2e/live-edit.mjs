@@ -521,6 +521,29 @@ try {
   await alice.evaluate(() => [...document.querySelectorAll(".backlink")].find((b) => b.textContent.includes("Recipes")).click());
   await alice.waitForFunction(() => document.querySelector(".editor .headerbar .title strong")?.textContent === "Recipes", { timeout: 5000 });
   check(true, "clicking a Linked From entry opens the note that links here");
+  // Tags: #word in a note tags it; the Tags page lists every tag with its count, and a tag's page lists its notes.
+  await alice.click(".cm-content");
+  await alice.keyboard.down("Control");
+  await alice.keyboard.press("End");
+  await alice.keyboard.up("Control");
+  await alice.keyboard.type("\n#errands");
+  await alice.evaluate(() => document.activeElement?.blur());
+  await alice.waitForFunction(() => [...document.querySelectorAll(".cm-tag")].some((t) => t.textContent === "#errands"), { timeout: 5000 });
+  check(true, "a #tag shows as a tag in the editor");
+  // The Tags page, from the sidebar on desktop, lists it with its count.
+  await alice.evaluate(() => [...document.querySelectorAll(".pane.sidebar .row")].find((b) => b.textContent.includes("Tags"))?.click());
+  await alice.waitForFunction(() => [...document.querySelectorAll(".pane.list .place-row")].some((r) => r.textContent.includes("errands") && r.textContent.includes("1")), { timeout: 5000 });
+  check(true, "the Tags page lists a tag with its count");
+  if (process.env.SHOTS) await alice.screenshot({ path: join(process.env.SHOTS, "desktop-tags.png") });
+  // Tapping the tag lists the notes that hold it; one opens its note.
+  await alice.evaluate(() => [...document.querySelectorAll(".pane.list .place-row")].find((r) => r.textContent.includes("errands"))?.click());
+  await alice.waitForFunction(() => [...document.querySelectorAll(".pane.list .note")].some((b) => b.textContent.includes("Recipes")), { timeout: 5000 });
+  check(true, "a tag's page lists the notes that hold it");
+  await alice.evaluate(() => [...document.querySelectorAll(".pane.list .note")].find((b) => b.textContent.includes("Recipes"))?.click());
+  await alice.waitForFunction(() => document.querySelector(".editor .headerbar .title strong")?.textContent === "Recipes", { timeout: 5000 });
+  check(true, "clicking a note in a tag's page opens it");
+  await alice.goBack();
+  await alice.goBack();
   await alice.goBack();
   await alice.waitForFunction(() => document.querySelector(".editor .headerbar .title strong")?.textContent === "Groceries", { timeout: 5000 });
   // Pointing at a line's grip says who wrote it.

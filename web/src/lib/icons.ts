@@ -36,6 +36,8 @@ const stroked = {
   next: "M5.75 3l5 5-5 5",
   expand: "M3 6l5 5 5-5",
   clock: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 5v3.25l2.25 1.5",
+  // A #tag: a hash mark, two slanted strokes over two straight ones.
+  tag: "M6.25 2.5 5.25 13.5M10.75 2.5 9.75 13.5M3 5.75h10M3 10.25h10",
   // A due date on a task: a calendar page.
   calendar: "M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2.5v3M10.5 2.5v3",
   home: "M2.5 7.5 8 3l5.5 4.5M4 6.5v6.5h8V6.5",

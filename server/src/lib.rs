@@ -20,6 +20,7 @@ pub mod search;
 pub mod semantic;
 pub mod settings;
 pub mod shares;
+pub mod tags;
 pub mod summary;
 pub mod tasks;
 pub mod throttle;
@@ -236,6 +237,9 @@ pub fn router(state: AppState) -> Router {
         .route("/notes/{id}/write", post(ai_edit::write))
         .route("/notes/{id}/authors", get(authors::list_authors))
         .route("/search", get(search::search))
+        .route("/tags", get(tags::list))
+        // Tags can hold "/" (like #home/garden), so the tag's page is a catch-all that splits itself.
+        .route("/tags/{*tail}", get(tags::tag_notes))
         .route("/tasks", get(tasks::list).post(tasks::create))
         .route("/tasks/toggle", post(tasks::toggle))
         .route("/search/meaning", get(semantic::search))
@@ -293,6 +297,7 @@ pub async fn build(config: Config) -> anyhow::Result<AppState> {
     search::backfill(&state).await?;
     tasks::backfill(&state).await?;
     links::backfill(&state).await?;
+    tags::backfill(&state).await?;
     // Reading old PDFs can take a while; it doesn't hold up the server starting.
     let pdfs = state.clone();
     tokio::spawn(async move {

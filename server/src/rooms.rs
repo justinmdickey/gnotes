@@ -111,6 +111,8 @@ struct RoomState {
     tasks: Vec<crate::tasks::Task>,
     /// The note's links as last indexed, for the same reason.
     links: Vec<String>,
+    /// The note's tags as last indexed, for the same reason.
+    tags: Vec<String>,
     /// Bumped on every join so a pending idle close can tell someone came back.
     generation: u64,
     closed: bool,
@@ -290,6 +292,7 @@ async fn load(db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Room> {
     let body = doc.get_text("body").to_string();
     let tasks = crate::tasks::parse(&body);
     let links = crate::links::parse(&body);
+    let tags = crate::tags::parse(&body);
     Ok(Room {
         id,
         state: Mutex::new(RoomState {
@@ -302,6 +305,7 @@ async fn load(db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Room> {
             preview,
             tasks,
             links,
+            tags,
             generation: 0,
             closed: false,
         }),
@@ -436,6 +440,8 @@ impl Room {
         let tasks_changed = tasks != st.tasks;
         let links = crate::links::parse(&body);
         let links_changed = links != st.links;
+        let tags = crate::tags::parse(&body);
+        let tags_changed = tags != st.tags;
         let persisted = async {
             sqlx::query("INSERT INTO note_updates (note_id, seq, data, user_id, created_at) VALUES (?, ?, ?, ?, ?)")
                 .bind(&key)
@@ -477,6 +483,9 @@ impl Room {
             if links_changed {
                 crate::links::index(&state.db, &key, &links).await?;
             }
+            if tags_changed {
+                crate::tags::index(&state.db, &key, &tags).await?;
+            }
             anyhow::Ok(())
         }
         .await;
@@ -491,6 +500,9 @@ impl Room {
         }
         if links_changed {
             st.links = links;
+        }
+        if tags_changed {
+            st.tags = tags;
         }
         if summary_changed {
             st.title = title;

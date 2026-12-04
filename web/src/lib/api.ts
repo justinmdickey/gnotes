@@ -47,6 +47,20 @@ export interface Backlink {
   updated_at: number;
 }
 
+/** A #tag and how many of your notes hold it, as /tags lists them. */
+export interface TagInfo {
+  tag: string;
+  count: number;
+}
+
+/** A note a tag holds, as /tags/:tag/notes lists them. */
+export interface TagNote {
+  id: string;
+  title: string;
+  notebook_id: string | null;
+  updated_at: number;
+}
+
 export interface SharedRoot {
   share_id: string;
   resource_type: "note" | "notebook";
@@ -385,6 +399,10 @@ export const api = {
   pinNote: (id: string, pinned: boolean) => request("PUT", `/notes/${id}/pin`, { pinned }),
   /** The notes that link to this one with [[its title]], newest first; only the ones the caller can see. */
   backlinks: (id: string) => request<Backlink[]>("GET", `/notes/${id}/backlinks`),
+  /** Every #tag in your notes with its count, sorted by tag; trashed notes don't count. */
+  tags: () => request<TagInfo[]>("GET", "/tags"),
+  /** The notes holding `tag`, newest first; only the ones the caller can see. */
+  tagNotes: (tag: string) => request<TagNote[]>("GET", `/tags/${tag}/notes`),
   deleteNotebook: (id: string) => request("DELETE", `/notebooks/${id}`),
 
   /** `id` is a client-made UUIDv7, so a note made offline keeps the same id. */

@@ -1783,6 +1783,16 @@
     cursor: default;
   }
 
+  /* A #tag reads as a soft pill in the accent color; clicking it opens the tag's page. */
+  .page :global(.cm-tag) {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-radius: var(--radius-pill);
+    padding: 1px 4px;
+    margin: 0 1px;
+    cursor: pointer;
+  }
+
   /* Bullets and checkboxes (with the space after them) are --marker wide, so wrapped lines hang there. */
   .page :global(.cm-item) {
     --marker: 1.4em;

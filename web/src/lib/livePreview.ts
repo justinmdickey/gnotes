@@ -7,7 +7,8 @@ import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate
 import { iconSvg } from "./icons";
 import { DUE, dueLabel } from "./dates";
 import { EMBED, FILE, attachmentMeta, attachmentUrl, humanSize, isTranscribing, onTranscribingChange, readPhoto, removeEmbed, transcribeMemo } from "./attachments";
-import { openNote } from "./store.svelte";
+import { navigate, openNote } from "./store.svelte";
+import { tagsInLine } from "./tags";
 import type { IconName } from "./icons";
 
 /** Full-screen photo viewer that zooms out of the tapped image. */
@@ -438,6 +439,9 @@ const wikiMark = (id: string | null) =>
   Decoration.mark({ class: id ? "cm-wikilink" : "cm-wikilink cm-wikilink-missing", attributes: id ? { "data-note": id } : undefined });
 const WIKI = /\[\[([^\[\]\n]+)\]\]/g;
 
+// A #tag, drawn as a pill that opens the tag's page; `data-tag` carries the word after the "#".
+const tagMark = (tag: string) => Decoration.mark({ class: "cm-tag", attributes: { "data-tag": tag } });
+
 // A web link: [text](url), <url> or a bare address. `data-href` is what a click opens.
 const linkMark = (href: string) => Decoration.mark({ class: "cm-link", attributes: { "data-href": href } });
 /** What a bare address opens: GFM autolinks come without a scheme, and emails need mailto. */
@@ -540,6 +544,25 @@ function build(view: EditorView): { decorations: DecorationSet; atomic: Decorati
           // [[Target|alias]] shows only the alias.
           if (pipe >= 0) decos.push(hidden.range(spanFrom + 2, spanFrom + 2 + pipe + 1));
         }
+      }
+    }
+  }
+
+  // Tags: #word shows as a pill, by the same definition the server indexes by (lib/tags.ts).
+  // Fenced code blocks hold none; inline code and [[wiki links]] are masked out of the line.
+  const fenced: [number, number][] = [];
+  for (const { from, to } of view.visibleRanges) {
+    syntaxTree(state).iterate({ from, to, enter(node) { if (node.name === "FencedCode") fenced.push([node.from, node.to]); } });
+  }
+  for (const { from, to } of view.visibleRanges) {
+    for (let pos = from; pos <= to; ) {
+      const line = state.doc.lineAt(pos);
+      pos = line.to + 1;
+      if (embedLines.has(line.number)) continue;
+      for (const t of tagsInLine(line.text)) {
+        const start = line.from + t.from;
+        if (fenced.some(([s, e]) => start < e && start + t.tag.length + 1 > s)) continue;
+        decos.push(tagMark(t.tag).range(start, start + 1 + t.tag.length));
       }
     }
   }
@@ -680,17 +703,22 @@ export const livePreview = [
   EditorView.atomicRanges.of((view) => view.plugin(livePreviewPlugin)?.atomic ?? Decoration.none),
 ];
 
-// The click that follows a link: a [[wiki link]] opens its note here, a file or web link in a new tab.
-// The notes field lives in livePreview so every editor has it.
+// The click that follows a link: a [[wiki link]] opens its note here, a #tag opens the tag's page
+// here, a file or web link in a new tab. The notes field lives in livePreview so every editor has it.
 export const linkClicks = [
   EditorView.domEventHandlers({
     click(e) {
-      const link = (e.target as HTMLElement).closest?.(".cm-wikilink, .cm-link") as HTMLElement | null;
+      const link = (e.target as HTMLElement).closest?.(".cm-wikilink, .cm-link, .cm-tag") as HTMLElement | null;
       if (!link) return false;
-      const { note, href } = link.dataset;
+      const { note, href, tag } = link.dataset;
       if (note) {
         e.preventDefault();
         openNote(note);
+        return true;
+      }
+      if (tag) {
+        e.preventDefault();
+        navigate({ kind: "tag", tag });
         return true;
       }
       if (href && !/^\s*javascript:/i.test(href)) {

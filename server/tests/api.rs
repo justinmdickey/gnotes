@@ -747,6 +747,73 @@ async fn backlinks_list_who_links_to_a_note() {
 }
 
 #[tokio::test]
+async fn tags_list_who_holds_them() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let bob = user(&server, "bob").await;
+    let a = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    let b = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    let c = bob.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+
+    /// Writes a note's whole text over its room, like an editor would.
+    async fn write(user: &User, note: &str, text: &str) {
+        let mut ws = user.ws().await;
+        let (_, _, data) = ws.join_and_sync(note, None).await;
+        let doc = LoroDoc::new();
+        doc.import(&data).unwrap();
+        ws.send_frame(0x01, note, &set_text(&doc, text)).await;
+    }
+    /// The tag list as `[(tag, count)]`, sorted by tag as the server returns it.
+    fn pairs(v: &Value) -> Vec<(String, i64)> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|t| (t["tag"].as_str().unwrap().to_owned(), t["count"].as_i64().unwrap()))
+            .collect()
+    }
+    /// The index catches up with the text a moment after; wait for the list to become `want`.
+    async fn settles(user: &User, want: Vec<(&str, i64)>) {
+        let want: Vec<(String, i64)> = want.into_iter().map(|(t, n)| (t.to_owned(), n)).collect();
+        for _ in 0..50 {
+            if pairs(&user.get("/tags").await) == want {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the tags never became {want:?}");
+    }
+
+    // Tags compare case-insensitively and are stored lowercased; headings, code and URL fragments
+    // hold none, and a tag may hold "/".
+    write(&alice, &a, "# Title\n#work #Home and #home/garden\nsee https://x.com/#frag and `#code`\n").await;
+    write(&alice, &b, "#work again\n").await;
+    write(&bob, &c, "#work and #secret\n").await;
+    settles(&alice, vec![("home", 1), ("home/garden", 1), ("work", 2)]).await;
+
+    // Another user's note's tags don't show.
+    settles(&bob, vec![("secret", 1), ("work", 1)]).await;
+
+    // A tag's page lists the notes that hold it, a slash in the tag and all.
+    let notes = alice.get("/tags/home/garden/notes").await;
+    assert_eq!(notes.as_array().unwrap().len(), 1);
+    assert_eq!(notes[0]["id"].as_str().unwrap(), a);
+    let work = alice.get("/tags/work/notes").await;
+    let mut ids: Vec<&str> = work.as_array().unwrap().iter().map(|n| n["id"].as_str().unwrap()).collect();
+    ids.sort();
+    assert_eq!(ids, vec![a.as_str(), b.as_str()]);
+
+    // Removing tags from the text updates the counts; B keeps its own #work.
+    write(&alice, &a, "#work only now\n").await;
+    settles(&alice, vec![("work", 2)]).await;
+
+    // A trashed note's tags don't count.
+    let res = alice.send(reqwest::Method::DELETE, &format!("/notes/{a}"), json!({})).await;
+    assert!(res.status().is_success());
+    settles(&alice, vec![("work", 1)]).await;
+}
+
+#[tokio::test]
 async fn invite_link_creates_account_and_shares() {
     let dir = TempDir::new().unwrap();
     let server = start(&dir).await;

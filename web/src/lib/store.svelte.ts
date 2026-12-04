@@ -15,7 +15,11 @@ export type View =
   /** Search and Ask in one screen: Ask once AI search is set up, plain Search before. */
   | { kind: "ask" }
   /** Every open checkbox in every note you can see. */
-  | { kind: "tasks" };
+  | { kind: "tasks" }
+  /** Every #tag in your notes, with its count. */
+  | { kind: "tags" }
+  /** The notes holding one #tag. */
+  | { kind: "tag"; tag: string };
 
 export const app = $state({
   user: null as User | null,
@@ -59,12 +63,15 @@ export function viewTitle(view: View, tree: Tree): string {
   if (view.kind === "trash") return "Trash";
   if (view.kind === "ask") return "Scribe";
   if (view.kind === "tasks") return "Tasks";
+  if (view.kind === "tags") return "Tags";
+  if (view.kind === "tag") return `#${view.tag}`;
   return tree.notebooks.find((n) => n.id === view.id)?.name ?? "Notes";
 }
 
 /** Where new notes from `view` go: Shared, Trash and view-only notebooks can't take them, so the top folder does. */
 export function addableView(view: View): View {
-  if (view.kind === "shared-notes" || view.kind === "trash" || view.kind === "ask" || view.kind === "tasks") return { kind: "root" };
+  if (view.kind === "shared-notes" || view.kind === "trash" || view.kind === "ask" || view.kind === "tasks" || view.kind === "tags" || view.kind === "tag")
+    return { kind: "root" };
   if (view.kind === "notebook") {
     const id = view.id;
     if (app.tree.notebooks.find((n) => n.id === id)?.role === "viewer") return { kind: "root" };
@@ -248,6 +255,7 @@ export async function endSession() {
 //   #/trash                           deleted notes and notebooks
 //   #/ask                             Ask: a conversation with your notes
 //   #/tasks                           Tasks: open checkboxes from every note
+//   #/tags  #/tag/<tag>               Tags with their counts, and one tag's notes
 //   #/note/<id>  #/nb/<id>/note/<id>  a note, remembering the list it came from
 
 function viewPath(view: View): string {
@@ -256,6 +264,8 @@ function viewPath(view: View): string {
   if (view.kind === "trash") return "trash";
   if (view.kind === "ask") return "ask";
   if (view.kind === "tasks") return "tasks";
+  if (view.kind === "tags") return "tags";
+  if (view.kind === "tag") return `tag/${view.tag}`;
   return view.kind === "shared-notes" ? "shared" : "all";
 }
 
@@ -313,8 +323,10 @@ export function goBack() {
 
 /** The screen above a note list: a notebook's parent notebook or the top folder, or nothing for tabs. */
 export function parentView(view: View): View | null {
-  // Trash sits at the bottom of the top folder, and on phones Recent does too.
-  if (view.kind === "trash" || (view.kind === "all" && media.phone)) return { kind: "root" };
+  // Trash sits at the bottom of the top folder, and on phones Recent does too; Tags sits with them.
+  if (view.kind === "trash" || view.kind === "tags" || (view.kind === "all" && media.phone)) return { kind: "root" };
+  // A tag's notes sit under the Tags page.
+  if (view.kind === "tag") return { kind: "tags" };
   if (view.kind !== "notebook") return null;
   const nb = app.tree.notebooks.find((n) => n.id === view.id);
   if (nb?.parent_id && app.tree.notebooks.some((n) => n.id === nb.parent_id)) return { kind: "notebook", id: nb.parent_id };
@@ -368,6 +380,9 @@ export function readHash() {
   else if (base === "trash") view = { kind: "trash" };
   else if (base === "ask") view = { kind: "ask" };
   else if (base === "tasks") view = { kind: "tasks" };
+  else if (base === "tags") view = { kind: "tags" };
+  // A tag may hold "/" (like home/garden), so its name is everything after "tag/".
+  else if (base.startsWith("tag/")) view = { kind: "tag", tag: base.slice(4).toLowerCase() };
   apply(view, note);
 }
 
@@ -389,6 +404,8 @@ export function notesFor(view: View, tree: Tree): TreeNote[] {
     case "trash":
     case "ask":
     case "tasks":
+    case "tags":
+    case "tag":
       return [];
   }
 }
