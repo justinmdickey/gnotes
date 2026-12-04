@@ -415,15 +415,22 @@
       {:else if app.view.kind === "shared-notes"}
         <StatusPage icon="people" title="Nothing Shared Yet" description="Notes and notebooks you share, and ones people share with you, show up here." tone="neutral" />
       {:else if notebook}
-        <!-- Phones add notes with the + in the tab bar, wider screens with the pencil in the headerbar. -->
-        <StatusPage
-          icon="folder"
-          title="Empty Notebook"
-          description={!canEdit ? "Nothing has been added here yet." : media.phone ? "Tap + to add the first note." : "Add the first note with the pencil button up top."}
-          tone="neutral"
-        />
+        <!-- The page itself offers the first note and folder, for those who can add here. -->
+        <StatusPage icon="folder" title="Empty Notebook" description="Nothing here yet." tone="neutral">
+          {#if canEdit}
+            <div class="empty-actions">
+              <button class="suggested pill" onclick={() => composeNote()}><Icon name="compose" /> New Note</button>
+              <button class="pill" onclick={() => (creatingFolder = true)}><Icon name="newfolder" /> New Notebook</button>
+            </div>
+          {/if}
+        </StatusPage>
       {:else}
-        <StatusPage icon="note" title="No Notes Yet" description={media.phone ? "Tap + to start one." : "Start one with the pencil button up top."} />
+        <StatusPage icon="note" title="No Notes Yet" description="Nothing here yet.">
+          <div class="empty-actions">
+            <button class="suggested pill" onclick={() => composeNote()}><Icon name="compose" /> New Note</button>
+            <button class="pill" onclick={() => (creatingFolder = true)}><Icon name="newfolder" /> New Notebook</button>
+          </div>
+        </StatusPage>
       {/if}
     {/each}
     {#if asking && !questionLike && (groups.length || folders.length)}{@render askRow(false)}{/if}
@@ -693,6 +700,14 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* The empty page's own way in: a note, and a folder next to it. */
+  .empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
   }
 
   .meta {

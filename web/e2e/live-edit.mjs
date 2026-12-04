@@ -1510,6 +1510,12 @@ try {
   await alice.click(".toast ::-p-text(Open)");
   await alice.waitForFunction(() => document.querySelector(".hero h1")?.textContent === "Packing" && document.querySelector(".hero .crumbs")?.textContent.includes("Vault"));
   check(true, "the sidebar + makes a notebook inside the folder you point at, and Open goes inside");
+  // The empty folder page offers New Note itself; it opens a note in this folder, and leaving it blank puts the page back.
+  await alice.click(".pane.list .status button.suggested");
+  await alice.waitForSelector(".pane.editor .cm-content[contenteditable=true]");
+  await alice.click(".pane.editor header button[aria-label='Back to Packing']");
+  await alice.waitForFunction(() => document.querySelector(".pane.list .status")?.textContent.includes("Empty Notebook"));
+  check(true, "New Note on an empty folder page opens a note in that folder");
   await alice.hover("nav li:has(button[aria-label='New in Packing'])");
   await alice.click("nav button[aria-label='New in Packing']");
   await alice.click(".popover ::-p-text(New Note)");
