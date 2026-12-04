@@ -1773,9 +1773,17 @@ try {
   const grip = await (await alice.$(".cm-drag-grip")).boundingBox();
   check(Math.abs(grip.y + grip.height / 2 - (two.y + two.h / 2)) < 4 && grip.x + grip.width <= two.x + 30, "pointing at a list item shows a grip beside it");
   check(await alice.$eval(".cm-drag-grip.shown", (g) => g.title === "Drag to move"), "a note only you edit doesn't say who wrote each line");
-  const one = await lineBox("one");
   // Edits less than a second apart undo together, so let the typing settle into its own step.
   await new Promise((r) => setTimeout(r, 1100));
+  // Measure again after the wait: a late refetch can shift the lines, and a stale grip position
+  // would pick up the wrong block.
+  const two2 = await lineBox("two");
+  await alice.mouse.move(two2.x + 59, two2.y + two2.h / 2);
+  await alice.mouse.move(two2.x + 60, two2.y + two2.h / 2);
+  await alice.waitForFunction((y) => { const g = document.querySelector(".cm-drag-grip.shown")?.getBoundingClientRect(); return g && Math.abs(g.y + g.height / 2 - y) < 4; }, { timeout: 3000 }, two2.y + two2.h / 2);
+  const grip2 = await (await alice.$(".cm-drag-grip")).boundingBox();
+  Object.assign(grip, grip2);
+  const one = await lineBox("one");
   await alice.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
   await alice.mouse.down();
   for (let i = 1; i <= 8; i++) await alice.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 + ((one.y + 2 - grip.y - grip.height / 2) * i) / 8);
