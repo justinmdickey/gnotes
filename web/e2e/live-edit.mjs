@@ -1759,9 +1759,16 @@ try {
     const r = [...document.querySelectorAll(".cm-line")].find((l) => l.textContent.replace("•", "").trim() === t).getBoundingClientRect();
     return { x: r.x, y: r.y, w: r.width, h: r.height };
   }, t);
-  const two = await lineBox("two");
-  await alice.mouse.move(two.x + 60, two.y + two.h / 2);
-  await alice.waitForSelector(".cm-drag-grip.shown");
+  // The note refetches its lists when the tree changes after the blur, which can re-lay out the editor
+  // under a resting pointer, so point again until the grip shows.
+  let two;
+  for (let i = 0; i < 20; i++) {
+    two = await lineBox("two");
+    await alice.mouse.move(two.x + 59, two.y + two.h / 2);
+    await alice.mouse.move(two.x + 60, two.y + two.h / 2);
+    if (await alice.waitForSelector(".cm-drag-grip.shown", { timeout: 500 }).then(() => true, () => false)) break;
+  }
+  await alice.waitForSelector(".cm-drag-grip.shown", { timeout: 2000 });
   const grip = await (await alice.$(".cm-drag-grip")).boundingBox();
   check(Math.abs(grip.y + grip.height / 2 - (two.y + two.h / 2)) < 4 && grip.x + grip.width <= two.x + 30, "pointing at a list item shows a grip beside it");
   check(await alice.$eval(".cm-drag-grip.shown", (g) => g.title === "Drag to move"), "a note only you edit doesn't say who wrote each line");
