@@ -612,12 +612,8 @@ pub(crate) async fn move_note(state: &AppState, me: &str, id: &str, target: Opti
     require_note(state, me, id, Role::Editor).await?;
     let owner: String = sqlx::query_scalar("SELECT owner_id FROM notes WHERE id = ?").bind(id).fetch_one(&state.db).await?;
     check_move_target(state, me, &owner, target).await?;
-    sqlx::query("UPDATE notes SET notebook_id = ?, updated_at = ? WHERE id = ?")
-        .bind(target)
-        .bind(now_ms())
-        .bind(id)
-        .execute(&state.db)
-        .await?;
+    // A move isn't an edit: `updated_at` stays, so the move doesn't push the note up Recent.
+    sqlx::query("UPDATE notes SET notebook_id = ? WHERE id = ?").bind(target).bind(id).execute(&state.db).await?;
     state.recheck_access().await;
     state.hub.tree_changed();
     state.export.changed();

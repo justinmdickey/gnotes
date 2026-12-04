@@ -373,6 +373,8 @@ impl Room {
         let key = self.id.to_string();
         let now = now_ms();
         let body = st.doc.get_text("body").to_string();
+        // `updated_at` marks the last edit, so a resend or a no-op update must not move it.
+        let edited = st.doc.oplog_vv() != *before;
         let (title, preview) = summarize(&body);
         let summary_changed = title != st.title || preview != st.preview;
         let tasks = crate::tasks::parse(&body);
@@ -395,13 +397,22 @@ impl Room {
                     .execute(&state.db)
                     .await?;
             }
-            sqlx::query("UPDATE notes SET title = ?, preview = ?, updated_at = ? WHERE id = ?")
-                .bind(&title)
-                .bind(&preview)
-                .bind(now)
-                .bind(&key)
-                .execute(&state.db)
-                .await?;
+            if edited {
+                sqlx::query("UPDATE notes SET title = ?, preview = ?, updated_at = ? WHERE id = ?")
+                    .bind(&title)
+                    .bind(&preview)
+                    .bind(now)
+                    .bind(&key)
+                    .execute(&state.db)
+                    .await?;
+            } else {
+                sqlx::query("UPDATE notes SET title = ?, preview = ? WHERE id = ?")
+                    .bind(&title)
+                    .bind(&preview)
+                    .bind(&key)
+                    .execute(&state.db)
+                    .await?;
+            }
             crate::search::index(&state, &key, &body).await?;
             if tasks_changed {
                 crate::tasks::index(&state.db, &key, &tasks).await?;

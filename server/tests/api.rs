@@ -583,6 +583,68 @@ async fn discard_only_removes_blank_notes() {
 }
 
 #[tokio::test]
+async fn recent_moves_only_on_edit_not_on_open() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let note = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    let updated_at = || async {
+        sqlx::query_scalar::<_, i64>("SELECT updated_at FROM notes WHERE id = ?")
+            .bind(&note)
+            .fetch_one(&server.state.db)
+            .await
+            .unwrap()
+    };
+
+    let t0 = updated_at().await;
+    // Opening a note doesn't count as an edit.
+    let mut ws = alice.ws().await;
+    ws.join_and_sync(&note, None).await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    assert_eq!(updated_at().await, t0, "opening a note doesn't move updated_at");
+
+    // A real edit moves it.
+    let doc = LoroDoc::new();
+    let first = edit(&doc, 0, "Hello\n");
+    ws.send_frame(0x01, &note, &first).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let t1 = updated_at().await;
+    assert!(t1 > t0, "an edit moves updated_at: {t0} -> {t1}");
+
+    // Re-sending the same update changes nothing, so it leaves updated_at alone.
+    ws.send_frame(0x01, &note, &first).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(updated_at().await, t1, "a no-op update doesn't move updated_at");
+
+    // A later real edit moves it again.
+    let more = edit(&doc, doc.get_text("body").len_unicode(), "more");
+    ws.send_frame(0x01, &note, &more).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(updated_at().await > t1, "a later edit moves updated_at again");
+}
+
+#[tokio::test]
+async fn moving_a_note_keeps_its_updated_at() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let notebook = alice.post("/notebooks", json!({ "name": "Home" })).await["id"].as_str().unwrap().to_owned();
+    let note = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    let stamp = || async {
+        sqlx::query_scalar::<_, i64>("SELECT updated_at FROM notes WHERE id = ?")
+            .bind(&note)
+            .fetch_one(&server.state.db)
+            .await
+            .unwrap()
+    };
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let before = stamp().await;
+    let res = alice.send(reqwest::Method::PATCH, &format!("/notes/{note}"), json!({ "notebook_id": notebook })).await;
+    assert!(res.status().is_success());
+    assert_eq!(stamp().await, before, "a move isn't an edit");
+}
+
+#[tokio::test]
 async fn invite_link_creates_account_and_shares() {
     let dir = TempDir::new().unwrap();
     let server = start(&dir).await;
