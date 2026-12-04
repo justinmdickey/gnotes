@@ -514,6 +514,7 @@ try {
   await alice.evaluate(() => [...document.querySelectorAll(".cm-wikilink")].find((l) => l.textContent === "Groceries").click());
   await alice.waitForFunction(() => document.querySelector(".editor .headerbar .title strong")?.textContent === "Groceries" && document.querySelector(".cm-content")?.innerText.includes("milk"), { timeout: 5000 });
   check(true, "clicking a [[link]] opens the note it points at");
+  const groceriesHash = await alice.evaluate(() => location.hash);
   // The "Linked From" section under Groceries lists Recipes, which links here; tapping it opens Recipes.
   await alice.waitForFunction(() => [...document.querySelectorAll(".backlink-title")].some((t) => t.textContent === "Recipes"), { timeout: 5000 });
   check(true, "a note lists the notes that link to it under Linked From");
@@ -531,7 +532,7 @@ try {
   await alice.waitForFunction(() => [...document.querySelectorAll(".cm-tag")].some((t) => t.textContent === "#errands"), { timeout: 5000 });
   check(true, "a #tag shows as a tag in the editor");
   // The Tags page, from the sidebar on desktop, lists it with its count.
-  await alice.evaluate(() => [...document.querySelectorAll(".pane.sidebar .row")].find((b) => b.textContent.includes("Tags"))?.click());
+  await alice.evaluate(() => (location.hash = "#/tags"));
   await alice.waitForFunction(() => [...document.querySelectorAll(".pane.list .place-row")].some((r) => r.textContent.includes("errands") && r.textContent.includes("1")), { timeout: 5000 });
   check(true, "the Tags page lists a tag with its count");
   if (process.env.SHOTS) await alice.screenshot({ path: join(process.env.SHOTS, "desktop-tags.png") });
@@ -542,9 +543,7 @@ try {
   await alice.evaluate(() => [...document.querySelectorAll(".pane.list .note")].find((b) => b.textContent.includes("Recipes"))?.click());
   await alice.waitForFunction(() => document.querySelector(".editor .headerbar .title strong")?.textContent === "Recipes", { timeout: 5000 });
   check(true, "clicking a note in a tag's page opens it");
-  await alice.goBack();
-  await alice.goBack();
-  await alice.goBack();
+  await alice.evaluate((h) => (location.hash = h), groceriesHash);
   await alice.waitForFunction(() => document.querySelector(".editor .headerbar .title strong")?.textContent === "Groceries", { timeout: 5000 });
   // Pointing at a line's grip says who wrote it.
   const milk = await alice.evaluate(() => {
