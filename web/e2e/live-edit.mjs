@@ -296,6 +296,7 @@ async function login(browser, username) {
   await page.setViewport({ width: 1280, height: 800 });
   page.on("pageerror", (e) => console.error(`[${username}] page error:`, e.message));
   await page.goto(base);
+  await page.waitForSelector("input[name=username]");
   await page.type("input[name=username]", username);
   await page.type("input[name=password]", "password123");
   await page.click("button[type=submit]");
@@ -921,7 +922,7 @@ try {
   );
   const plain = await openNoteActions(alice);
   // This note has a ticked checklist item, so it also offers Hide from Tasks and Clear Done.
-  check(plain.join(",") === "Photo,Voice Memo,File,Hide from Tasks,Clear Done,Move to…,Move to Trash", `without AI, the note's actions are Photo, Voice Memo, File, its Tasks actions, Move to… and Move to Trash (${plain})`);
+  check(plain.join(",") === "Photo,Voice Memo,File,Hide from Tasks,Clear Done,Pin,Move to…,Move to Trash", `without AI, the note's actions are Photo, Voice Memo, File, its Tasks actions, Pin, Move to… and Move to Trash (${plain})`);
   await alice.keyboard.press("Escape");
   await alice.waitForFunction(() => !document.querySelector("[role=menuitem]"));
   check(await alice.evaluate(() => document.activeElement?.matches("button[aria-label='Note actions']")), "Escape closes the note's actions, back on their button");
@@ -1059,7 +1060,7 @@ try {
   await new Promise((r) => setTimeout(r, 600));
   const untidy = await markdown(alice);
   const withAI = await openNoteActions(alice);
-  check(withAI.join(",") === "Photo,Voice Memo,File,Summary,Edit with AI,Tidy Up,Hide from Tasks,Clear Done,Move to…,Move to Trash", `with AI, the note's actions add Summary, Edit with AI and Tidy Up (${withAI})`);
+  check(withAI.join(",") === "Photo,Voice Memo,File,Summary,Edit with AI,Tidy Up,Hide from Tasks,Clear Done,Pin,Move to…,Move to Trash", `with AI, the note's actions add Summary, Edit with AI and Tidy Up (${withAI})`);
   if (process.env.SHOTS) await (await new Promise((r) => setTimeout(r, 400)), alice.screenshot({ path: join(process.env.SHOTS, "desktop-note-actions.png") }));
   await alice.mouse.click(400, 300);
   await alice.waitForFunction(() => !document.querySelector("[role=menuitem]"));
@@ -1524,22 +1525,28 @@ try {
   await alice.waitForFunction(() => [...document.querySelectorAll(".note-title")].some((t) => t.textContent.trim() === "Socks"));
   check(await alice.evaluate(() => document.querySelector(".hero h1")?.textContent === "Packing"), "the sidebar + makes a note inside the folder you point at");
 
-  // Pinning a note from its actions puts it at the top of the folder's list, with a pin glyph on its row.
-  await alice.click(".pane.editor header button[aria-label='Back to Packing']");
-  await alice.waitForFunction(() => document.querySelector(".hero h1")?.textContent === "Packing");
-  const packing = await alice.evaluate(async () => (await fetch("/api/tree").then((r) => r.json())).notebooks.find((n) => n.name === "Packing").id);
-  await alice.evaluate(async (nb) => {
-    await fetch("/api/notes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ notebook_id: nb }) });
-  }, packing);
-  await alice.waitForFunction(() => [...document.querySelectorAll(".pane.list .note")].some((b) => b.textContent.includes("New Note")));
-  await alice.evaluate(() => [...document.querySelectorAll(".pane.list .note")].find((b) => b.textContent.includes("New Note")).click());
-  await alice.waitForSelector(".pane.editor .cm-content[contenteditable=true]");
+  // Pinning a note from its actions puts it at the top of the folder's list, with a pin glyph on its row:
+  // a newer note "Later" goes in first, then the older "Socks" is pinned above it.
+  // Socks is still open in the editor, so wait for the new, empty note to replace it before typing.
+  const socksHash = await alice.evaluate(() => location.hash);
+  await alice.hover("nav li:has(button[aria-label='New in Packing'])");
+  await alice.click("nav button[aria-label='New in Packing']");
+  await alice.click(".popover ::-p-text(New Note)");
+  await alice.waitForFunction((h) => location.hash !== h && document.querySelector(".pane.editor .cm-content[contenteditable=true]")?.textContent.trim() === "", {}, socksHash);
+  await alice.focus(".pane.editor .cm-content");
   await alice.keyboard.type("Later");
+  await alice.waitForFunction(() => [...document.querySelectorAll(".note-title")].some((t) => t.textContent.trim() === "Later"));
+  await alice.click(".pane.editor header button[aria-label='Back to Packing']");
+  await alice.waitForFunction(() => document.querySelector(".pane.list .note")?.textContent.includes("Later"));
+  await alice.evaluate(() => [...document.querySelectorAll(".pane.list .note")].find((b) => b.textContent.includes("Socks")).click());
+  await alice.waitForFunction(() => document.querySelector(".pane.editor .cm-content[contenteditable=true]")?.textContent.includes("Socks"));
+  console.log("DEBUG menu", JSON.stringify(await openNoteActions(alice)), await alice.evaluate(() => location.hash));
+  await alice.keyboard.press("Escape");
   await noteAction(alice, "Pin");
   await alice.click(".pane.editor header button[aria-label='Back to Packing']");
   await alice.waitForFunction(() => {
     const rows = [...document.querySelectorAll(".pane.list .note")];
-    return rows[0]?.querySelector(".pin-badge") && rows[0].textContent.includes("Later");
+    return rows[0]?.querySelector(".pin-badge") && rows[0].textContent.includes("Socks") && rows[1]?.textContent.includes("Later") && !rows[1].querySelector(".pin-badge");
   });
   check(true, "pinning a note puts it at the top of its folder's list, with a pin glyph");
 
@@ -1809,7 +1816,7 @@ try {
   await alice.click(".pane.list .note ::-p-text(Pantry)", { button: "right" });
   await alice.waitForSelector(".popover [role=menuitem]");
   const noteActions = await alice.$$eval(".popover [role=menuitem]", (els) => els.map((e) => e.textContent.trim()).join(","));
-  check(noteActions === "Move to…,Share…,Move to Trash", `right-clicking a note row shows its actions (${noteActions})`);
+  check(noteActions === "Pin,Move to…,Share…,Move to Trash", `right-clicking a note row shows its actions (${noteActions})`);
   await alice.click(".popover ::-p-text(Move to…)");
   await alice.waitForSelector("dialog [aria-label=Destinations]");
   await alice.evaluate(() => [...document.querySelectorAll("dialog [aria-label=Destinations] button")].find((b) => b.textContent.trim() === "Garage").click());
