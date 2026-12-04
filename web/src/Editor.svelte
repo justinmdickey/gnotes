@@ -392,6 +392,7 @@
       ? [{ label: note?.hide_tasks ? "Show in Tasks" : "Hide from Tasks", icon: "checklist" as const, onselect: () => void hideTasks(!note?.hide_tasks) }]
       : []),
     ...(canEdit && checklist.done ? [{ label: "Clear Done", icon: "check" as const, onselect: clearDone }] : []),
+    ...(role && role !== "viewer" ? [{ label: note?.pinned ? "Unpin" : "Pin", icon: "pin" as const, onselect: () => void pin(!note?.pinned) }] : []),
     ...(role && role !== "viewer" ? [{ label: "Move to…", icon: "move" as const, onselect: () => (moving = true) }] : []),
     ...(role === "owner" ? [{ label: "Move to Trash", icon: "trash" as const, destructive: true, onselect: () => trashNote(noteId) }] : []),
   ]);
@@ -407,6 +408,16 @@
       datePicker.showPicker();
     } catch {
       datePicker.focus();
+    }
+  }
+
+  /** Holds the note at the top of every list it appears in, or lets it drop back. */
+  async function pin(pinned: boolean) {
+    try {
+      await api.pinNote(noteId, pinned);
+      await refreshTree();
+    } catch {
+      toast("Couldn't reach the server");
     }
   }
 

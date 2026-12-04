@@ -203,14 +203,17 @@
         : notesFor(app.view, app.tree),
   );
 
-  /** Apple Notes-style buckets: Today, Yesterday, Previous 7 Days, Previous 30 Days, then by month. */
+  /** Apple Notes-style buckets: Pinned, then Today, Yesterday, Previous 7 Days, Previous 30 Days, then by month. */
   const groups = $derived.by(() => {
     const now = new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     const day = 24 * 60 * 60 * 1000;
     const out: { label: string; notes: TreeNote[] }[] = [];
     if (q) return notes.length ? [{ label: "Notes", notes }] : [];
-    for (const note of notes) {
+    // Pinned notes hold the top, in the order they already have; the rest fall into their date.
+    const pinned = notes.filter((n) => n.pinned);
+    if (pinned.length) out.push({ label: "Pinned", notes: pinned });
+    for (const note of notes.filter((n) => !n.pinned)) {
       const t = note.updated_at;
       const label =
         t >= startOfToday
@@ -349,6 +352,7 @@
         ondragend={() => (drag.item = null)}
       >
         <span class="note-title">
+          {#if note.pinned}<span class="pin-badge" title="Pinned"><Icon name="pin" size={14} /></span>{/if}
           <span class="t">{note.title || "New Note"}</span>
           {#if note.shared}<span class="shared-badge" title="Shared"><Icon name="person" size={16} /></span>{/if}
         </span>
@@ -700,6 +704,12 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .pin-badge {
+    flex: none;
+    display: inline-flex;
+    color: var(--accent);
   }
 
   /* The empty page's own way in: a note, and a folder next to it. */

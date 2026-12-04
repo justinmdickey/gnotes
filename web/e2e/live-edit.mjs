@@ -1524,6 +1524,25 @@ try {
   await alice.waitForFunction(() => [...document.querySelectorAll(".note-title")].some((t) => t.textContent.trim() === "Socks"));
   check(await alice.evaluate(() => document.querySelector(".hero h1")?.textContent === "Packing"), "the sidebar + makes a note inside the folder you point at");
 
+  // Pinning a note from its actions puts it at the top of the folder's list, with a pin glyph on its row.
+  await alice.click(".pane.editor header button[aria-label='Back to Packing']");
+  await alice.waitForFunction(() => document.querySelector(".hero h1")?.textContent === "Packing");
+  const packing = await alice.evaluate(async () => (await fetch("/api/tree").then((r) => r.json())).notebooks.find((n) => n.name === "Packing").id);
+  await alice.evaluate(async (nb) => {
+    await fetch("/api/notes", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ notebook_id: nb }) });
+  }, packing);
+  await alice.waitForFunction(() => [...document.querySelectorAll(".pane.list .note")].some((b) => b.textContent.includes("New Note")));
+  await alice.evaluate(() => [...document.querySelectorAll(".pane.list .note")].find((b) => b.textContent.includes("New Note")).click());
+  await alice.waitForSelector(".pane.editor .cm-content[contenteditable=true]");
+  await alice.keyboard.type("Later");
+  await noteAction(alice, "Pin");
+  await alice.click(".pane.editor header button[aria-label='Back to Packing']");
+  await alice.waitForFunction(() => {
+    const rows = [...document.querySelectorAll(".pane.list .note")];
+    return rows[0]?.querySelector(".pin-badge") && rows[0].textContent.includes("Later");
+  });
+  check(true, "pinning a note puts it at the top of its folder's list, with a pin glyph");
+
   // Desktop drag and drop: a note from the list and a notebook in the sidebar move onto sidebar folders.
   const tree = () => alice.evaluate(() => fetch("/api/tree").then((r) => r.json()));
   const nbId = async (name) => (await tree()).notebooks.find((n) => n.name === name).id;

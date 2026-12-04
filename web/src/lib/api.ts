@@ -35,6 +35,8 @@ export interface TreeNote {
   shared_with?: string[];
   /** Its checkboxes are a plain list, kept out of Tasks. Missing from trees saved by older versions. */
   hide_tasks?: boolean;
+  /** Pinned to the top of every list it appears in. Missing from trees saved by older versions. */
+  pinned?: boolean;
 }
 
 export interface SharedRoot {
@@ -371,6 +373,8 @@ export const api = {
   moveNote: (id: string, notebook_id: string | null) => request("PATCH", `/notes/${id}`, { notebook_id }),
   /** Keeps a note's checkboxes out of Tasks, or lets them back in. */
   hideTasks: (id: string, hide_tasks: boolean) => request("PATCH", `/notes/${id}`, { hide_tasks }),
+  /** Holds a note at the top of every list it appears in, or lets it drop back. */
+  pinNote: (id: string, pinned: boolean) => request("PUT", `/notes/${id}/pin`, { pinned }),
   deleteNotebook: (id: string) => request("DELETE", `/notebooks/${id}`),
 
   /** `id` is a client-made UUIDv7, so a note made offline keeps the same id. */

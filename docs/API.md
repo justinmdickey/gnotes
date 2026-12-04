@@ -56,6 +56,7 @@ curl -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
   "owner": "Justin",
   "role": "owner",
   "updated_at": "2026-10-06T14:03:51.123Z",
+  "pinned": false,
   "version": "AQHx…",
   "text": "# Standup\n\n- Shipped the API"
 }
@@ -135,6 +136,7 @@ Errors have a status and a JSON body saying what went wrong:
 
 - Ids are UUIDs. Times are RFC 3339 in UTC.
 - `role` is `owner`, `editor` or `viewer`. Editors can change text and move notes; only owners trash them.
+- `pinned` says whether a note sits at the top of lists in the app. Pinning happens there, from a note's actions; the API reads it but doesn't change it.
 - A note holds at most 1 MB of text.
 - Attachments (photos, voice memos) show in the text as `![Photo](att:<id>)`. Keep those lines when you rewrite a note; the API doesn't upload or download attachments yet.
 - `/api/v1` only grows: new endpoints and fields may appear, but what's here won't change shape.

@@ -645,6 +645,45 @@ async fn moving_a_note_keeps_its_updated_at() {
 }
 
 #[tokio::test]
+async fn pinning_a_note_keeps_its_updated_at() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let bob = user(&server, "bob").await;
+    let note = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    let stamp = || async {
+        sqlx::query_scalar::<_, i64>("SELECT updated_at FROM notes WHERE id = ?")
+            .bind(&note)
+            .fetch_one(&server.state.db)
+            .await
+            .unwrap()
+    };
+    let pinned = || async {
+        let tree = alice.get("/tree").await;
+        tree["notes"].as_array().unwrap().iter().find(|n| n["id"] == note).unwrap()["pinned"].as_bool().unwrap()
+    };
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    let before = stamp().await;
+    assert!(!pinned().await);
+
+    let res = alice.send(reqwest::Method::PUT, &format!("/notes/{note}/pin"), json!({ "pinned": true })).await;
+    assert!(res.status().is_success());
+    assert!(pinned().await);
+    assert_eq!(stamp().await, before, "pinning isn't an edit");
+    let res = alice.send(reqwest::Method::PUT, &format!("/notes/{note}/pin"), json!({ "pinned": false })).await;
+    assert!(res.status().is_success());
+    assert!(!pinned().await);
+
+    // A viewer can't pin, like any other edit.
+    alice
+        .post("/shares", json!({ "resource_type": "note", "resource_id": note, "username": "bob", "role": "viewer" }))
+        .await;
+    let res = bob.send(reqwest::Method::PUT, &format!("/notes/{note}/pin"), json!({ "pinned": true })).await;
+    assert!(res.status().is_client_error(), "a viewer can't pin: {}", res.status());
+    assert!(!pinned().await);
+}
+
+#[tokio::test]
 async fn invite_link_creates_account_and_shares() {
     let dir = TempDir::new().unwrap();
     let server = start(&dir).await;

@@ -38,6 +38,7 @@
   const items = $derived.by(() => {
     const out: MenuItem[] = [];
     if (!item || item.role === "viewer") return out;
+    if (kind === "note" && "pinned" in item) out.push({ label: item.pinned ? "Unpin" : "Pin", icon: "pin", onselect: () => void api.pinNote(id, !item.pinned) });
     out.push({ label: "Move to…", icon: "move", onselect: () => (step = "move") });
     if (item.role !== "owner") return out;
     if (kind === "notebook") out.push({ label: "Rename…", icon: "rename", onselect: () => ((newName = name), (step = "rename")) });

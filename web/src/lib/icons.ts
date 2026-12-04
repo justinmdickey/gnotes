@@ -64,6 +64,8 @@ const stroked = {
   // No connection to the server: a cloud, struck through.
   offline: "M5.25 12h6a2.2 2.2 0 0 0 .2-4.4 3.5 3.5 0 0 0-6.7-.9A2.7 2.7 0 0 0 5.25 12zM3 3l10 10",
   undo: "M5.5 3.5 3 6l2.5 2.5M3 6h6.5a3.5 3.5 0 0 1 0 7H6",
+  // Hold a note at the top of its lists: a thumbtack.
+  pin: "M5.5 2.5h5M6.5 2.5v3L4.5 8.5h7L9.5 5.5v-3M8 8.5V13.5",
   redo: "M10.5 3.5 13 6l-2.5 2.5M13 6H6.5a3.5 3.5 0 0 0 0 7H10",
   bold: "M4.5 3h4a2.5 2.5 0 0 1 0 5h-4zM4.5 8h4.8a2.5 2.5 0 0 1 0 5H4.5z",
   italic: "M7 3h5M4 13h5M9.5 3l-3 10",
