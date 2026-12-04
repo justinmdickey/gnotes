@@ -10,6 +10,7 @@ pub mod enex;
 pub mod error;
 pub mod export;
 pub mod import;
+pub mod history;
 pub mod invites;
 pub mod links;
 pub mod live;
@@ -237,6 +238,9 @@ pub fn router(state: AppState) -> Router {
         .route("/notes/{id}/edit", post(ai_edit::edit))
         .route("/notes/{id}/write", post(ai_edit::write))
         .route("/notes/{id}/authors", get(authors::list_authors))
+        .route("/notes/{id}/history", get(history::list))
+        .route("/notes/{id}/history/{vid}", get(history::get_version))
+        .route("/notes/{id}/history/{vid}/restore", post(history::restore))
         .route("/search", get(search::search))
         .route("/tags", get(tags::list))
         // Tags can hold "/" (like #home/garden), so the tag's page is a catch-all that splits itself.

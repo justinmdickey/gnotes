@@ -33,6 +33,9 @@ pub const KIND_PRESENCE: u8 = 0x02;
 const PRESENCE_TIMEOUT_MS: i64 = 30_000;
 const SNAPSHOT_EVERY: usize = 500;
 const IDLE_CLOSE: Duration = Duration::from_secs(60);
+/// Edits by the same user within this window fold into one history checkpoint, holding the
+/// session's end state, so one editing session is one entry in the note's history.
+const CHECKPOINT_WINDOW_MS: i64 = 10 * 60 * 1000;
 
 pub type Tx = mpsc::UnboundedSender<Message>;
 
@@ -113,6 +116,9 @@ struct RoomState {
     links: Vec<String>,
     /// The note's tags as last indexed, for the same reason.
     tags: Vec<String>,
+    /// The note's latest history checkpoint as (id, user, created_at), so a new edit can extend
+    /// the session's entry with one write instead of reading the row back.
+    version_row: Option<(i64, Option<String>, i64)>,
     /// Bumped on every join so a pending idle close can tell someone came back.
     generation: u64,
     closed: bool,
@@ -264,7 +270,7 @@ impl Rooms {
     }
 }
 
-async fn load(db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Room> {
+pub(crate) async fn load(db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Room> {
     let key = id.to_string();
     let doc = LoroDoc::new();
     let snapshot: Option<Vec<u8>> = sqlx::query_scalar("SELECT snapshot FROM note_snapshots WHERE note_id = ?")
@@ -289,6 +295,11 @@ async fn load(db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Room> {
         .fetch_optional(db)
         .await?
         .unwrap_or_default();
+    let version_row: Option<(i64, Option<String>, i64)> =
+        sqlx::query_as("SELECT id, user_id, created_at FROM note_versions WHERE note_id = ? ORDER BY created_at DESC, id DESC LIMIT 1")
+            .bind(&key)
+            .fetch_optional(db)
+            .await?;
     let body = doc.get_text("body").to_string();
     let tasks = crate::tasks::parse(&body);
     let links = crate::links::parse(&body);
@@ -306,6 +317,7 @@ async fn load(db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Room> {
             tasks,
             links,
             tags,
+            version_row,
             generation: 0,
             closed: false,
         }),
@@ -346,6 +358,18 @@ async fn write_snapshot(db: &sqlx::SqlitePool, id: &Uuid, st: &mut RoomState) ->
 }
 
 impl Room {
+    /// The note's text as of a saved history version's frontiers, or None if the doc doesn't
+    /// hold that version.
+    pub async fn text_at(&self, frontiers: &Frontiers) -> Option<String> {
+        let st = self.state.lock().await;
+        let known = st.doc.oplog_vv();
+        if !frontiers.iter().all(|id| known.includes_id(id)) {
+            return None;
+        }
+        let fork = st.doc.fork_at(frontiers).ok()?;
+        Some(fork.get_text("body").to_string())
+    }
+
     /// The whole note as a snapshot, and its current version.
     pub async fn export_snapshot(&self) -> anyhow::Result<(Vec<u8>, Vec<u8>)> {
         let st = self.state.lock().await;
@@ -434,6 +458,9 @@ impl Room {
         let body = st.doc.get_text("body").to_string();
         // `updated_at` marks the last edit, so a resend or a no-op update must not move it.
         let edited = st.doc.oplog_vv() != *before;
+        // A checkpoint of the doc's state for the note's history. The snapshots keep the whole op
+        // history, so the row only needs the frontiers to rebuild any version from them.
+        let checkpoint = edited.then(|| st.doc.oplog_frontiers().encode());
         let (title, preview) = summarize(&body);
         let summary_changed = title != st.title || preview != st.preview;
         let tasks = crate::tasks::parse(&body);
@@ -486,11 +513,43 @@ impl Room {
             if tags_changed {
                 crate::tags::index(&state.db, &key, &tags).await?;
             }
-            anyhow::Ok(())
+            // The checkpoint: extend the user's open session entry, or start a new one. The result
+            // is the cached latest row, so the next edit knows where this one landed.
+            let mut new_row = None;
+            if let Some(version) = checkpoint.as_deref() {
+                let row = match &st.version_row {
+                    // This user's session entry is still open: extend it with the doc's new state.
+                    Some((vid, Some(owner), created)) if owner == user_id && now - *created < CHECKPOINT_WINDOW_MS => {
+                        sqlx::query("UPDATE note_versions SET version = ?, created_at = ? WHERE id = ?")
+                            .bind(version)
+                            .bind(now)
+                            .bind(vid)
+                            .execute(&state.db)
+                            .await?;
+                        *vid
+                    }
+                    _ => {
+                        sqlx::query_scalar(
+                            "INSERT INTO note_versions (note_id, version, user_id, created_at) VALUES (?, ?, ?, ?) RETURNING id",
+                        )
+                        .bind(&key)
+                        .bind(version)
+                        .bind(user_id)
+                        .bind(now)
+                        .fetch_one(&state.db)
+                        .await?
+                    }
+                };
+                new_row = Some((row, Some(user_id.to_owned()), now));
+            }
+            anyhow::Ok(new_row)
         }
         .await;
-        if let Err(e) = persisted {
+        if let Err(e) = &persisted {
             tracing::error!("saving update for note {key}: {e:#}");
+        }
+        if let Ok(Some(row)) = &persisted {
+            st.version_row = Some(row.clone());
         }
         state.export.changed();
         state.embedder.changed(&key);

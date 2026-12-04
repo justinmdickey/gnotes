@@ -42,6 +42,7 @@ notebooks     id, owner_id, parent_id?, name, created_at, updated_at, deleted_at
 notes         id, owner_id, notebook_id?, title, created_at, updated_at, deleted_at?
 note_snapshots note_id, snapshot BLOB, version BLOB, updated_at
 note_updates  note_id, seq, data BLOB, user_id, created_at
+note_versions note_id, version BLOB, user_id?, created_at
 shares        id, resource_type ('note'|'notebook'), resource_id, user_id,
               role ('editor'|'viewer'), created_by, created_at
 attachments   id, note_id, uploader_id, filename, mime, size, sha256, created_at
@@ -60,6 +61,14 @@ Each note is a `LoroDoc` with one `LoroText` container named `body` holding the 
 - **`note_updates`:** an append-only log of updates since that snapshot, tagged with the user who sent each one. This is the basis for "who changed what" history.
 
 Compaction: when a note's room closes, or after 500 logged updates, the server writes a new snapshot and deletes the log rows it covers.
+
+### Note history
+
+Since the snapshots keep the full op history, any past version can be rebuilt from its frontiers. What was missing was a list of meaningful points in time, so `note_versions` records checkpoints: the doc's `oplog_frontiers` at a moment, with the user who last edited and when.
+
+- Checkpoints are written in `Room::record()` on every update that changed the doc. If the note's latest checkpoint is by the same user and less than 10 minutes old, that row's version and time are updated instead; otherwise a new row is inserted. One editing session by one person becomes one entry holding its end state.
+- The app's History (a note's actions) lists them newest first under "Current", each as "<name> · <relative time>"; tapping one shows the note as it was then, read-only. "Restore This Version" writes that text back as a new edit through the note's room, so nothing is lost, open editors update live, and the restore is credited to the restorer and folds into their session entry like any other edit.
+- A note's text from before this existed has no checkpoints; its history starts with the first edit after the upgrade.
 
 ### Plain Markdown copies
 
@@ -159,6 +168,9 @@ POST   /ask                        {question} -> {answer, sources}; 409 unless A
 POST   /notes/:id/tidy             editors: {text?} -> {original, text}; the note improved by AI, not saved
 POST   /notes/:id/edit             editors: {instruction, text?} -> {original, text}; the note changed by AI as asked, not saved
 POST   /notes/:id/write            editors: {prompt, text, at} -> {text}; Markdown written by AI for position `at`, not saved
+GET    /notes/:id/history          the note's saved versions, newest first: {id, user_id, display_name, created_at}
+GET    /notes/:id/history/:vid     -> {text}: the note as it was at that version
+POST   /notes/:id/history/:vid/restore   editors: that text becomes the note's current text as a new edit -> {text}
 
 GET    /notes/:id/shares           owner only (same for /notebooks/:id/shares)
 POST   /shares                     {resource_type, resource_id, username, role}

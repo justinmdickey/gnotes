@@ -35,6 +35,7 @@
   import type { LiveHandlers } from "./lib/live";
   import { toast } from "./lib/ui.svelte";
   import { ApiError } from "./lib/api";
+  import HistoryDialog from "./HistoryDialog.svelte";
   import MoveDialog from "./MoveDialog.svelte";
   import ShareDialog from "./ShareDialog.svelte";
   import Dialog from "./lib/Dialog.svelte";
@@ -65,6 +66,7 @@
   let peers = $state<{ name: string; color: string }[]>([]);
   let sharing = $state(false);
   let moving = $state(false);
+  let historyOpen = $state(false);
   let recording = $state(false);
   let photoInput: HTMLInputElement;
   let fileInput: HTMLInputElement;
@@ -413,6 +415,7 @@
       ? [{ label: note?.hide_tasks ? "Show in Tasks" : "Hide from Tasks", icon: "checklist" as const, onselect: () => void hideTasks(!note?.hide_tasks) }]
       : []),
     ...(canEdit && checklist.done ? [{ label: "Clear Done", icon: "check" as const, onselect: clearDone }] : []),
+    ...(loaded && !lost ? [{ label: "History", icon: "clock" as const, onselect: () => (historyOpen = true) }] : []),
     ...(role && role !== "viewer" ? [{ label: note?.pinned ? "Unpin" : "Pin", icon: "pin" as const, onselect: () => void pin(!note?.pinned) }] : []),
     ...(role && role !== "viewer" ? [{ label: "Move to…", icon: "move" as const, onselect: () => (moving = true) }] : []),
     ...(role === "owner" ? [{ label: "Move to Trash", icon: "trash" as const, destructive: true, onselect: () => trashNote(noteId) }] : []),
@@ -1004,6 +1007,10 @@
 
 {#if sharing}
   <ShareDialog kind="note" id={noteId} name={note?.title ?? ""} onclose={() => (sharing = false)} />
+{/if}
+
+{#if historyOpen}
+  <HistoryDialog noteId={noteId} current={() => view?.state.doc.toString() ?? ""} canRestore={!!canEdit} onclose={() => (historyOpen = false)} />
 {/if}
 
 <style>

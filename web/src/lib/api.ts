@@ -236,6 +236,14 @@ export interface AskAction {
   line?: number | null;
 }
 
+/** One saved version of a note, as /notes/:id/history lists them: an editing session's end state. */
+export interface NoteVersion {
+  id: number;
+  user_id: string | null;
+  display_name: string | null;
+  created_at: number;
+}
+
 /** A note's AI summary. `summary` is null until someone asks for one. */
 export interface NoteSummary {
   summary: string | null;
@@ -424,6 +432,12 @@ export const api = {
   summary: (noteId: string) => request<NoteSummary>("GET", `/notes/${noteId}/summary`),
   /** Whose editing session each Loro peer was, for showing who wrote what. */
   authors: (noteId: string) => request<{ peers: Record<string, { user_id: string | null; name: string | null }> }>("GET", `/notes/${noteId}/authors`),
+  /** The note's saved versions, newest first; one entry per editing session. */
+  history: (noteId: string) => request<NoteVersion[]>("GET", `/notes/${noteId}/history`),
+  /** The note's text as it was at a saved version. */
+  historyVersion: (noteId: string, vid: number) => request<{ text: string }>("GET", `/notes/${noteId}/history/${vid}`),
+  /** Makes a saved version's text the note's current text, as a new edit credited to you. */
+  restoreVersion: (noteId: string, vid: number) => request<{ text: string }>("POST", `/notes/${noteId}/history/${vid}/restore`, {}),
   summarize: (noteId: string) => request<NoteSummary>("POST", `/notes/${noteId}/summary`, {}),
   /** `text` improved by the summary chat model, with nothing of it lost. Nothing is saved. */
   tidy: (noteId: string, text: string) => request<{ original: string; text: string }>("POST", `/notes/${noteId}/tidy`, { text }),
