@@ -684,6 +684,69 @@ async fn pinning_a_note_keeps_its_updated_at() {
 }
 
 #[tokio::test]
+async fn backlinks_list_who_links_to_a_note() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let bob = user(&server, "bob").await;
+    let carol = user(&server, "carol").await;
+    let a = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    let b = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    let c = carol.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+
+    /// Writes a note's whole text over its room, like an editor would.
+    async fn write(user: &User, note: &str, text: &str) {
+        let mut ws = user.ws().await;
+        let (_, _, data) = ws.join_and_sync(note, None).await;
+        let doc = LoroDoc::new();
+        doc.import(&data).unwrap();
+        ws.send_frame(0x01, note, &set_text(&doc, text)).await;
+    }
+    async fn backlinks(user: &User, note: &str) -> Value {
+        user.get(&format!("/notes/{note}/backlinks")).await
+    }
+    fn ids_of(v: &Value) -> Vec<String> {
+        v.as_array().unwrap().iter().map(|n| n["id"].as_str().unwrap().to_owned()).collect()
+    }
+    /// The index catches up with the text a moment after; wait for `note`'s list to become `want`.
+    async fn settles(user: &User, note: &str, want: Vec<String>) {
+        for _ in 0..50 {
+            if ids_of(&backlinks(user, note).await) == want {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("{note}'s backlinks never became {want:?}");
+    }
+
+    write(&alice, &a, "# Groceries\n").await;
+    write(&alice, &b, "see [[groceries]]\n").await;
+    write(&carol, &c, "see [[Groceries]] too\n").await;
+    settles(&alice, &a, vec![b.clone()]).await;
+
+    // A viewer of the note sees the backlinks he can see; the notes he can't stay out.
+    alice
+        .post("/shares", json!({ "resource_type": "note", "resource_id": a, "username": "bob", "role": "viewer" }))
+        .await;
+    alice
+        .post("/shares", json!({ "resource_type": "note", "resource_id": b, "username": "bob", "role": "viewer" }))
+        .await;
+    settles(&bob, &a, vec![b.clone()]).await;
+
+    // A note's own link doesn't list it.
+    write(&alice, &a, "# Groceries\nsee [[groceries]]\n").await;
+    settles(&alice, &a, vec![b.clone()]).await;
+
+    // With the link gone, nothing Alice can see links to A any more.
+    write(&alice, &b, "nothing links here\n").await;
+    settles(&alice, &a, Vec::new()).await;
+
+    // The alias form [[Groceries|the list]] counts the same.
+    write(&alice, &b, "see [[Groceries|the list]]\n").await;
+    settles(&alice, &a, vec![b.clone()]).await;
+}
+
+#[tokio::test]
 async fn invite_link_creates_account_and_shares() {
     let dir = TempDir::new().unwrap();
     let server = start(&dir).await;

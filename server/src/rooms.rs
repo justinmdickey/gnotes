@@ -109,6 +109,8 @@ struct RoomState {
     preview: String,
     /// The note's tasks as last indexed, so an edit that doesn't touch them doesn't rewrite them.
     tasks: Vec<crate::tasks::Task>,
+    /// The note's links as last indexed, for the same reason.
+    links: Vec<String>,
     /// Bumped on every join so a pending idle close can tell someone came back.
     generation: u64,
     closed: bool,
@@ -285,7 +287,9 @@ async fn load(db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Room> {
         .fetch_optional(db)
         .await?
         .unwrap_or_default();
-    let tasks = crate::tasks::parse(&doc.get_text("body").to_string());
+    let body = doc.get_text("body").to_string();
+    let tasks = crate::tasks::parse(&body);
+    let links = crate::links::parse(&body);
     Ok(Room {
         id,
         state: Mutex::new(RoomState {
@@ -297,6 +301,7 @@ async fn load(db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Room> {
             title,
             preview,
             tasks,
+            links,
             generation: 0,
             closed: false,
         }),
@@ -429,6 +434,8 @@ impl Room {
         let summary_changed = title != st.title || preview != st.preview;
         let tasks = crate::tasks::parse(&body);
         let tasks_changed = tasks != st.tasks;
+        let links = crate::links::parse(&body);
+        let links_changed = links != st.links;
         let persisted = async {
             sqlx::query("INSERT INTO note_updates (note_id, seq, data, user_id, created_at) VALUES (?, ?, ?, ?, ?)")
                 .bind(&key)
@@ -467,6 +474,9 @@ impl Room {
             if tasks_changed {
                 crate::tasks::index(&state.db, &key, &tasks).await?;
             }
+            if links_changed {
+                crate::links::index(&state.db, &key, &links).await?;
+            }
             anyhow::Ok(())
         }
         .await;
@@ -478,6 +488,9 @@ impl Room {
         if tasks_changed {
             st.tasks = tasks;
             state.hub.tasks_changed();
+        }
+        if links_changed {
+            st.links = links;
         }
         if summary_changed {
             st.title = title;

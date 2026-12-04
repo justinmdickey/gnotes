@@ -11,6 +11,7 @@ pub mod error;
 pub mod export;
 pub mod import;
 pub mod invites;
+pub mod links;
 pub mod live;
 pub mod pdftext;
 pub mod perms;
@@ -206,6 +207,7 @@ pub fn router(state: AppState) -> Router {
         .route("/notes/snapshots", post(tree::note_snapshots))
         .route("/notes/{id}", patch(tree::update_note).delete(tree::delete_note))
         .route("/notes/{id}/pin", axum::routing::put(tree::set_pin))
+        .route("/notes/{id}/backlinks", get(tree::backlinks))
         .route("/notes/{id}/shares", get(shares::list_note_shares))
         .route("/trash", get(tree::get_trash).delete(tree::empty_trash))
         .route("/trash/{kind}/{id}", axum::routing::delete(tree::delete_forever))
@@ -290,6 +292,7 @@ pub async fn build(config: Config) -> anyhow::Result<AppState> {
     };
     search::backfill(&state).await?;
     tasks::backfill(&state).await?;
+    links::backfill(&state).await?;
     // Reading old PDFs can take a while; it doesn't hold up the server starting.
     let pdfs = state.clone();
     tokio::spawn(async move {

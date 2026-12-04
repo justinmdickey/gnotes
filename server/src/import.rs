@@ -416,6 +416,7 @@ pub async fn import(
             seed(&mut *tx, &note_id, &body).await?;
             to_index.push((note_id.clone(), body.clone()));
             crate::tasks::index_in(&mut tx, &note_id, &crate::tasks::parse(&body)).await?;
+            crate::links::index_in(&mut tx, &note_id, &crate::links::parse(&body)).await?;
             for (path, att_id) in linked {
                 used.insert(path.clone());
                 let bytes = &batch.files[&path];

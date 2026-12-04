@@ -8,7 +8,7 @@
   import { tags } from "@lezer/highlight";
   import { EphemeralStore, LoroDoc, UndoManager, type VersionVector } from "loro-crdt";
   import { LoroExtensions, getCursorEphemeralKey, getUserEphemeralKey } from "loro-codemirror";
-  import { api, type Role } from "./lib/api";
+  import { api, type Backlink, type Role } from "./lib/api";
   import { activeFormats, deleteKeymap, formatKeymap, type Block, type Inline } from "./lib/format";
   import Icon from "./lib/Icon.svelte";
   import { codeBlocks } from "./lib/codeBlocks";
@@ -27,7 +27,7 @@
   import Fab from "./lib/Fab.svelte";
   import type { MenuItem } from "./lib/Menu.svelte";
   import StatusPage from "./lib/StatusPage.svelte";
-  import { app, colorFor, composeNote, goBack, importable, navigate, pathOf, refreshTree, retitle, saveTree, trashNote, twoPane, viewTitle, type View } from "./lib/store.svelte";
+  import { app, colorFor, composeNote, goBack, importable, navigate, openNote, pathOf, refreshTree, retitle, saveTree, trashNote, twoPane, viewTitle, type View } from "./lib/store.svelte";
   import { bloom, media, scrollEdge } from "./lib/ui.svelte";
   import FormatBar from "./FormatBar.svelte";
   import Recorder from "./Recorder.svelte";
@@ -179,6 +179,22 @@
       else view?.focus();
     }
   }
+
+  // The notes that link here with [[this note's title]], under the text. Refetched when the tree
+  // changes, since titles and links move as notes are edited.
+  let backlinks = $state<Backlink[]>([]);
+  $effect(() => {
+    void app.tree;
+    if (!loaded || lost) return;
+    let stale = false;
+    api
+      .backlinks(noteId)
+      .then((list) => !stale && (backlinks = list))
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  });
 
   // Opened from Tasks: scroll to the task's line and light it up for a moment, without bringing up the keyboard.
   $effect(() => {
@@ -846,6 +862,24 @@
         class:can-read={canEdit && app.features.photo_text}
         class:can-transcribe={canEdit && app.features.transcription}
         bind:this={parent}></div>
+      {#if loaded && !lost && backlinks.length}
+        <!-- The notes that link here with [[this note's title]]; a tap opens the note it names. -->
+        <div class="backlinks">
+          <div class="backlinks-head dim"><Icon name="link" size={14} /><span>Linked From</span></div>
+          {#each backlinks as link (link.id)}
+            <button
+              class="backlink"
+              title="Open {link.title || "New Note"}"
+              onclick={(e) => (e.stopPropagation(), openNote(link.id))}
+            >
+              <span class="backlink-title">{link.title || "New Note"}</span>
+              {#if link.notebook_id}
+                <span class="dim backlink-notebook">{app.tree.notebooks.find((n) => n.id === link.notebook_id)?.name ?? ""}</span>
+              {/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
     </div>
   </div>
   <!-- Under the note, like a GNOME app's bottom toolbar; on phones it rides on the keyboard. -->
@@ -1468,6 +1502,56 @@
   .notebook-chip {
     min-width: 0;
     max-width: 100%;
+  }
+
+  /* The notes that link here, quiet under the text, lined up with it like the notebook chip. */
+  .backlinks {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 28px max(var(--gutter), calc((100% - var(--measure)) / 2)) 40px max(18px, calc((100% - var(--measure)) / 2 - 6px));
+  }
+
+  .backlinks-head {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--text-sm);
+    margin-bottom: 4px;
+  }
+
+  .backlink {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    max-width: 100%;
+    padding: 4px 8px;
+    margin-left: -8px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--fg);
+    font: inherit;
+    font-size: var(--text-sm);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .backlink:hover {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .backlink-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .backlink-notebook {
+    flex-shrink: 0;
+    font-size: var(--text-xs);
   }
 
   /* Summarizing…, when it was made, or that the note has moved on since. */

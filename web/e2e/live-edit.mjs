@@ -514,6 +514,15 @@ try {
   await alice.evaluate(() => [...document.querySelectorAll(".cm-wikilink")].find((l) => l.textContent === "Groceries").click());
   await alice.waitForFunction(() => document.querySelector(".editor .headerbar .title strong")?.textContent === "Groceries" && document.querySelector(".cm-content")?.innerText.includes("milk"), { timeout: 5000 });
   check(true, "clicking a [[link]] opens the note it points at");
+  // The "Linked From" section under Groceries lists Recipes, which links here; tapping it opens Recipes.
+  await alice.waitForFunction(() => [...document.querySelectorAll(".backlink-title")].some((t) => t.textContent === "Recipes"), { timeout: 5000 });
+  check(true, "a note lists the notes that link to it under Linked From");
+  if (process.env.SHOTS) await alice.screenshot({ path: join(process.env.SHOTS, "desktop-backlinks.png") });
+  await alice.evaluate(() => [...document.querySelectorAll(".backlink")].find((b) => b.textContent.includes("Recipes")).click());
+  await alice.waitForFunction(() => document.querySelector(".editor .headerbar .title strong")?.textContent === "Recipes", { timeout: 5000 });
+  check(true, "clicking a Linked From entry opens the note that links here");
+  await alice.goBack();
+  await alice.waitForFunction(() => document.querySelector(".editor .headerbar .title strong")?.textContent === "Groceries", { timeout: 5000 });
   // Pointing at a line's grip says who wrote it.
   const milk = await alice.evaluate(() => {
     const r = [...document.querySelectorAll(".cm-line")].find((l) => l.textContent.includes("milk")).getBoundingClientRect();

@@ -628,6 +628,49 @@ pub async fn set_pin(
     Ok(Json(json!({ "ok": true })))
 }
 
+/// A note that links to another one with [[its title]].
+#[derive(Serialize)]
+pub struct Backlink {
+    id: String,
+    title: String,
+    notebook_id: Option<String>,
+    updated_at: i64,
+}
+
+/// `GET /notes/:id/backlinks`: the notes that link here with [[this note's title]], newest first.
+/// Only the ones the caller can see, as in /tree; a note never lists itself.
+pub async fn backlinks(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Vec<Backlink>>> {
+    require_note(&state, &me.id, &id, Role::Viewer).await?;
+    let title: Option<String> = sqlx::query_scalar("SELECT title FROM notes WHERE id = ?").bind(&id).fetch_optional(&state.db).await?;
+    let target = title.unwrap_or_default().trim().to_lowercase();
+    // No title, no link can point at it; the index never holds an empty target.
+    if target.is_empty() {
+        return Ok(Json(vec![]));
+    }
+    let rows: Vec<(String, String, Option<String>, i64)> = sqlx::query_as(concat!(
+        crate::search::visible_notes!(),
+        "SELECT n.id, n.title, n.notebook_id, n.updated_at
+         FROM note_links l JOIN notes n ON n.id = l.note_id
+         WHERE l.target = ?2 AND l.note_id != ?3 AND n.deleted_at IS NULL
+           AND n.id IN (SELECT id FROM visible)
+         ORDER BY n.updated_at DESC"
+    ))
+    .bind(&me.id)
+    .bind(&target)
+    .bind(&id)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(|(id, title, notebook_id, updated_at)| Backlink { id, title, notebook_id, updated_at })
+            .collect(),
+    ))
+}
+
 /// Moves a note into `target` (top level when `None`), within its owner's notebooks.
 pub(crate) async fn move_note(state: &AppState, me: &str, id: &str, target: Option<&str>) -> ApiResult<()> {
     require_note(state, me, id, Role::Editor).await?;

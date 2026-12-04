@@ -39,6 +39,14 @@ export interface TreeNote {
   pinned?: boolean;
 }
 
+/** A note that links to another one with [[its title]], as /notes/:id/backlinks lists them. */
+export interface Backlink {
+  id: string;
+  title: string;
+  notebook_id: string | null;
+  updated_at: number;
+}
+
 export interface SharedRoot {
   share_id: string;
   resource_type: "note" | "notebook";
@@ -375,6 +383,8 @@ export const api = {
   hideTasks: (id: string, hide_tasks: boolean) => request("PATCH", `/notes/${id}`, { hide_tasks }),
   /** Holds a note at the top of every list it appears in, or lets it drop back. */
   pinNote: (id: string, pinned: boolean) => request("PUT", `/notes/${id}/pin`, { pinned }),
+  /** The notes that link to this one with [[its title]], newest first; only the ones the caller can see. */
+  backlinks: (id: string) => request<Backlink[]>("GET", `/notes/${id}/backlinks`),
   deleteNotebook: (id: string) => request("DELETE", `/notebooks/${id}`),
 
   /** `id` is a client-made UUIDv7, so a note made offline keeps the same id. */
