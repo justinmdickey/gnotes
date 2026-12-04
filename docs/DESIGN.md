@@ -67,7 +67,7 @@ Compaction: when a note's room closes, or after 500 logged updates, the server w
 Since the snapshots keep the full op history, any past version can be rebuilt from its frontiers. What was missing was a list of meaningful points in time, so `note_versions` records checkpoints: the doc's `oplog_frontiers` at a moment, with the user who last edited and when.
 
 - Checkpoints are written in `Room::record()` on every update that changed the doc. If the note's latest checkpoint is by the same user and less than 10 minutes old, that row's version and time are updated instead; otherwise a new row is inserted. One editing session by one person becomes one entry holding its end state.
-- The app's History (a note's actions) lists them newest first under "Current", each as "<name> · <relative time>"; tapping one shows the note as it was then, read-only. "Restore This Version" writes that text back as a new edit through the note's room, so nothing is lost, open editors update live, and the restore is credited to the restorer and folds into their session entry like any other edit.
+- The app's History (a note's actions) lists them newest first under "Current", each as "<name> · <relative time>"; tapping one shows the note as it was then, read-only. "Restore This Version" writes that text back as a new edit through the note's room, so nothing is lost, open editors update live, and the restore is credited to the restorer as an entry of its own (it never folds into the open session), so the text it replaced stays one tap away.
 - A note's text from before this existed has no checkpoints; its history starts with the first edit after the upgrade.
 
 ### Plain Markdown copies

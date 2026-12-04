@@ -255,7 +255,7 @@ impl Rooms {
         self.map.lock().await.get(id).cloned()
     }
 
-    async fn get_or_load(&self, db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Arc<Room>> {
+    pub(crate) async fn get_or_load(&self, db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Arc<Room>> {
         let mut map = self.map.lock().await;
         if let Some(room) = map.get(&id) {
             return Ok(room.clone());
@@ -358,6 +358,12 @@ async fn write_snapshot(db: &sqlx::SqlitePool, id: &Uuid, st: &mut RoomState) ->
 }
 
 impl Room {
+    /// Closes the open history session, so the next edit starts a new entry: a restore must
+    /// never fold into the entry holding the text it replaces.
+    pub async fn end_history_session(&self) {
+        self.state.lock().await.version_row = None;
+    }
+
     /// The note's text as of a saved history version's frontiers, or None if the doc doesn't
     /// hold that version.
     pub async fn text_at(&self, frontiers: &Frontiers) -> Option<String> {

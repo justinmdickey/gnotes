@@ -88,6 +88,8 @@ pub async fn restore(
     require_note(&state, &me.id, &id, Role::Editor).await?;
     let note = Uuid::parse_str(&id).map_err(|_| AppError::NotFound)?;
     let old = version_text(&state, &id, vid).await?;
+    // The restore is its own entry, so the text it replaces stays in history and can be restored back.
+    state.rooms.get_or_load(&state.db, note).await?.end_history_session().await;
     let written = rooms::write_text(&state, note, &me.id, None, |_| old).await?;
     Ok(Json(json!({ "text": written.text })))
 }

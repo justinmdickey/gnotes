@@ -3265,6 +3265,16 @@ async fn note_history_lists_versions_and_restores_them() {
     let res = carol.send(reqwest::Method::POST, &format!("/notes/{note}/history/{oldest}/restore"), json!({})).await;
     assert_eq!(res.status(), 403);
 
+    // A second restore by the same user right after is still its own entry, so the text the
+    // first restore wrote stays in history and can be restored back.
+    let bobs = history[1]["id"].as_i64().unwrap();
+    let restored = alice.post(&format!("/notes/{note}/history/{bobs}/restore"), json!({})).await;
+    assert_eq!(restored["text"], "# Groceries\nmilk and eggs\ncheese");
+    let history = alice.get(&format!("/notes/{note}/history")).await;
+    let history = history.as_array().unwrap();
+    assert_eq!(history.len(), 4, "each restore is its own entry");
+    assert_eq!(alice.get(&format!("/notes/{note}/history/{}", history[1]["id"])).await["text"], "# Groceries\nmilk and eggs");
+
     // Someone with no access at all gets 404, not 403.
     for path in [
         format!("/notes/{note}/history"),
