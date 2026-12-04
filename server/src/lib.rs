@@ -305,13 +305,14 @@ pub async fn serve(state: AppState, listener: tokio::net::TcpListener) -> anyhow
     export::spawn(state.clone());
     semantic::spawn(state.clone());
     let db = state.db.clone();
+    let data_dir = state.config.data_dir.clone();
     let exporter = state.export.clone();
     let embedder = state.embedder.clone();
     tokio::spawn(async move {
         let mut hourly = tokio::time::interval(Duration::from_secs(60 * 60));
         loop {
             hourly.tick().await;
-            if let Err(e) = tree::purge_trash(&db).await {
+            if let Err(e) = tree::purge_trash(&db, &data_dir).await {
                 tracing::error!("purging trash: {e:#}");
             }
             exporter.changed();

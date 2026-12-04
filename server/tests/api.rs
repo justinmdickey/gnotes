@@ -812,6 +812,47 @@ async fn attachments_follow_note_access() {
 }
 
 #[tokio::test]
+async fn purging_a_note_removes_its_attachment_file() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let note = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    assert!(upload(&alice, &note, "photo.png", "image/png", b"one note's picture".to_vec()).await.status().is_success());
+    let sha: String = sqlx::query_scalar("SELECT sha256 FROM attachments").fetch_one(&server.state.db).await.unwrap();
+    let blob = dir.path().join("blobs").join(&sha[..2]).join(&sha);
+    assert!(blob.exists());
+
+    alice.send(reqwest::Method::DELETE, &format!("/notes/{note}"), json!({})).await;
+    alice.send(reqwest::Method::DELETE, &format!("/trash/note/{note}"), json!({})).await;
+    assert!(!blob.exists(), "the purge removed the file no attachment references");
+}
+
+#[tokio::test]
+async fn a_shared_file_survives_until_the_last_note_goes() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let one = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    let two = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    let bytes = b"the same picture".to_vec();
+    assert!(upload(&alice, &one, "photo.png", "image/png", bytes.clone()).await.status().is_success());
+    assert!(upload(&alice, &two, "photo.png", "image/png", bytes).await.status().is_success());
+    let sha: String = sqlx::query_scalar("SELECT sha256 FROM attachments").fetch_one(&server.state.db).await.unwrap();
+    let blob = dir.path().join("blobs").join(&sha[..2]).join(&sha);
+    assert!(blob.exists());
+
+    // Purging one note leaves the file: the other note still references the same bytes.
+    alice.send(reqwest::Method::DELETE, &format!("/notes/{one}"), json!({})).await;
+    alice.send(reqwest::Method::DELETE, &format!("/trash/note/{one}"), json!({})).await;
+    assert!(blob.exists(), "the other note still uses these bytes");
+
+    // Purging the last one takes the file with it.
+    alice.send(reqwest::Method::DELETE, &format!("/notes/{two}"), json!({})).await;
+    alice.send(reqwest::Method::DELETE, &format!("/trash/note/{two}"), json!({})).await;
+    assert!(!blob.exists(), "no attachment is left to reference the file");
+}
+
+#[tokio::test]
 async fn any_file_attaches_and_serves_safely() {
     let dir = TempDir::new().unwrap();
     let server = start(&dir).await;

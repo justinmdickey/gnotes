@@ -762,8 +762,30 @@ pub(crate) async fn restore_item(state: &AppState, user_id: &str, kind: &str, id
     Ok(())
 }
 
+/// The hashes of the attachments the item's notes hold, read before the rows go, so `remove_orphan_blobs`
+/// knows which files to check once they're gone.
+async fn attachment_shas(tx: &mut sqlx::SqliteConnection, kind: &str, id: &str, ts: i64) -> sqlx::Result<Vec<String>> {
+    let shas = if kind == "notebook" {
+        sqlx::query_scalar(
+            "WITH RECURSIVE sub(id) AS (
+                SELECT ?1 UNION SELECT n.id FROM notebooks n JOIN sub ON n.parent_id = sub.id WHERE n.deleted_at = ?2
+             )
+             SELECT a.sha256 FROM attachments a JOIN notes n ON a.note_id = n.id
+             WHERE n.deleted_at = ?2 AND n.notebook_id IN (SELECT id FROM sub)",
+        )
+        .bind(id)
+        .bind(ts)
+        .fetch_all(tx)
+        .await?
+    } else {
+        sqlx::query_scalar("SELECT sha256 FROM attachments WHERE note_id = ?").bind(id).fetch_all(tx).await?
+    };
+    Ok(shas)
+}
+
 /// Removes one trashed item for good: a note, or a notebook with everything trashed along with it.
-async fn purge_item(tx: &mut sqlx::SqliteConnection, kind: &str, id: &str, ts: i64) -> sqlx::Result<()> {
+async fn purge_item(tx: &mut sqlx::SqliteConnection, kind: &str, id: &str, ts: i64, shas: &mut Vec<String>) -> sqlx::Result<()> {
+    shas.extend(attachment_shas(tx, kind, id, ts).await?);
     if kind == "notebook" {
         sqlx::query(
             "WITH RECURSIVE sub(id) AS (
@@ -819,9 +841,11 @@ pub async fn delete_forever(
         return Err(AppError::NotFound);
     };
     let mut tx = state.db.begin().await?;
-    purge_item(&mut tx, &kind, &id, ts).await?;
+    let mut shas = Vec::new();
+    purge_item(&mut tx, &kind, &id, ts, &mut shas).await?;
     drop_dangling_shares(&mut *tx).await?;
     tx.commit().await?;
+    crate::attachments::remove_orphan_blobs(&state.db, &state.config.data_dir, &shas).await;
     state.hub.tree_changed();
     state.export.changed();
     Ok(Json(json!({ "ok": true })))
@@ -831,20 +855,28 @@ pub async fn delete_forever(
 pub async fn empty_trash(State(state): State<AppState>, CurrentUser(me): CurrentUser) -> ApiResult<Json<Value>> {
     let Json(items) = get_trash(State(state.clone()), CurrentUser(me)).await?;
     let mut tx = state.db.begin().await?;
+    let mut shas = Vec::new();
     for item in &items {
-        purge_item(&mut tx, &item.resource_type, &item.id, item.deleted_at).await?;
+        purge_item(&mut tx, &item.resource_type, &item.id, item.deleted_at, &mut shas).await?;
     }
     drop_dangling_shares(&mut *tx).await?;
     tx.commit().await?;
+    crate::attachments::remove_orphan_blobs(&state.db, &state.config.data_dir, &shas).await;
     state.hub.tree_changed();
     state.export.changed();
     Ok(Json(json!({ "deleted": items.len() })))
 }
 
 /// Permanently removes items that have been in the trash longer than the retention window.
-pub async fn purge_trash(db: &sqlx::SqlitePool) -> sqlx::Result<()> {
+pub async fn purge_trash(db: &sqlx::SqlitePool, data_dir: &std::path::Path) -> sqlx::Result<()> {
     let cutoff = now_ms() - TRASH_MS;
+    let shas: Vec<String> =
+        sqlx::query_scalar("SELECT a.sha256 FROM attachments a JOIN notes n ON a.note_id = n.id WHERE n.deleted_at < ?")
+            .bind(cutoff)
+            .fetch_all(db)
+            .await?;
     sqlx::query("DELETE FROM notes WHERE deleted_at < ?").bind(cutoff).execute(db).await?;
     sqlx::query("DELETE FROM notebooks WHERE deleted_at < ?").bind(cutoff).execute(db).await?;
+    crate::attachments::remove_orphan_blobs(db, data_dir, &shas).await;
     drop_dangling_shares(db).await
 }
