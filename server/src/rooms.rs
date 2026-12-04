@@ -507,6 +507,9 @@ impl Room {
         if summary_changed {
             st.title = title;
             st.preview = preview;
+        }
+        // Linked From lists and the Tags pages refetch on tree changes, so a new link or tag counts as one.
+        if summary_changed || links_changed || tags_changed {
             state.hub.tree_changed();
         }
         if st.unsnapshotted >= SNAPSHOT_EVERY
