@@ -2800,14 +2800,14 @@ try {
     { timeout: 8000 },
     today,
   );
-  const before = await alice.evaluate(() => location.hash);
+  const todayHash = await alice.evaluate(() => location.hash);
   await clickToday();
   await new Promise((r) => setTimeout(r, 800));
   const after = await alice.evaluate((t) => ({
     hash: location.hash,
     rows: [...document.querySelectorAll(".pane.list .note")].filter((b) => b.querySelector(".t")?.textContent === t).length,
   }), today);
-  check(after.hash === before && after.rows === 1, `Today again opens the same note, making no second one (${after.hash} vs ${before})`);
+  check(after.hash === todayHash && after.rows === 1, `Today again opens the same note, making no second one (${after.hash} vs ${todayHash})`);
 
   console.log("all checks passed");
 } finally {
