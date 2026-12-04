@@ -2728,25 +2728,28 @@ try {
   await alice.click(".pane.list .search .clear");
 
   // ---- Note history (#5) ----
-  // One entry per editing session. A fresh note shared with Bob keeps whose text is whose clear:
-  // Alice's first session, Bob's edit, then more from Alice.
+  // One entry per editing session. A fresh note shared with Hal (a new account: Bob
+  // was signed out by the password reset) keeps whose text is whose clear: Alice's first
+  // session, Hal's edit, then more from Alice.
+  await alice.evaluate(() => fetch("/api/admin/users", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: "hal", display_name: "Hal", password: "password123" }) }));
+  const hal = await login(browser, "hal");
   const histId = await alice.evaluate(() => fetch("/api/notes", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) => r.json()).then((n) => n.id));
-  await alice.evaluate((id) => fetch("/api/shares", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ resource_type: "note", resource_id: id, username: "bob", role: "editor" }) }), histId);
+  await alice.evaluate((id) => fetch("/api/shares", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ resource_type: "note", resource_id: id, username: "hal", role: "editor" }) }), histId);
   await alice.evaluate((id) => (location.hash = `#/note/${id}`), histId);
   await alice.waitForSelector(".cm-content[contenteditable=true]", { timeout: 5000 });
   await new Promise((r) => setTimeout(r, 300));
   await alice.evaluate(() => document.querySelector(".cm-content")?.focus());
   await alice.keyboard.type("# History check\nFirst version");
   await new Promise((r) => setTimeout(r, 600));
-  await bob.evaluate((id) => (location.hash = `#/shared/note/${id}`), histId);
-  const bobSees = await bob.waitForFunction(() => document.querySelector(".cm-content")?.cmTile?.root.view.state.doc.toString().includes("First version"), { timeout: 8000 }).then(() => true, () => false);
-  if (!bobSees) console.log("DEBUG history", await bob.evaluate(() => JSON.stringify({ hash: location.hash, title: document.querySelector(".editor .headerbar .title strong")?.textContent, text: document.querySelector(".cm-content")?.innerText, body: document.body.innerText.slice(0, 300) })), await alice.evaluate(async (id) => JSON.stringify({ hash: location.hash, text: document.querySelector(".cm-content")?.innerText, note: await fetch(`/api/notes/${id}`).then((r) => r.status) }), histId));
-  check(bobSees, "a note shared for history opens for Bob with Alice's text");
-  await bob.evaluate(() => {
+  await hal.evaluate((id) => (location.hash = `#/shared/note/${id}`), histId);
+  const halSees = await hal.waitForFunction(() => document.querySelector(".cm-content")?.cmTile?.root.view.state.doc.toString().includes("First version"), { timeout: 8000 }).then(() => true, () => false);
+  if (!halSees) console.log("DEBUG history", await hal.evaluate(() => JSON.stringify({ hash: location.hash, title: document.querySelector(".editor .headerbar .title strong")?.textContent, text: document.querySelector(".cm-content")?.innerText, body: document.body.innerText.slice(0, 300) })), await alice.evaluate(async (id) => JSON.stringify({ hash: location.hash, text: document.querySelector(".cm-content")?.innerText, note: await fetch(`/api/notes/${id}`).then((r) => r.status) }), histId));
+  check(halSees, "a note shared for history opens for Hal with Alice's text");
+  await hal.evaluate(() => {
     const v = document.querySelector(".cm-content").cmTile.root.view;
-    v.dispatch({ changes: { from: v.state.doc.length, insert: "\nBob was here" } });
+    v.dispatch({ changes: { from: v.state.doc.length, insert: "\nHal was here" } });
   });
-  await alice.waitForFunction(() => document.querySelector(".cm-content").cmTile.root.view.state.doc.toString().includes("Bob was here"), { timeout: 5000 });
+  await alice.waitForFunction(() => document.querySelector(".cm-content").cmTile.root.view.state.doc.toString().includes("Hal was here"), { timeout: 5000 });
   await new Promise((r) => setTimeout(r, 300));
   await alice.evaluate(() => {
     const v = document.querySelector(".cm-content").cmTile.root.view;
@@ -2757,7 +2760,7 @@ try {
   await noteAction(alice, "History");
   await alice.waitForSelector("dialog .boxed-list .row");
   const histRows = await alice.evaluate(() => [...document.querySelectorAll("dialog .boxed-list .row")].map((b) => b.textContent.trim()));
-  check(histRows.length >= 3 && histRows.some((r) => r.includes("Bob")), `History lists Current and the note's saved versions, by who made them (${histRows.join(" | ")})`);
+  check(histRows.length >= 3 && histRows.some((r) => r.includes("Hal")), `History lists Current and the note's saved versions, by who made them (${histRows.join(" | ")})`);
   // The earliest entry is Alice's first session; restoring it puts the note back to that text.
   await alice.evaluate(() => [...document.querySelectorAll("dialog .boxed-list .row")].at(-1).click());
   await alice.waitForSelector("dialog .version-text");
