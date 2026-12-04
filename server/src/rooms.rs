@@ -174,7 +174,8 @@ pub fn summarize(body: &str) -> (String, String) {
 
 #[cfg(test)]
 mod tests {
-    use super::summarize;
+    use super::{load, summarize, write_snapshot};
+    use uuid::Uuid;
 
     #[test]
     fn summary_skips_markdown_marks() {
@@ -188,6 +189,49 @@ mod tests {
         // A wiki link reads as its title, without the brackets.
         assert_eq!(summarize("[[Groceries]]\nbuy milk"), ("Groceries".into(), "buy milk".into()));
         assert_eq!(summarize("See [[Groceries]] for the list"), ("See Groceries for the list".into(), String::new()));
+    }
+
+    #[tokio::test]
+    async fn snapshot_skips_a_note_deleted_while_its_room_is_open() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let config = crate::Config {
+            vision: None,
+            summary: None,
+            embed: None,
+            data_dir: dir.path().to_path_buf(),
+            bind: "127.0.0.1:0".parse().unwrap(),
+            web_dir: dir.path().join("web"),
+            public_url: None,
+            extra_origins: vec![],
+            whisper: None,
+        };
+        let db = crate::open_db(&config).await.unwrap();
+        let alice = crate::auth::create_user(&db, "alice", "", "password123", false).await.unwrap();
+        let id = Uuid::now_v7();
+        sqlx::query("INSERT INTO notes (id, owner_id, notebook_id, created_at, updated_at) VALUES (?, ?, NULL, 0, 0)")
+            .bind(id.to_string())
+            .bind(&alice.id)
+            .execute(&db)
+            .await
+            .unwrap();
+        let room = load(&db, id).await.unwrap();
+        let mut st = room.state.lock().await;
+        st.doc.get_text("body").insert(0, "text").unwrap();
+        st.doc.commit();
+        st.unsnapshotted = 1;
+        write_snapshot(&db, &id, &mut st).await.unwrap();
+        let snapshots: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM note_snapshots").fetch_one(&db).await.unwrap();
+        assert_eq!(snapshots, 1);
+
+        // The note is deleted for good while the room stays open; a snapshot after that must skip
+        // quietly instead of failing on the gone note row.
+        sqlx::query("DELETE FROM notes WHERE id = ?").bind(id.to_string()).execute(&db).await.unwrap();
+        st.doc.get_text("body").insert(4, " more").unwrap();
+        st.doc.commit();
+        st.unsnapshotted = 1;
+        write_snapshot(&db, &id, &mut st).await.unwrap();
+        let snapshots: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM note_snapshots").fetch_one(&db).await.unwrap();
+        assert_eq!(snapshots, 0, "the snapshot went with the note");
     }
 }
 
@@ -261,9 +305,15 @@ async fn load(db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Room> {
 
 /// Writes a snapshot and drops the update log it covers.
 async fn write_snapshot(db: &sqlx::SqlitePool, id: &Uuid, st: &mut RoomState) -> anyhow::Result<()> {
+    let key = id.to_string();
+    // The note can be deleted for good while its room stays open (Delete Forever, Empty Trash,
+    // discarding a blank note); there is nothing left to snapshot then.
+    let exists: Option<i64> = sqlx::query_scalar("SELECT 1 FROM notes WHERE id = ?").bind(&key).fetch_optional(db).await?;
+    if exists.is_none() {
+        return Ok(());
+    }
     let snapshot = st.doc.export(ExportMode::Snapshot)?;
     let version = st.doc.oplog_vv().encode();
-    let key = id.to_string();
     let mut tx = db.begin().await?;
     sqlx::query(
         "INSERT INTO note_snapshots (note_id, snapshot, version, updated_at) VALUES (?, ?, ?, ?)
