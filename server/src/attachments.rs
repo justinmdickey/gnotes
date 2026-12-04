@@ -47,10 +47,16 @@ pub(crate) fn blob_path(data_dir: &Path, sha: &str) -> PathBuf {
 /// file is fine; anything else is logged, since the rows are already gone either way.
 pub(crate) async fn remove_orphan_blobs(db: &sqlx::SqlitePool, data_dir: &Path, shas: &[String]) {
     for sha in shas {
-        let referenced: Option<i64> =
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM attachments WHERE sha256 = ?)").bind(sha).fetch_one(db).await.unwrap_or(None);
-        if referenced == Some(1) {
-            continue;
+        // Only a definite "no row uses it" deletes the file; a failed lookup keeps it.
+        let referenced: Result<i64, _> =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM attachments WHERE sha256 = ?)").bind(sha).fetch_one(db).await;
+        match referenced {
+            Ok(0) => {}
+            Ok(_) => continue,
+            Err(e) => {
+                tracing::warn!("checking the attachment blob {sha} failed, keeping it: {e}");
+                continue;
+            }
         }
         match tokio::fs::remove_file(blob_path(data_dir, sha)).await {
             Ok(()) => tracing::info!("removed the orphaned attachment blob {sha}"),
