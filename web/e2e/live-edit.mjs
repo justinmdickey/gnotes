@@ -1540,9 +1540,14 @@ try {
   await alice.waitForFunction(() => document.querySelector(".pane.list .note")?.textContent.includes("Later"));
   await alice.evaluate(() => [...document.querySelectorAll(".pane.list .note")].find((b) => b.textContent.includes("Socks")).click());
   await alice.waitForFunction(() => document.querySelector(".pane.editor .cm-content[contenteditable=true]")?.textContent.includes("Socks"));
-  console.log("DEBUG menu", JSON.stringify(await openNoteActions(alice)), await alice.evaluate(() => location.hash));
-  await alice.keyboard.press("Escape");
-  await noteAction(alice, "Pin");
+  // The note's role arrives a moment after it opens; until then its menu has only the insert actions.
+  for (let i = 0; i < 20; i++) {
+    if ((await openNoteActions(alice)).includes("Pin")) break;
+    await alice.keyboard.press("Escape");
+    await alice.waitForFunction(() => !document.querySelector(".editor [role=menuitem]"));
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  await alice.evaluate(() => [...document.querySelectorAll(".editor [role=menuitem]")].find((b) => b.textContent.trim() === "Pin").click());
   await alice.click(".pane.editor header button[aria-label='Back to Packing']");
   await alice.waitForFunction(() => {
     const rows = [...document.querySelectorAll(".pane.list .note")];
