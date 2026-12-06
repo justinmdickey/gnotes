@@ -816,6 +816,9 @@ async fn tags_list_who_holds_them() {
     let res = alice.send(reqwest::Method::DELETE, &format!("/notes/{a}"), json!({})).await;
     assert!(res.status().is_success());
     settles(&alice, vec![("work", 1)]).await;
+}
+
+#[tokio::test]
 async fn invite_url_env_sets_shareable_link() {
     let dir = TempDir::new().unwrap();
     let server = start_full(&dir, None, Some("https://notes.example.com/".into())).await;
