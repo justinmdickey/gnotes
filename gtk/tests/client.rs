@@ -33,6 +33,7 @@ async fn start_with(whisper: Option<gnotes_server::WhisperConfig>) -> Server {
         web_dir: dir.path().join("web"),
         public_url: None,
         extra_origins: vec![],
+        invite_url: None,
     };
     let state = build(config).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
