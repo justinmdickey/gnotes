@@ -213,6 +213,7 @@ mod tests {
             web_dir: dir.path().join("web"),
             public_url: None,
             extra_origins: vec![],
+            invite_url: None,
             whisper: None,
         };
         let db = crate::open_db(&config).await.unwrap();
