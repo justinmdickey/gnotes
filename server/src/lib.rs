@@ -64,6 +64,9 @@ pub struct Config {
     /// More origins the websocket accepts besides `public_url`, e.g. a second hostname for the same
     /// server. From `GNOTES_EXTRA_ORIGINS`, comma-separated.
     pub extra_origins: Vec<String>,
+    /// e.g. `https://notes.example.com`. Base for shareable invite links, when that differs from the address
+    /// the admin is using (say a LAN name). Unset: clients use the address they were opened at.
+    pub invite_url: Option<String>,
     /// Default speech-to-text for voice notes, from env. An admin's saved setting overrides it.
     pub whisper: Option<WhisperConfig>,
     /// Default photo reading, from env. An admin's saved setting overrides it.
@@ -119,6 +122,7 @@ impl Config {
                 .map(|s| s.trim().trim_end_matches('/').to_owned())
                 .filter(|s| !s.is_empty())
                 .collect(),
+            invite_url: env::var("GNOTES_INVITE_URL").ok().filter(|s| !s.is_empty()),
             whisper: env::var("GNOTES_WHISPER_URL").ok().filter(|s| !s.is_empty()).map(|url| WhisperConfig {
                 url,
                 model: env::var("GNOTES_WHISPER_MODEL").unwrap_or_else(|_| "whisper-1".into()),

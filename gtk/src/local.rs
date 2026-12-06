@@ -32,6 +32,7 @@ pub async fn start(dir: &Path, name: &str) -> anyhow::Result<(Api, User)> {
         web_dir: dir.join("no-web"),
         public_url: None,
         extra_origins: vec![],
+        invite_url: None,
         whisper: None,
         vision: None,
         summary: None,

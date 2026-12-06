@@ -81,6 +81,7 @@ Settings are environment variables, e.g. `docker run -e GNOTES_PUBLIC_URL=https:
 |---|---|---|
 | `GNOTES_PUBLIC_URL` | unset | The address people open. See [above](#what-gnotes_public_url-does). |
 | `GNOTES_EXTRA_ORIGINS` | unset | Other addresses the same server is opened at, comma-separated, e.g. `https://notes.example.com`. Live editing accepts them too. |
+| `GNOTES_INVITE_URL` | unset | Address used in invite links, for when you open Gnotes at one address (say a LAN name) but invitees use another (say a public one). Unset: links use the address in your browser. Doesn't affect `GNOTES_PUBLIC_URL`. |
 | `GNOTES_DATA_DIR` | `/data` in Docker, `./data` otherwise | Where the database, attachments and Markdown copies live. |
 | `GNOTES_BIND` | `0.0.0.0:8080` | Address and port to listen on. |
 | `GNOTES_WEB_DIR` | `/app/web` in Docker, `./web/dist` otherwise | The built web app the server hands out. |

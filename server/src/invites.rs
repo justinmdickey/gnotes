@@ -38,6 +38,9 @@ pub struct CreatedInvite {
     /// Shown once; the server keeps only its hash.
     token: String,
     expires_at: i64,
+    /// The full link, only when `GNOTES_INVITE_URL` is set; otherwise clients build it from their own address.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    url: Option<String>,
 }
 
 pub async fn create_invite(
@@ -86,7 +89,8 @@ pub async fn create_invite(
     .bind(expires_at)
     .execute(&state.db)
     .await?;
-    Ok(Json(CreatedInvite { id, token, expires_at }))
+    let url = state.config.invite_url.as_deref().map(|base| format!("{}/join/{token}", base.trim_end_matches('/')));
+    Ok(Json(CreatedInvite { id, token, expires_at, url }))
 }
 
 #[derive(Serialize)]

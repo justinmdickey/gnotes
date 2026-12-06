@@ -102,6 +102,8 @@ export interface CreatedInvite {
   id: string;
   token: string;
   expires_at: number;
+  /** Full link when the server sets GNOTES_INVITE_URL. */
+  url?: string;
 }
 
 export interface PendingInvite {
@@ -496,4 +498,4 @@ export const api = {
     request<User>("POST", `/join/${token}`, { username, display_name, password }),
 };
 
-export const inviteUrl = (token: string) => `${location.origin}/join/${token}`;
+export const inviteUrl = (invite: CreatedInvite) => invite.url ?? `${location.origin}/join/${invite.token}`;

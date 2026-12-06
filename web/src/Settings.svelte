@@ -149,7 +149,7 @@
 
   async function invite() {
     await run(async () => {
-      newInvite = inviteUrl((await api.invite()).token);
+      newInvite = inviteUrl(await api.invite());
     });
     await loadAdmin();
   }

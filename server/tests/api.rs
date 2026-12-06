@@ -24,6 +24,10 @@ async fn start(dir: &TempDir) -> Server {
 }
 
 async fn start_with(dir: &TempDir, whisper: Option<WhisperConfig>) -> Server {
+    start_full(dir, whisper, None).await
+}
+
+async fn start_full(dir: &TempDir, whisper: Option<WhisperConfig>, invite_url: Option<String>) -> Server {
     let config = Config {
         vision: None,
         summary: None,
@@ -33,6 +37,7 @@ async fn start_with(dir: &TempDir, whisper: Option<WhisperConfig>) -> Server {
         web_dir: dir.path().join("web"),
         public_url: None,
         extra_origins: vec![],
+        invite_url,
         whisper,
     };
     let state = build(config).await.unwrap();
@@ -811,6 +816,14 @@ async fn tags_list_who_holds_them() {
     let res = alice.send(reqwest::Method::DELETE, &format!("/notes/{a}"), json!({})).await;
     assert!(res.status().is_success());
     settles(&alice, vec![("work", 1)]).await;
+async fn invite_url_env_sets_shareable_link() {
+    let dir = TempDir::new().unwrap();
+    let server = start_full(&dir, None, Some("https://notes.example.com/".into())).await;
+    auth::create_user(&server.state.db, "justin", "Justin", "password123", true).await.unwrap();
+    let justin = login(&server.base, "justin").await;
+    let invite = justin.post("/invites", json!({})).await;
+    let token = invite["token"].as_str().unwrap();
+    assert_eq!(invite["url"], format!("https://notes.example.com/join/{token}"));
 }
 
 #[tokio::test]
@@ -832,6 +845,8 @@ async fn invite_link_creates_account_and_shares() {
         .post("/invites", json!({ "resource_type": "notebook", "resource_id": groceries }))
         .await;
     let token = invite["token"].as_str().unwrap().to_owned();
+    // No GNOTES_INVITE_URL: clients build the link from their own address.
+    assert!(invite.get("url").is_none());
     assert_eq!(justin.get("/invites").await.as_array().unwrap().len(), 1);
 
     let anon = reqwest::Client::builder().cookie_store(true).build().unwrap();

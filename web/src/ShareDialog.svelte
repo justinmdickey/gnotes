@@ -51,7 +51,7 @@
 
   async function makeInvite() {
     const created = await api.invite({ kind, id }, role);
-    invite = inviteUrl(created.token);
+    invite = inviteUrl(created);
   }
 
   async function sendInvite() {

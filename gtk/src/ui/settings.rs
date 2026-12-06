@@ -30,8 +30,8 @@ where
 }
 
 /// The invite link for a token, on this server.
-pub fn invite_url(main: &Main, token: &str) -> String {
-    format!("{}/join/{token}", main.store.api.base)
+pub fn invite_url(main: &Main, token: &str, url: Option<String>) -> String {
+    url.unwrap_or_else(|| format!("{}/join/{token}", main.store.api.base))
 }
 
 fn copy(text: &str) {
@@ -506,8 +506,8 @@ impl People {
 /// A new account's invite link.
 pub async fn make_invite(main: &Main) -> Option<String> {
     let api = main.store.api.clone();
-    let token = call(main, async move { api.invite(None, Role::Editor).await }).await?;
-    Some(invite_url(main, &token))
+    let (token, url) = call(main, async move { api.invite(None, Role::Editor).await }).await?;
+    Some(invite_url(main, &token, url))
 }
 
 fn show_people(main: &Rc<Main>, dialog: &adw::PreferencesDialog, list: &gtk::ListBox, users: Vec<AdminUser>, reload: Rc<dyn Fn()>) {

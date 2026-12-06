@@ -722,11 +722,13 @@ impl Api {
         self.post::<Value>(&format!("/admin/users/{id}/password"), json!({ "password": password })).await.map(drop)
     }
 
-    /// An invite link's token; with `share`, joining also shares that ("note" or "notebook", id).
-    pub async fn invite(&self, share: Option<(&str, &str)>, role: Role) -> Result<String> {
+    /// An invite link's token and, when the server sets `GNOTES_INVITE_URL`, the full link; with `share`,
+    /// joining also shares that ("note" or "notebook", id).
+    pub async fn invite(&self, share: Option<(&str, &str)>, role: Role) -> Result<(String, Option<String>)> {
         let body = json!({ "resource_type": share.map(|s| s.0), "resource_id": share.map(|s| s.1), "role": role });
         let v: Value = self.post("/invites", body).await?;
-        Ok(v["token"].as_str().unwrap_or_default().to_owned())
+        let url = v["url"].as_str().map(str::to_owned);
+        Ok((v["token"].as_str().unwrap_or_default().to_owned(), url))
     }
 
     pub async fn invites(&self) -> Result<Vec<PendingInvite>> {
