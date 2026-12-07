@@ -320,9 +320,10 @@ impl NoteDoc {
         format!("{}-cm-cursor", self.doc.peer_id())
     }
 
-    /// Announces who this is, in the shape loro-codemirror reads.
-    pub fn set_user(&self, name: &str, color: &str) {
-        let user: LoroValue = vec![("name", LoroValue::from(name)), ("colorClassName", LoroValue::from(color))]
+    /// Announces who this is, in the shape the PWA reads. `id` is the account, so your other
+    /// windows and devices know this cursor is yours and don't show it.
+    pub fn set_user(&self, id: &str, name: &str, color: &str) {
+        let user: LoroValue = vec![("id", LoroValue::from(id)), ("name", LoroValue::from(name)), ("colorClassName", LoroValue::from(color))]
             .into_iter()
             .map(|(k, v)| (k.to_owned(), v))
             .collect::<std::collections::HashMap<_, _>>()
@@ -330,14 +331,18 @@ impl NoteDoc {
         self.presence.set(&self.user_key(), user);
     }
 
-    /// The local cursor, or None when the editor isn't focused.
+    /// The local cursor, or None when the editor isn't focused. A cursor is kept as the character
+    /// it follows, the way a caret behaves: text someone types where it sits goes after it.
     pub fn set_cursor(&self, sel: Option<(usize, usize)>) {
         let key = self.cursor_key();
         let Some((anchor, head)) = sel else {
             self.presence.delete(&key);
             return;
         };
-        let encode = |pos: usize| self.text.get_cursor(pos, Side::default()).map(|c| LoroValue::Binary(c.encode().into()));
+        let encode = |pos: usize| {
+            let c = if pos == 0 { self.text.get_cursor(0, Side::Left) } else { self.text.get_cursor(pos - 1, Side::Right) };
+            c.map(|c| LoroValue::Binary(c.encode().into()))
+        };
         let Some(a) = encode(anchor) else { return };
         let mut state = vec![("anchor".to_owned(), a)];
         if head != anchor
@@ -371,7 +376,9 @@ impl NoteDoc {
     fn cursor_pos(&self, v: &LoroValue) -> Option<usize> {
         let LoroValue::Binary(b) = v else { return None };
         let cursor = Cursor::decode(b).ok()?;
-        Some(self.doc.get_cursor_pos(&cursor).ok()?.current.pos)
+        let at = self.doc.get_cursor_pos(&cursor).ok()?.current;
+        // Just after its character; once that's deleted, Loro gives where it was, on the left.
+        Some(at.pos + usize::from(at.side == Side::Right))
     }
 
     /// Who typed last in each of these character ranges (lines): the peer of the character with the
@@ -398,10 +405,15 @@ impl NoteDoc {
         self.doc.peer_id()
     }
 
-    /// Everyone else with the note open, one entry per editing session.
+    /// Everyone else with the note open, one entry per editing session. Leaves out your own
+    /// other windows and devices.
     pub fn peers(&self) -> Vec<Peer> {
         let mine = self.doc.peer_id().to_string();
         let states = self.presence.get_all_states();
+        let me = match states.get(&self.user_key()) {
+            Some(LoroValue::Map(u)) => u.get("id").cloned(),
+            _ => None,
+        };
         let mut peers: Vec<Peer> = Vec::new();
         for (key, value) in &states {
             let Some(peer) = key.strip_suffix("-cm-user") else { continue };
@@ -409,6 +421,9 @@ impl NoteDoc {
                 continue;
             }
             let LoroValue::Map(user) = value else { continue };
+            if me.is_some() && user.get("id") == me.as_ref() {
+                continue;
+            }
             let text = |k: &str| match user.get(k) {
                 Some(LoroValue::String(s)) => s.to_string(),
                 _ => String::new(),
@@ -508,7 +523,7 @@ mod tests {
         let mut b = NoteDoc::new();
         a.insert(0, "🍎 abc");
         sync(&a, &mut b);
-        a.set_user("Ann", "user-red");
+        a.set_user("ann", "Ann", "user-red");
         a.set_cursor(Some((2, 5)));
         for p in a.take_presence_out() {
             b.apply_presence(&p);
@@ -519,6 +534,41 @@ mod tests {
         assert_eq!((peers[0].name.as_str(), peers[0].color.as_str()), ("Ann", "user-red"));
         assert_eq!(peers[0].cursor, Some((2, 5)));
         assert!(a.peers().is_empty(), "you aren't your own peer");
+    }
+
+    #[test]
+    fn cursors_stay_before_text_typed_at_them() {
+        let a = NoteDoc::new();
+        let mut b = NoteDoc::new();
+        a.insert(0, "🍎 abc");
+        sync(&a, &mut b);
+        a.set_user("ann", "Ann", "user-red");
+        for pos in [0, 2, 5] {
+            // Presence keeps the newest value by time, so give each its own millisecond.
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            a.set_cursor(Some((pos, pos)));
+            for p in a.take_presence_out() {
+                b.apply_presence(&p);
+            }
+            assert_eq!(b.peers()[0].cursor, Some((pos, pos)));
+        }
+        // Ann's cursor is at the end; Bob types right there, then deletes what's before it.
+        b.insert(5, "XY");
+        assert_eq!(b.peers()[0].cursor, Some((5, 5)), "Bob's text goes after Ann's cursor");
+        b.delete(3, 2);
+        assert_eq!(b.peers()[0].cursor, Some((3, 3)));
+    }
+
+    #[test]
+    fn your_other_sessions_arent_shown() {
+        let a = NoteDoc::new();
+        let b = NoteDoc::new();
+        a.set_user("ann", "Ann", "user-red");
+        b.set_user("ann", "Ann", "user-red");
+        for p in a.take_presence_out() {
+            b.apply_presence(&p);
+        }
+        assert!(b.peers().is_empty());
     }
 
     #[test]

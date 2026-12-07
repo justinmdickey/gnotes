@@ -7,7 +7,8 @@
   import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
   import { tags } from "@lezer/highlight";
   import { EphemeralStore, LoroDoc, UndoManager, type VersionVector } from "loro-crdt";
-  import { LoroExtensions, getCursorEphemeralKey, getUserEphemeralKey } from "loro-codemirror";
+  import { LoroExtensions } from "loro-codemirror";
+  import { cursorKey, others, presence, userKey } from "./lib/presence";
   import { api, type Backlink, type Role } from "./lib/api";
   import { activeFormats, deleteKeymap, formatKeymap, type Block, type Inline } from "./lib/format";
   import Icon from "./lib/Icon.svelte";
@@ -494,13 +495,8 @@
   }
 
   function updatePeers() {
-    const mine = doc.peerIdStr;
     const seen = new Map<string, { name: string; color: string }>();
-    for (const [key, value] of Object.entries(ephemeral.getAllStates())) {
-      if (!key.endsWith("-cm-user") || key.startsWith(`${mine}-`) || !value) continue;
-      const user = value as { name: string; colorClassName: string };
-      seen.set(user.name, { name: user.name, color: user.colorClassName });
-    }
+    for (const { user } of others(ephemeral, doc, app.user!.id)) seen.set(user.name, { name: user.name, color: user.colorClassName });
     peers = [...seen.values()];
   }
 
@@ -551,12 +547,8 @@
             if (u.docChanged || u.selectionSet) ({ block, inline } = activeFormats(u.state));
             if (u.docChanged) refreshHistory();
           }),
-          LoroExtensions(
-            doc,
-            { ephemeral, user: { name: app.user!.display_name, colorClassName: colorFor(app.user!.id) } },
-            undoManager,
-            (d) => d.getText("body"),
-          ),
+          LoroExtensions(doc, undefined, undoManager, (d) => d.getText("body")),
+          presence(doc, ephemeral, { id: app.user!.id, name: app.user!.display_name, colorClassName: colorFor(app.user!.id) }, (d) => d.getText("body")),
         ],
       }),
     });
@@ -627,7 +619,7 @@
 
     // Presence expires after 30s without a refresh, so re-announce while the note is open.
     const heartbeat = setInterval(() => {
-      for (const key of [getCursorEphemeralKey(doc), getUserEphemeralKey(doc)]) {
+      for (const key of [cursorKey(doc), userKey(doc)]) {
         const value = ephemeral.get(key);
         if (value !== undefined) ephemeral.set(key, value);
       }

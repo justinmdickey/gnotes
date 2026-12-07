@@ -148,6 +148,15 @@ try {
   check("typing reaches the server", text.includes("- [ ] Coffee"), text);
   check("Enter in a checklist starts the next item", text.endsWith("- [ ] Coffee\n- [ ] Tea"), text.slice(-40));
 
+  // Sam types right at Ann's caret: it stays before his text, as in the PWA, instead of riding along in front of it.
+  const end = samHere.text().length;
+  samHere.insert(" now", end);
+  await sleep(600);
+  ann_ = samHere.peers().find((p) => p.name === "Ann");
+  check("someone typing at your caret doesn't push it along", ann_?.at === end, { at: ann_?.at, end });
+  samHere.delete(end, 4);
+  await serverText(ids.groceries, (t) => !t.includes(" now"));
+
   samHere.insert("\n- [ ] Bananas", samHere.text().indexOf("- [ ] Lemons") + "- [ ] Lemons".length);
   signal("remote");
   await waitFile("blamed");

@@ -158,7 +158,7 @@ async fn two_clients_edit_one_note_live() {
     assert_eq!(doc_a.text(), "# Groceries\n- milk 🥛");
 
     // Presence, in loro-codemirror's shape.
-    doc_a.set_user("Ann", "user-red");
+    doc_a.set_user("ann", "Ann", "user-red");
     doc_a.set_cursor(Some((3, 3)));
     for p in doc_a.take_presence_out() {
         a.send_presence(&note, &p);

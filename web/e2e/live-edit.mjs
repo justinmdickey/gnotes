@@ -428,6 +428,40 @@ try {
   await bob.waitForSelector(".peers .avatar[title='Alice is here']", { timeout: 5000 });
   check(true, "bob sees alice in the presence list");
 
+  // Alice types right where Bob's cursor is: her text goes after it, as it does on his screen, instead of pushing it along.
+  for (const p of [bob, alice]) {
+    await p.click(".cm-content");
+    await p.keyboard.down("Control");
+    await p.keyboard.press("End");
+    await p.keyboard.up("Control");
+  }
+  const bobCursorLeft = () => alice.evaluate(() => document.querySelector(".loro-cursor")?.style.left);
+  await alice.waitForFunction(() => document.querySelector(".loro-cursor"), { timeout: 5000 });
+  const leftBefore = await bobCursorLeft();
+  await alice.keyboard.type("XYZ");
+  await bob.waitForFunction(() => document.querySelector(".cm-content")?.innerText.includes("XYZ"), { timeout: 5000 });
+  await new Promise((r) => setTimeout(r, 300));
+  check((await bobCursorLeft()) === leftBefore, `bob's cursor stays put when alice types at it (${leftBefore} → ${await bobCursorLeft()})`);
+  for (let i = 0; i < 3; i++) await alice.keyboard.press("Backspace");
+  await bob.waitForFunction(() => !document.querySelector(".cm-content")?.innerText.includes("XYZ"), { timeout: 5000 });
+
+  // Alice's own second tab on the note shows no cursor or avatar of hers: only other people.
+  const alice2 = await alice.browserContext().newPage();
+  await alice2.setViewport({ width: 1280, height: 800 });
+  await alice2.goto(alice.url());
+  await alice2.waitForFunction(() => document.querySelector(".cm-content")?.innerText.includes("milk"));
+  await alice2.click(".cm-content");
+  await alice2.keyboard.type(" ");
+  await alice2.keyboard.press("Backspace");
+  await new Promise((r) => setTimeout(r, 800));
+  check(
+    await alice.evaluate(() => ![...document.querySelectorAll(".loro-cursor")].some((c) => c.style.getPropertyValue("--name") === '"Alice"') && !document.querySelector(".peers .avatar[title='Alice is here']")),
+    "your own other tab shows no cursor or avatar of yours",
+  );
+  check(await alice2.evaluate(() => !!document.querySelector(".peers .avatar[title='Bob is here']")), "your other tab still shows the other person");
+  await alice2.close();
+  await alice.bringToFront();
+
   // Who wrote what: in a shared note, a line someone else typed in last gets a bar in their color.
   await bob.click(".cm-content");
   await bob.keyboard.down("Control");

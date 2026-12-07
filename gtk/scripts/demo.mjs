@@ -230,7 +230,9 @@ export async function startDemo({ ai = false } = {}) {
                   .filter(([k]) => k.endsWith("-cm-user"))
                   .map(([k, user]) => {
                     const cursor = all[k.replace("-cm-user", "-cm-cursor")];
-                    const at = cursor ? doc.getCursorPos(Cursor.decode(cursor.anchor)).offset : null;
+                    // A cursor is the character it follows: just after it, or where it was once deleted.
+                    const pos = cursor ? doc.getCursorPos(Cursor.decode(cursor.anchor)) : null;
+                    const at = pos ? pos.offset + (pos.side > 0 ? 1 : 0) : null;
                     return { name: user.name, color: user.colorClassName, at };
                   });
               },
@@ -239,6 +241,13 @@ export async function startDemo({ ai = false } = {}) {
                 const text = doc.getText("body");
                 const before = doc.oplogVersion();
                 text.insert(at ?? text.length, s);
+                doc.commit();
+                ws.send(frame(1, id, doc.export({ mode: "update", from: before })));
+              },
+              /** Deletes `len` characters at `at` and sends it. */
+              delete(at, len) {
+                const before = doc.oplogVersion();
+                doc.getText("body").delete(at, len);
                 doc.commit();
                 ws.send(frame(1, id, doc.export({ mode: "update", from: before })));
               },
@@ -397,8 +406,8 @@ export async function startDemo({ ai = false } = {}) {
     const announce = () => {
       const text = n.doc.getText("body");
       const at = text.toString().indexOf(after) + after.length;
-      store.set(`${n.doc.peerIdStr}-cm-user`, { name, colorClassName: color });
-      store.set(`${n.doc.peerIdStr}-cm-cursor`, { anchor: text.getCursor(at).encode() });
+      store.set(`${n.doc.peerIdStr}-cm-user`, { id: c.user.id, name, colorClassName: color });
+      store.set(`${n.doc.peerIdStr}-cm-cursor`, { anchor: (at > 0 ? text.getCursor(at - 1, 1) : text.getCursor(0, -1)).encode() });
     };
     announce();
     const timer = setInterval(announce, 1000);

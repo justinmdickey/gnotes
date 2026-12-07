@@ -50,6 +50,7 @@ pub struct Editor {
     closed: Cell<bool>,
     save_timer: RefCell<Option<glib::SourceId>>,
     style_queued: Cell<bool>,
+    cursor_queued: Cell<bool>,
     /// The "/" menu and emoji list, and whether a check of what's typed is due.
     completer: Rc<super::complete::Completer>,
     complete_queued: Cell<bool>,
@@ -416,7 +417,7 @@ impl Editor {
 
         let mut doc = NoteDoc::new();
         let me = store.user();
-        doc.set_user(&me.display_name, color_for(&me.id));
+        doc.set_user(&me.id, &me.display_name, color_for(&me.id));
         let editor = Rc::new_cyclic(|me| Editor {
             me: me.clone(),
             id: id.to_owned(),
@@ -434,6 +435,7 @@ impl Editor {
             closed: Cell::new(false),
             save_timer: RefCell::new(None),
             style_queued: Cell::new(false),
+            cursor_queued: Cell::new(false),
             completer: super::complete::Completer::new(&view),
             complete_queued: Cell::new(false),
             colon_typed: Cell::new(false),
@@ -830,6 +832,11 @@ impl Editor {
 
     /// Applies changes from the doc to the buffer.
     fn apply(&self, changes: Vec<Vec<Op>>) -> Option<usize> {
+        self.apply_ops(changes, false)
+    }
+
+    /// `others`: the changes came from the server, so a caret you're typing at stays where it is.
+    fn apply_ops(&self, changes: Vec<Vec<Op>>, others: bool) -> Option<usize> {
         if changes.is_empty() {
             return None;
         }
@@ -841,8 +848,16 @@ impl Editor {
                 match op {
                     Op::Retain(n) => pos += n,
                     Op::Insert(s) => {
+                        // While you're in the note, someone else's text goes after your caret, not
+                        // under it: GTK's caret would otherwise ride along in front of what they type.
+                        let hold = others && self.view.is_focus();
+                        let marks = [self.buffer.get_insert(), self.buffer.selection_bound()];
+                        let held: Vec<_> = marks.iter().filter(|m| hold && self.buffer.iter_at_mark(*m).offset() as usize == pos).collect();
                         let mut it = self.buffer.iter_at_offset(pos as i32);
                         self.buffer.insert(&mut it, s);
+                        for m in held {
+                            self.buffer.move_mark(m, &self.buffer.iter_at_offset(pos as i32));
+                        }
                         pos += s.chars().count();
                     }
                     Op::Delete(n) => {
@@ -943,7 +958,7 @@ impl Editor {
                 return;
             }
         };
-        self.apply(changes);
+        self.apply_ops(changes, true);
         if first {
             self.refresh_editable();
             if self.focus_when_ready.get() {
@@ -1209,6 +1224,21 @@ impl Editor {
             self.queue_restyle();
         }
         self.show_paragraph_style();
+        // One cursor update a frame: presence keeps only the first of two in the same millisecond,
+        // which would leave others seeing your cursor where it was.
+        if self.cursor_queued.replace(true) {
+            return;
+        }
+        let weak = self.me.clone();
+        glib::timeout_add_local_once(Duration::from_millis(16), move || {
+            if let Some(e) = weak.upgrade().filter(|e| !e.closed.get()) {
+                e.cursor_queued.set(false);
+                e.send_cursor();
+            }
+        });
+    }
+
+    fn send_cursor(&self) {
         let doc = self.doc.borrow();
         if !doc.has_data {
             return;
