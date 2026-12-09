@@ -147,6 +147,14 @@ impl Main {
             }));
         }
         {
+            let weak = Rc::downgrade(&main);
+            *store.on_reminder.borrow_mut() = Some(Box::new(move |r| {
+                if let Some(main) = weak.upgrade() {
+                    super::reminders::show(&main, r);
+                }
+            }));
+        }
+        {
             let w = window.clone();
             let weak = Rc::downgrade(&main);
             *store.on_signed_out.borrow_mut() = Some(Box::new(move || {
@@ -314,6 +322,7 @@ impl Main {
         action("move-to-server", Box::new(|m| super::settings::move_dialog(m, None)));
         action("signed-out-toast", Box::new(|m| m.toast("Signed out. Sign in again to keep syncing.")));
         if let Some(app) = self.window.application() {
+            super::reminders::add_actions(self, &app);
             app.set_accels_for_action("win.new-note", &["<Control>n"]);
             app.set_accels_for_action("win.new-notebook", &["<Control><Shift>n"]);
             app.set_accels_for_action("win.new-task", &["<Control>t"]);

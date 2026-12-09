@@ -76,6 +76,8 @@ pub struct Store {
     pub toast: RefCell<Option<Box<dyn Fn(&str)>>>,
     /// The server no longer knows this session.
     pub on_signed_out: RefCell<Option<Listener>>,
+    /// Shows a reminder that came in (window.rs: a desktop notification).
+    pub on_reminder: RefCell<Option<Box<dyn Fn(crate::api::Reminder)>>>,
     refreshing: Cell<bool>,
     refresh_again: Cell<bool>,
     /// The background pass that keeps the notes on this computer up to date, one at a time.
@@ -115,6 +117,7 @@ impl Store {
             status_watchers: Default::default(),
             toast: Default::default(),
             on_signed_out: Default::default(),
+            on_reminder: Default::default(),
             refreshing: Cell::new(false),
             refresh_again: Cell::new(false),
             saving_all: Cell::new(false),
@@ -123,6 +126,13 @@ impl Store {
             fresh: Default::default(),
         });
         store.refresh_features();
+        // Reminder times are wall-clock times here, so the server learns where here is.
+        if let Some(tz) = time_zone() {
+            let api = store.api.clone();
+            glib::spawn_future_local(async move {
+                let _ = bg(async move { api.set_time_zone(&tz).await }).await;
+            });
+        }
         let weak = Rc::downgrade(&store);
         glib::spawn_future_local(async move {
             while let Ok(ev) = events.recv().await {
@@ -203,6 +213,11 @@ impl Store {
             }
             Event::TreeChanged => self.refresh_tree(),
             Event::TasksChanged => notify(&self.tasks_watchers),
+            Event::Reminder(r) => {
+                if let Some(f) = &*self.on_reminder.borrow() {
+                    f(r);
+                }
+            }
             Event::Joined { note, role, version } => {
                 if let Some(h) = self.handler(&note) {
                     h.joined(role, version);
@@ -629,4 +644,22 @@ mod tests {
         assert_eq!(title_and_preview("# Groceries\n\n- milk\n- eggs"), ("Groceries".into(), "- milk - eggs".into()));
         assert_eq!(title_and_preview(""), (String::new(), String::new()));
     }
+}
+
+/// This computer's time zone as an IANA name, like `Europe/Berlin`: `TZ` if it names one, else
+/// where `/etc/localtime` points, else GLib's idea of it.
+pub fn time_zone() -> Option<String> {
+    let named = |s: &str| {
+        let s = s.trim_start_matches(':');
+        (s.contains('/') || s == "UTC").then(|| s.to_owned())
+    };
+    if let Some(tz) = std::env::var("TZ").ok().and_then(|t| named(&t)) {
+        return Some(tz);
+    }
+    if let Ok(link) = std::fs::read_link("/etc/localtime")
+        && let Some((_, name)) = link.to_string_lossy().split_once("zoneinfo/")
+    {
+        return Some(name.to_owned());
+    }
+    named(glib::TimeZone::local().identifier().as_str())
 }

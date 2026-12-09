@@ -39,6 +39,8 @@ pub enum Event {
     TreeChanged,
     /// Some note's checkboxes changed; refetch `/tasks` if they're showing.
     TasksChanged,
+    /// A task's reminder time came.
+    Reminder(crate::api::Reminder),
     Joined { note: String, role: Role, version: VersionVector },
     Update { note: String, data: Vec<u8> },
     Presence { note: String, data: Vec<u8> },
@@ -93,6 +95,7 @@ fn parse_control(text: &str) -> Option<Event> {
     Some(match msg["t"].as_str()? {
         "tree_changed" => Event::TreeChanged,
         "tasks_changed" => Event::TasksChanged,
+        "reminder" => Event::Reminder(serde_json::from_value(msg).ok()?),
         "joined" => {
             let bytes = STANDARD.decode(msg["version"].as_str()?).ok()?;
             Event::Joined { note: note?, role: parse_role(&msg["role"])?, version: VersionVector::decode(&bytes).ok()? }
@@ -271,6 +274,8 @@ mod tests {
         assert!(matches!(ev, Some(Event::Joined { role: Role::Editor, .. })));
         assert!(matches!(parse_control(r#"{"t":"tree_changed"}"#), Some(Event::TreeChanged)));
         assert!(matches!(parse_control(r#"{"t":"tasks_changed"}"#), Some(Event::TasksChanged)));
+        let ev = parse_control(r#"{"t":"reminder","note":"n","line":2,"text":"Tea","title":"Inbox","due":"2026-12-10","time":"14:30","repeat":null,"can_tick":true}"#);
+        assert!(matches!(ev, Some(Event::Reminder(r)) if r.text == "Tea" && r.line == 2 && r.time.as_deref() == Some("14:30") && r.can_tick));
         let ev = parse_control(r#"{"t":"error","note":"n","code":"out_of_sync"}"#);
         assert!(matches!(ev, Some(Event::Error { code, .. }) if code == "out_of_sync"));
     }

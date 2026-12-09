@@ -1,6 +1,9 @@
 //! Tasks, like the PWA's (web/src/Tasks.svelte): every open checkbox in every note you can see,
 //! by due date, from the server's task index. Ticking one edits its note on the server; activating
 //! one opens the note at that line. Also the New Task dialog, which adds to your Inbox note.
+//! A task with a time is a reminder: it reads "Tomorrow 8:00 AM", and in the coming hour (or the
+//! last day, still open) it moves up to Up Next with how long until it, or since. A repeating one
+//! says so under it, and ticking it moves it to its next date.
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -48,13 +51,79 @@ pub fn due_label(due: &str) -> (String, &'static str) {
     }
 }
 
-/// What a row says under the task: its note, and its column on a board.
+/// Whether the desktop shows times on a 24-hour clock (GNOME's own setting, when it's there).
+fn clock_24h() -> bool {
+    let schema = "org.gnome.desktop.interface";
+    gtk::gio::SettingsSchemaSource::default()
+        .and_then(|s| s.lookup(schema, true))
+        .is_some_and(|s| s.has_key("clock-format") && gtk::gio::Settings::new(schema).string("clock-format") == "24h")
+}
+
+/// "HH:MM" as the desktop writes times: "2:30 PM" or "14:30".
+pub fn time_label(time: &str) -> String {
+    let (h, m) = time.split_once(':').unwrap_or((time, "0"));
+    let (h, m) = (h.parse::<u32>().unwrap_or(0), m.parse::<u32>().unwrap_or(0));
+    if clock_24h() {
+        return format!("{h:02}:{m:02}");
+    }
+    let twelve = if h % 12 == 0 { 12 } else { h % 12 };
+    format!("{twelve}:{m:02} {}", if h < 12 { "AM" } else { "PM" })
+}
+
+/// "Today 2:30 PM", "Tomorrow 8:00 AM", "Thu 7:00 PM"; a late one only says how late.
+pub fn when_label(due: &str, time: Option<&str>) -> (String, &'static str) {
+    let (day, class) = due_label(due);
+    match time {
+        Some(t) if class != "error" => (format!("{day} {}", time_label(t)), class),
+        _ => (day, class),
+    }
+}
+
+/// "Every day", "Every weekday", "Every week", "Every month".
+fn repeat_label(r: &str) -> String {
+    format!("Every {r}")
+}
+
+/// Seconds until a task's reminder, negative once it's come; None without a date and time.
+fn until(t: &TaskItem) -> Option<i64> {
+    let (due, time) = (t.due.as_deref()?, t.time.as_deref()?);
+    let mut d = due.split('-').map(|p| p.parse::<i32>().ok());
+    let (y, mo, da) = (d.next()??, d.next()??, d.next()??);
+    let (h, mi) = time.split_once(':')?;
+    let at = glib::DateTime::from_local(y, mo, da, h.parse().ok()?, mi.parse().ok()?, 0.0).ok()?;
+    Some(at.difference(&glib::DateTime::now_local().ok()?).as_seconds())
+}
+
+/// Up Next: reminders in the coming hour, and ones that came in the last day and are still open.
+fn up_next(t: &TaskItem) -> bool {
+    !t.done && until(t).is_some_and(|s| s < 60 * 60 && s > -24 * 60 * 60)
+}
+
+/// What an Up Next row shows: "In 38 min", "Now", "5 min ago", and its style class.
+fn countdown(t: &TaskItem) -> (String, &'static str) {
+    let s = until(t).unwrap_or(0);
+    if s > 0 {
+        let min = (s + 59) / 60;
+        return (format!("In {min} min"), "accent");
+    }
+    if s > -60 {
+        return ("Now".into(), "accent");
+    }
+    let ago = -s / 60;
+    (if ago < 60 { format!("{ago} min ago") } else { format!("{} hr ago", ago / 60) }, "error")
+}
+
+/// What a row says under the task: its note, its column on a board, and how it repeats.
 fn note_line(t: &TaskItem) -> String {
     let title = if t.title.trim().is_empty() { sidebar::UNTITLED } else { &t.title };
-    match &t.column {
+    let mut line = match &t.column {
         Some(c) => format!("{title} › {c}"),
         None => title.to_owned(),
+    };
+    if let Some(r) = &t.repeat {
+        line.push_str(&format!(" · {}", repeat_label(r)));
     }
+    line
 }
 
 /// A notebook's path, outermost first: (id, name, yours).
@@ -158,6 +227,19 @@ pub fn page(main: &Rc<Main>) -> adw::NavigationPage {
         }
     };
     load();
+    // Countdowns move on: redrawn each half minute while Up Next has something in it.
+    {
+        let (alive, state, fill) = (groups.downgrade(), state.clone(), fill.clone());
+        glib::timeout_add_seconds_local(30, move || {
+            if alive.upgrade().is_none() {
+                return glib::ControlFlow::Break;
+            }
+            if state.borrow().items.as_ref().is_some_and(|items| items.iter().any(up_next)) {
+                fill();
+            }
+            glib::ControlFlow::Continue
+        });
+    }
     // Refetched whenever a note's tasks change anywhere, and redrawn when names or hidden notes change.
     {
         let (alive, reload) = (groups.downgrade(), load.clone());
@@ -241,7 +323,9 @@ fn fill(main: &Rc<Main>, state: &Rc<RefCell<State>>, groups: &gtk::Box, me: &std
         .iter()
         .filter(|t| (showing == "all" || scope_of(&tree, t) == showing) && (q.is_empty() || t.text.to_lowercase().contains(q) || t.title.to_lowercase().contains(q)))
         .collect();
-    let open: Vec<&TaskItem> = shown.iter().copied().filter(|t| !t.done).collect();
+    let mut soon: Vec<&TaskItem> = shown.iter().copied().filter(|t| up_next(t)).collect();
+    soon.sort_by_key(|t| until(t).unwrap_or(0));
+    let open: Vec<&TaskItem> = shown.iter().copied().filter(|t| !t.done && !up_next(t)).collect();
     // One section per notebook, sub-notebooks A–Z before the top one's own, each soonest due first.
     let mut sections: Vec<(String, String, usize, Vec<&TaskItem>)> = Vec::new();
     for t in &open {
@@ -253,10 +337,15 @@ fn fill(main: &Rc<Main>, state: &Rc<RefCell<State>>, groups: &gtk::Box, me: &std
     }
     sections.sort_by(|a, b| a.2.cmp(&b.2).then_with(|| a.1.cmp(&b.1)));
     let done: Vec<&TaskItem> = shown.iter().copied().filter(|t| t.done).collect();
-    let any = !sections.is_empty();
+    let any = !sections.is_empty() || !soon.is_empty();
+    if !soon.is_empty() {
+        group(main, groups, "Up Next", &soon, me);
+    }
+    // Soonest first; on the same day by time, untimed last.
+    let key = |t: &TaskItem| t.due.as_ref().map(|d| format!("{d} {}", t.time.as_deref().unwrap_or("~")));
     for (_, label, _, mut list) in sections {
-        list.sort_by(|a, b| match (&a.due, &b.due) {
-            (Some(x), Some(y)) => x.cmp(y),
+        list.sort_by(|a, b| match (key(a), key(b)) {
+            (Some(x), Some(y)) => x.cmp(&y),
             (Some(_), None) => std::cmp::Ordering::Less,
             (None, Some(_)) => std::cmp::Ordering::Greater,
             (None, None) => std::cmp::Ordering::Equal,
@@ -327,13 +416,19 @@ fn row(main: &Rc<Main>, t: &TaskItem, me: &std::rc::Weak<Box<dyn Fn()>>) -> adw:
         row.add_css_class("dim-label");
     }
     if let Some(due) = &t.due {
-        let (text, class) = due_label(due);
-        let l = gtk::Label::builder().label(text).css_classes(["caption"]).build();
-        if !class.is_empty() {
-            l.add_css_class(class);
+        let soon = up_next(t);
+        let (text, class) = if soon { countdown(t) } else { when_label(due, t.time.as_deref()) };
+        let when = gtk::Box::builder().spacing(4).valign(gtk::Align::Center).build();
+        if t.time.is_some() && !t.done {
+            when.append(&gtk::Image::builder().icon_name("alarm-symbolic").pixel_size(12).build());
+        }
+        let l = gtk::Label::builder().label(text).name("when").css_classes(["caption"]).build();
+        when.append(&l);
+        if !class.is_empty() && !t.done {
+            when.add_css_class(class);
             l.add_css_class("heading");
         }
-        row.add_suffix(&l);
+        row.add_suffix(&when);
     }
     {
         let (weak, task, me) = (Rc::downgrade(main), t.clone(), me.clone());
@@ -359,7 +454,9 @@ pub fn set_done(main: &Rc<Main>, task: &TaskItem, done: bool, redraw: std::rc::W
     glib::spawn_future_local(async move {
         let (a, t) = (api.clone(), task.clone());
         match bg(async move { a.toggle_task(&t, done).await }).await {
-            Ok(()) if done => {
+            // A repeat stays open, on its next date.
+            Ok(Some(next)) => m.toast(&format!("Next: {}", when_label(&next, task.time.as_deref()).0)),
+            Ok(None) if done => {
                 let (api, task) = (api.clone(), task.clone());
                 m.toast_undo("Checked off", move || {
                     let (api, task) = (api.clone(), task.clone());
@@ -368,7 +465,7 @@ pub fn set_done(main: &Rc<Main>, task: &TaskItem, done: bool, redraw: std::rc::W
                     });
                 });
             }
-            Ok(()) => {}
+            Ok(None) => {}
             Err(Error::Server { status: 409, .. }) => m.toast("That task changed in its note"),
             Err(Error::Offline(_)) => m.toast("Tasks can't be checked off offline yet"),
             Err(e) => m.toast(&e.to_string()),
@@ -380,11 +477,37 @@ pub fn set_done(main: &Rc<Main>, task: &TaskItem, done: bool, redraw: std::rc::W
     });
 }
 
+/// When a new task is due: a day, maybe a time and a repeat, or a timer in minutes from now.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct When {
+    pub due: Option<String>,
+    pub time: Option<String>,
+    pub repeat: Option<String>,
+    pub timer: Option<i64>,
+}
+
+impl When {
+    /// The (due, time, repeat) to send: a timer is now plus its minutes, today or tomorrow.
+    fn resolve(&self) -> (Option<String>, Option<String>, Option<String>) {
+        if let Some(min) = self.timer
+            && let Some(at) = glib::DateTime::now_local().ok().and_then(|d| d.add_minutes(min as i32).ok())
+        {
+            let fmt = |f: &str| at.format(f).ok().map(|s| s.to_string());
+            return (fmt("%Y-%m-%d"), fmt("%H:%M"), None);
+        }
+        match &self.due {
+            Some(_) => (self.due.clone(), self.time.clone(), self.repeat.clone()),
+            None => (None, None, None),
+        }
+    }
+}
+
 /// Adds a task to the end of your Inbox note, from the New Task dialog or a driven run.
-pub fn add(main: &Rc<Main>, text: String, due: Option<String>) {
+pub fn add(main: &Rc<Main>, text: String, when: When) {
     let (api, m) = (main.store.api.clone(), main.clone());
+    let (due, time, repeat) = when.resolve();
     glib::spawn_future_local(async move {
-        match bg(async move { api.add_task(&text, due.as_deref()).await }).await {
+        match bg(async move { api.add_task(&text, due.as_deref(), time.as_deref(), repeat.as_deref()).await }).await {
             Ok(_) => {
                 m.toast("Added to Inbox");
                 m.store.refresh_tree();
@@ -395,47 +518,54 @@ pub fn add(main: &Rc<Main>, text: String, due: Option<String>) {
     });
 }
 
-/// New Task: one line and a due date, for the end of your Inbox note.
+/// New Task: one line, a due date, a reminder or timer, and a repeat, for the end of your Inbox note.
 pub fn new_task(main: &Rc<Main>) {
     let dialog = adw::AlertDialog::new(Some("New Task"), Some("It goes on the end of your Inbox note"));
     let entry = gtk::Entry::builder().placeholder_text("What needs doing?").activates_default(true).build();
-    // Wraps onto a second line in a narrow window rather than running off the dialog.
-    let dates = gtk::FlowBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .column_spacing(6)
-        .row_spacing(6)
-        .max_children_per_line(5)
-        .halign(gtk::Align::Center)
-        .build();
-    let picked: Rc<RefCell<Option<String>>> = Default::default();
-    let mut first: Option<gtk::ToggleButton> = None;
+    let picked: Rc<RefCell<When>> = Default::default();
     let weekend = {
         let weekday = glib::DateTime::now_local().map(|d| d.day_of_week()).unwrap_or(1);
         let ahead = (6 - weekday).rem_euclid(7);
         in_days(if ahead == 0 { 7 } else { ahead })
     };
-    for (label, value) in [("None", None), ("Today", Some(in_days(0))), ("Tomorrow", Some(in_days(1))), ("Weekend", Some(weekend)), ("Next Week", Some(in_days(7)))] {
-        let b = gtk::ToggleButton::builder().label(label).build();
-        match &first {
-            Some(f) => b.set_group(Some(f)),
-            None => {
-                b.set_active(true);
-                first = Some(b.clone());
+    let days = [None, Some(in_days(0)), Some(in_days(1)), Some(weekend), Some(in_days(7))];
+    // A timer in minutes from now, or a time on the day it's due (today without one).
+    let alarms: [(Option<i64>, Option<&str>); 6] = [(None, None), (Some(10), None), (Some(30), None), (Some(60), None), (None, Some("09:00")), (None, Some("18:00"))];
+    let repeats = [None, Some("day"), Some("weekday"), Some("week"), Some("month")];
+    let combo = |title: &str, labels: &[&str]| {
+        adw::ComboRow::builder().title(title).model(&gtk::StringList::new(labels)).build()
+    };
+    let due_row = combo("Due", &["None", "Today", "Tomorrow", "Weekend", "Next Week"]);
+    let alarm_labels: Vec<String> =
+        ["No Reminder", "In 10 Minutes", "In 30 Minutes", "In 1 Hour"].into_iter().map(str::to_owned).chain([time_label("09:00"), time_label("18:00")]).collect();
+    let alarm_row = combo("Remind Me", &alarm_labels.iter().map(String::as_str).collect::<Vec<_>>());
+    let repeat_row = combo("Repeat", &["Never", "Every Day", "Every Weekday", "Every Week", "Every Month"]);
+    // What the rows say, into `picked`; a repeat needs a day, and a timer doesn't repeat.
+    let read = {
+        let (picked, due_row, alarm_row, repeat_row) = (picked.clone(), due_row.clone(), alarm_row.clone(), repeat_row.clone());
+        move || {
+            let (timer, time) = alarms[alarm_row.selected() as usize % alarms.len()];
+            let mut due = days[due_row.selected() as usize % days.len()].clone();
+            if time.is_some() && due.is_none() {
+                due = Some(in_days(0));
             }
+            repeat_row.set_sensitive(due.is_some() && timer.is_none());
+            let repeat = if repeat_row.is_sensitive() { repeats[repeat_row.selected() as usize % repeats.len()].map(str::to_owned) } else { None };
+            picked.replace(When { due, time: time.map(str::to_owned), repeat, timer });
         }
-        let (picked, entry) = (picked.clone(), entry.clone());
-        b.connect_toggled(move |b| {
-            if b.is_active() {
-                picked.replace(value.clone());
-                // The cursor goes back to the text, so Enter still adds the task.
-                entry.grab_focus();
-            }
-        });
-        dates.append(&b);
+    };
+    read();
+    for row in [&due_row, &alarm_row, &repeat_row] {
+        let read = read.clone();
+        row.connect_selected_notify(move |_| read());
     }
+    let rows = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
+    rows.append(&due_row);
+    rows.append(&alarm_row);
+    rows.append(&repeat_row);
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(12).build();
     body.append(&entry);
-    body.append(&dates);
+    body.append(&rows);
     dialog.set_extra_child(Some(&body));
     dialog.add_responses(&[("cancel", "Cancel"), ("add", "Add")]);
     dialog.set_response_appearance("add", adw::ResponseAppearance::Suggested);
@@ -454,6 +584,47 @@ pub fn new_task(main: &Rc<Main>) {
         }
     });
     dialog.present(Some(&main.window));
+}
+
+/// Each task row on the Tasks page as "<task> | <what it says on the right>", with the section
+/// it's in first ("Up Next: …"), for driven runs.
+pub fn row_texts(main: &Main) -> Vec<String> {
+    fn walk(w: &gtk::Widget, section: &mut String, out: &mut Vec<String>) {
+        if let Some(l) = w.downcast_ref::<gtk::Label>()
+            && l.has_css_class("heading")
+            && l.parent().is_some_and(|p| p.downcast_ref::<gtk::Box>().is_some_and(|b| b.orientation() == gtk::Orientation::Vertical))
+        {
+            *section = l.label().to_string();
+        }
+        if let Some(row) = w.downcast_ref::<adw::ActionRow>() {
+            let mut when = String::new();
+            find_when(row.upcast_ref(), &mut when);
+            out.push(format!("{section}: {} | {} | {when}", row.title(), row.subtitle().unwrap_or_default()));
+            return;
+        }
+        let mut child = w.first_child();
+        while let Some(c) = child {
+            walk(&c, section, out);
+            child = c.next_sibling();
+        }
+    }
+    fn find_when(w: &gtk::Widget, out: &mut String) {
+        if let Some(l) = w.downcast_ref::<gtk::Label>()
+            && l.widget_name() == "when"
+        {
+            *out = l.label().to_string();
+        }
+        let mut child = w.first_child();
+        while let Some(c) = child {
+            find_when(&c, out);
+            child = c.next_sibling();
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(page) = main.nav.visible_page() {
+        walk(page.upcast_ref(), &mut String::new(), &mut out);
+    }
+    out
 }
 
 /// The row on the Tasks page showing the task `text`, and its checkbox (for driven runs).
@@ -479,7 +650,7 @@ pub fn find_row(main: &Main, text: &str) -> Option<(adw::ActionRow, gtk::CheckBu
 
 #[cfg(test)]
 mod tests {
-    use super::{due_label, in_days};
+    use super::{due_label, in_days, when_label};
 
     #[test]
     fn due_dates_read_relative_to_today() {
@@ -488,5 +659,14 @@ mod tests {
         assert_eq!(due_label(&in_days(-1)), ("Yesterday".into(), "error"));
         assert_eq!(due_label(&in_days(-3)), ("3 days late".into(), "error"));
         assert_eq!(due_label("not a date").0, "not a date");
+    }
+
+    #[test]
+    fn reminders_read_with_their_time() {
+        let (text, class) = when_label(&in_days(1), Some("08:00"));
+        assert!(text == "Tomorrow 8:00 AM" || text == "Tomorrow 08:00", "{text}");
+        assert_eq!(class, "");
+        // Late is late, whatever the time.
+        assert_eq!(when_label(&in_days(-2), Some("08:00")).0, "2 days late");
     }
 }

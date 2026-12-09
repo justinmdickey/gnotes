@@ -389,6 +389,50 @@ check("New Task adds to the Inbox and shows in Tasks", added.includes("Call the 
 const scoped = existsSync(f("scoped.json")) ? dump("scoped.json").list : [];
 check("a top notebook's chip shows only its tasks", scoped.includes("Lemons") && !scoped.includes("Call the vet") && !scoped.includes("Sam: write the release notes"), scoped);
 
+// Reminders: a task with a time moves up to Up Next near it, a repeat says so and moves on when
+// ticked, and the server's reminder shows as an alert whose Done ticks the task and whose Snooze
+// leaves it open.
+const at = (min) => {
+  const d = new Date(Date.now() + min * 6e4);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+const timed = await ann.note(ids.home);
+await demo.write(ann, timed, `# Routine\n- [ ] Stretch @${at(30)}\n- [ ] Water plants @${day(-3)} 08:00 every day`);
+await sleep(500);
+({ code, stderr } = await demo.runApp({
+  env: {
+    GNOTES_DRIVE: [
+      "wait-tree",
+      "open tasks",
+      "wait-task Up Next: Stretch",
+      "wait-task Water plants | Routine · Every day | 3 days late",
+      "signal " + f("upnext"),
+      "task-tick Water plants",
+      "sleep 1500",
+      "add-task Call mom|timer 0",
+      "wait-dialog Call mom",
+      "signal " + f("alerted"),
+      "respond done",
+      "sleep 1200",
+      "add-task Feed the cat|timer 0",
+      "wait-dialog Feed the cat",
+      "respond snooze",
+      "sleep 1200",
+      "quit",
+    ].join("\n"),
+  },
+}));
+check("the Reminders run ran", code === 0, { code, stderr });
+check("a timed task moves up to Up Next, and a repeat says so", existsSync(f("upnext")), stderr);
+const routine = await serverText(timed, (t) => t.includes(`@${day(1)} 08:00 every day`));
+check("ticking a repeat moves it to its next date, still open", routine.includes(`- [ ] Water plants @${day(1)} 08:00 every day`), routine);
+check("the server's reminder shows as an alert", existsSync(f("alerted")), stderr);
+const inboxId = (await ann.call("GET", "/tasks")).tasks.find((t) => t.text === "Feed the cat")?.note;
+const inbox = inboxId ? await serverText(inboxId, (t) => t.includes("- [x] Call mom")) : "";
+check("the alert's Done ticks the task", inbox.includes("- [x] Call mom"), inbox);
+check("the alert's Snooze leaves it open", inbox.includes("- [ ] Feed the cat"), inbox);
+
 // Tables and boards, drawn as widgets.
 ({ code, stderr } = await demo.runApp({
   env: {

@@ -126,8 +126,30 @@ pub struct TaskItem {
     pub done: bool,
     /// "YYYY-MM-DD", from an "@YYYY-MM-DD" in the line.
     pub due: Option<String>,
+    /// "HH:MM", 24-hour, from a time after the date: a reminder then, in local time. Absent from
+    /// servers before reminders.
+    #[serde(default)]
+    pub time: Option<String>,
+    /// "day", "weekday", "week" or "month", from "every …" after the date or time.
+    #[serde(default)]
+    pub repeat: Option<String>,
     /// The column, for a card on a kanban board.
     pub column: Option<String>,
+}
+
+/// A task whose reminder time came, as the server sends it over the websocket (server/src/reminders.rs).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct Reminder {
+    pub note: String,
+    pub line: usize,
+    pub text: String,
+    /// The note's title.
+    pub title: String,
+    pub due: Option<String>,
+    pub time: Option<String>,
+    pub repeat: Option<String>,
+    /// False for a note you can only view: it can be snoozed but not ticked.
+    pub can_tick: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -645,15 +667,35 @@ impl Api {
     }
 
     /// Ticks or unticks a task on its note's latest text; a 409 when that line changed since.
-    pub async fn toggle_task(&self, t: &TaskItem, done: bool) -> Result<()> {
-        let body = json!({ "note": t.note, "line": t.line, "text": t.text, "done": done });
-        self.post::<Value>("/tasks/toggle", body).await.map(drop)
+    /// Ticking a repeating task moves it to its next date instead, which comes back.
+    pub async fn toggle_task(&self, t: &TaskItem, done: bool) -> Result<Option<String>> {
+        self.tick(&t.note, t.line, &t.text, done).await
+    }
+
+    /// `toggle_task` by where the task is: its note, line and text. `today` is local, so a repeat
+    /// moves past this computer's today.
+    pub async fn tick(&self, note: &str, line: usize, text: &str, done: bool) -> Result<Option<String>> {
+        let today = gtk::glib::DateTime::now_local().ok().and_then(|d| d.format("%Y-%m-%d").ok()).map(|s| s.to_string());
+        let body = json!({ "note": note, "line": line, "text": text, "done": done, "today": today });
+        let v: Value = self.post("/tasks/toggle", body).await?;
+        Ok(v["next"].as_str().map(str::to_owned))
     }
 
     /// Adds a task to the end of your Inbox note, made the first time. Returns the Inbox's id.
-    pub async fn add_task(&self, text: &str, due: Option<&str>) -> Result<String> {
-        let v: Value = self.post("/tasks", json!({ "text": text, "due": due })).await?;
+    /// A time (`HH:MM`) or repeat needs a date.
+    pub async fn add_task(&self, text: &str, due: Option<&str>, time: Option<&str>, repeat: Option<&str>) -> Result<String> {
+        let v: Value = self.post("/tasks", json!({ "text": text, "due": due, "time": time, "repeat": repeat })).await?;
         Ok(v["note"].as_str().unwrap_or_default().to_owned())
+    }
+
+    /// Sends a task's reminder to you again in 10 minutes. The note doesn't change.
+    pub async fn snooze(&self, note: &str, line: usize, text: &str) -> Result<()> {
+        self.post::<Value>("/reminders/snooze", json!({ "note": note, "line": line, "text": text })).await.map(drop)
+    }
+
+    /// Tells the server this computer's time zone (an IANA name), which reminder times are in.
+    pub async fn set_time_zone(&self, tz: &str) -> Result<()> {
+        self.send::<Value>(Method::PUT, "/me/tz", Some(json!({ "tz": tz }))).await.map(drop)
     }
 
     /// Keeps a note's checkboxes out of Tasks, or lets them back in.

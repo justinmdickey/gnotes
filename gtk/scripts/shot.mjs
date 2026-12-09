@@ -4,7 +4,8 @@
 //
 // Usage: cargo build -p gnotes-server -p gnotes-gtk && node gtk/scripts/shot.mjs [options] [screen...]
 //   screens: login local local:settings home note:<title> notebook:<name> recent search:<query> shared trash
-//            share:<title> move:<title> new-notebook menu shortcuts notemenu:<title> styles:<title> scribe   (default: home note:Groceries)
+//            share:<title> move:<title> new-notebook menu shortcuts notemenu:<title> styles:<title> scribe tasks new-task
+//            reminder (a reminder's alert)   (default: home note:Groceries)
 //   --narrow | --wide     window size (default: both)
 //   --dark | --light      style (default: both)
 //   --ai                  stand-in AI services, for summary:<title> tidy:<title> editai:<title> scribe
@@ -31,6 +32,16 @@ const sam = await demo.stay(demo.sam, demo.ids.groceries, "Spinach");
 // A line Sam wrote, which Groceries marks as his.
 sam.insert("\n- [ ] Bananas", sam.text().indexOf("- [ ] Lemons") + "- [ ] Lemons".length);
 
+// Reminders to show in Tasks: one in the coming hour (Up Next), one tomorrow that repeats.
+const at = (min) => {
+  const d = new Date(Date.now() + min * 6e4);
+  const p = (n) => String(n).padStart(2, "0");
+  return [`${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, `${p(d.getHours())}:${p(d.getMinutes())}`];
+};
+const routine = await demo.ann.note(demo.ids.home);
+await demo.write(demo.ann, routine, `# Routine\n- [ ] Stretch @${at(25).join(" ")}\n- [ ] Water the plants @${at(24 * 60)[0]} 08:00 every day`);
+const reminder = { note: routine, line: 1, text: "Stretch", title: "Routine", due: at(25)[0], time: at(25)[1], repeat: null, can_tick: true };
+
 mkdirSync(out, { recursive: true });
 const saved = [];
 for (const target of targets) {
@@ -48,7 +59,9 @@ for (const target of targets) {
         env: {
           ...(target.startsWith("local")
             ? { GNOTES_LOCAL: "1", GNOTES_OPEN: target.split(":").slice(1).join(":") || "home", GNOTES_SHOT: file }
-            : { GNOTES_OPEN: openTarget, GNOTES_SHOT: file }),
+            : target === "reminder"
+              ? { GNOTES_DRIVE: ["wait-tree", `remind ${JSON.stringify(reminder)}`, "sleep 600", `shot ${file}`, "quit"].join("\n") }
+              : { GNOTES_OPEN: openTarget, GNOTES_SHOT: file }),
           ...(target === "scribe" ? { GNOTES_SHOT_DELAY: "6000" } : {}),
           ...(flag("--my-theme") ? { XDG_CONFIG_HOME: join(homedir(), ".config") } : {}),
         },

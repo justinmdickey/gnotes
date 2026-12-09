@@ -14,6 +14,7 @@ mod lists;
 mod login;
 mod markdown;
 mod noteview;
+mod reminders;
 mod settings;
 mod shot;
 mod sidebar;

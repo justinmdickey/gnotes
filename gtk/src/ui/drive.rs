@@ -11,6 +11,10 @@
 //! wait-status <status>      online, offline or connecting
 //! wait-peer <name>          <name> has the open note open too
 //! wait-list <title>        the content pane lists a row <title> (Recent, Search, …)
+//! add-task <text>|<due>|<time>|<repeat>   New Task; or <text>|timer <minutes>
+//! wait-task <text>          a Tasks row has <text> in "<section>: <task> | <under it> | <when>"
+//! remind <json>             as the server's reminder message arriving
+//! respond <id>              picks a response of the alert showing (done, snooze, open, add, …)
 //! signal <file>             creates <file>, for the script driving this to see
 //! wait-file <file>          waits for the script to create <file>
 //! sleep <ms>
@@ -409,8 +413,16 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
             }
         }
         "add-task" => {
-            let (text, due) = arg.split_once('|').map_or((arg, None), |(t, d)| (t, Some(d.to_owned())));
-            super::tasks::add(main, text.to_owned(), due);
+            // <text>|<due>|<time>|<repeat>, or <text>|timer <minutes>; all but the text optional.
+            let mut parts = arg.split('|');
+            let text = parts.next().unwrap_or_default().to_owned();
+            let mut opt = || parts.next().filter(|p| !p.is_empty()).map(str::to_owned);
+            let due = opt();
+            let when = match due.as_deref().and_then(|d| d.strip_prefix("timer ")) {
+                Some(min) => super::tasks::When { timer: min.parse().ok(), ..Default::default() },
+                None => super::tasks::When { due, time: opt(), repeat: opt(), timer: None },
+            };
+            super::tasks::add(main, text, when);
         }
         "task-tick" | "task-open" => {
             // The task row on the Tasks page whose title is `arg`.
@@ -562,6 +574,21 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
             }
         }
         "wait-summary" => until(&format!("a summary with {arg:?}"), || editor().is_some_and(|e| e.summary_text().contains(arg))).await,
+        "wait-task" => until(&format!("a task row with {arg:?}"), || super::tasks::row_texts(main).iter().any(|t| t.contains(arg))).await,
+        "remind" => match serde_json::from_str(arg) {
+            Ok(r) => super::reminders::show(main, r),
+            Err(e) => eprintln!("drive: remind: {e}"),
+        },
+        "respond" => {
+            // Picks a response of the dialog showing, as clicking its button.
+            match main.window.visible_dialog().and_then(|d| d.downcast::<adw::AlertDialog>().ok()) {
+                Some(d) if d.has_response(arg) => {
+                    d.emit_by_name::<()>("response", &[&arg]);
+                    d.force_close();
+                }
+                _ => eprintln!("drive: no dialog response {arg}"),
+            }
+        }
         "wait-dialog" => until(&format!("a dialog with {arg:?}"), || dialog_text(main).contains(arg)).await,
         "tidy" | "edit-ai" => {
             let kind = if cmd == "tidy" { super::ai::Rewrite::Tidy } else { super::ai::Rewrite::Edit };
