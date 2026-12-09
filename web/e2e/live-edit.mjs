@@ -2453,14 +2453,17 @@ try {
     await alice.keyboard.press("Backspace");
     await alice.tap(".editor header button.done");
     await alice.waitForSelector(".tabbar");
-    // The tab bar is Notes, Tasks, +, Ask, Shared; Account is your avatar at the top right of each tab.
-    check(
-      await alice.evaluate(() => [...document.querySelectorAll(".tabbar > *")].map((t) => t.textContent.trim() || "+").join(",") === "Notes,Tasks,+,Ask,Shared"),
-      "the phone tab bar is Notes, Tasks, +, Ask, Shared",
-    );
+    // The tab bar is Notes, Tasks, +, Scribe, Shared; Account is your avatar at the top right of each tab.
+    const tabs = await alice.evaluate(() => [...document.querySelectorAll(".tabbar > *")].map((t) => t.textContent.trim() || "+").join(","));
+    check(tabs === "Notes,Tasks,+,Scribe,Shared", `the phone tab bar is Notes, Tasks, +, Scribe, Shared (${tabs})`);
     // Tasks: a checkbox typed in any note shows on the Tasks tab, by due date, with where it lives.
     const today = new Date();
     const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+    // The Evernote import's checkboxes would be a second place with tasks; this starts from one.
+    await alice.evaluate(async () => {
+      const tree = await fetch("/api/tree").then((r) => r.json());
+      for (const nb of tree.notebooks.filter((n) => n.name === "evernote")) await fetch(`/api/notebooks/${nb.id}`, { method: "DELETE" });
+    });
     await alice.tap(".tabbar .compose");
     await alice.waitForFunction(() => document.activeElement?.matches(".pane.editor .cm-content[contenteditable=true]"));
     await alice.keyboard.type(`Errands\n- [ ] Return the folding table @${todayIso}`);
@@ -2477,7 +2480,8 @@ try {
       });
     const before = await errand();
     check(before.group === "Notes" && before.due === "Today" && before.where === "Errands", `a task shows under its notebook (loose notes: Notes) with its note and when it's due (${JSON.stringify(before)})`);
-    check(await alice.evaluate(() => !document.querySelector(".pane.list .chips")), "with tasks in one place only, Tasks has no chips to pick from");
+    const chips = await alice.evaluate(() => [...document.querySelectorAll(".pane.list .chips .chip")].map((c) => c.textContent.trim()).join(","));
+    check(!chips, `with tasks in one place only, Tasks has no chips to pick from (${chips})`);
     // Moved into a notebook, its tasks show under that notebook.
     await alice.evaluate(async () => {
       const tree = await fetch("/api/tree").then((r) => r.json());
@@ -2512,12 +2516,13 @@ try {
       v.dispatch({ selection: { anchor: line.to } });
       v.focus();
     });
-    await alice.waitForSelector(".bar button[aria-label='Due date']", { visible: true });
+    await alice.waitForSelector(".bar button[aria-label='Due date and reminder']", { visible: true });
     // Emulated taps don't reach the keyboard bar's buttons here (any of them), so this clicks.
-    await alice.click(".bar button[aria-label='Due date']");
-    await alice.waitForSelector("[role=menuitem] ::-p-text(Tomorrow)");
+    await alice.click(".bar button[aria-label='Due date and reminder']");
+    await alice.waitForSelector("dialog .chip ::-p-text(Tomorrow)");
     await shot("phone-due-menu-dark");
-    await alice.tap("[role=menuitem] ::-p-text(Tomorrow)");
+    await alice.tap("dialog .chip ::-p-text(Tomorrow)");
+    await alice.tap("dialog .actions ::-p-text(Done)");
     const tomorrow = new Date(Date.now() + 864e5);
     const tomorrowIso = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, "0")}-${String(tomorrow.getDate()).padStart(2, "0")}`;
     await alice.waitForFunction((d) => document.querySelector(".pane.editor .cm-content").cmTile.root.view.state.doc.toString().includes(`- [ ] Return the folding table @${d}`), { timeout: 5000 }, tomorrowIso);
@@ -2558,6 +2563,74 @@ try {
     check(await alice.evaluate(() => localStorage.getItem("gnotes.tasks.scope") === "notes"), "picking a chip shows just that place's tasks, and is remembered");
     await alice.evaluate(() => [...document.querySelectorAll(".pane.list .chips .chip")].find((c) => c.textContent.trim() === "All").click());
 
+    // Reminders. A timer from New Task lands in Up Next with a countdown.
+    const newTask = async (text, ...chips) => {
+      await alice.$eval(".pane.list .headerbar button[aria-label='New task']", (b) => b.click());
+      await alice.waitForFunction(() => document.activeElement?.matches("dialog input[aria-label=Task]"), { timeout: 5000 });
+      await alice.keyboard.type(text);
+      for (const chip of chips) await alice.evaluate((label) => [...document.querySelectorAll("dialog .chip")].find((c) => c.textContent.trim() === label).click(), chip);
+    };
+    await newTask("Steep the tea", "In 10 min");
+    check(await alice.evaluate(() => document.querySelector("dialog .summary")?.textContent.includes("Reminds you in 10 minutes")), "picking a timer says when it will remind you");
+    await shot("phone-new-timer-dark");
+    await alice.keyboard.press("Enter");
+    // The first task with a time offers notifications, once.
+    await alice.waitForSelector("dialog ::-p-text(Get reminders on this phone?)", { timeout: 5000 });
+    await shot("phone-ask-push-dark");
+    await alice.tap("dialog ::-p-text(Not Now)");
+    await closed(alice);
+    check(await alice.evaluate(() => localStorage.getItem("gnotes.reminders.asked") === "1"), "the first task with a time offers notifications, and only once");
+    await alice.waitForFunction(
+      () => {
+        const head = [...document.querySelectorAll(".pane.list .group-title")].find((h) => h.textContent.includes("Up Next"));
+        const row = head?.nextElementSibling?.querySelector(".task");
+        return row?.querySelector(".text").textContent === "Steep the tea" && /^(\d+ min|\d+:\d\d)$/.test(row.querySelector(".due.pill")?.textContent.trim() ?? "");
+      },
+      { timeout: 5000 },
+    );
+    check(true, "a timer shows in Up Next with a countdown");
+    await shot("phone-up-next-dark");
+    // A repeat ticked from Tasks stays open and moves to its next date.
+    await newTask("Water the plants", "Tomorrow", "Daily");
+    await alice.keyboard.press("Enter");
+    await closed(alice);
+    const plants = () => alice.evaluate(() => fetch("/api/tasks").then((r) => r.json()).then((r) => r.tasks.find((t) => t.text === "Water the plants")));
+    await alice.waitForFunction(() => [...document.querySelectorAll(".pane.list .task")].some((t) => t.textContent.includes("Water the plants") && t.querySelector(".where").textContent.includes("Every day")), { timeout: 5000 });
+    check((await plants()).repeat === "day", "a repeat from New Task is written in the line and shows on its row");
+    await alice.evaluate(() => [...document.querySelectorAll(".pane.list .task")].find((t) => t.textContent.includes("Water the plants")).querySelector(".box").click());
+    const after = new Date(Date.now() + 2 * 864e5);
+    const afterIso = `${after.getFullYear()}-${String(after.getMonth() + 1).padStart(2, "0")}-${String(after.getDate()).padStart(2, "0")}`;
+    await alice.waitForFunction(async (d) => (await fetch("/api/tasks").then((r) => r.json())).tasks.some((t) => t.text === "Water the plants" && t.due === d && !t.done), { timeout: 5000, polling: 200 }, afterIso);
+    check(await alice.evaluate(() => document.querySelector(".toast")?.textContent.startsWith("Next:")), "ticking a repeat keeps it open, moves it to its next date, and says when");
+    // A reminder that comes due while the app is open shows as a card until it's dealt with.
+    const dueNow = (text) =>
+      alice.evaluate(async (text) => {
+        const d = new Date(Date.now() - 6e4);
+        const p = (n) => String(n).padStart(2, "0");
+        const body = { text, due: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, time: `${p(d.getHours())}:${p(d.getMinutes())}` };
+        await fetch("/api/tasks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      }, text);
+    await dueNow("Move the car");
+    await alice.waitForSelector(".reminder-alert", { timeout: 10000 });
+    check(await alice.evaluate(() => /Move the car.*Inbox/.test(document.querySelector(".reminder-alert").textContent)), "a reminder that comes due shows in the open app, with its note");
+    await shot("phone-reminder-alert-dark");
+    await alice.tap(".reminder-alert .snooze");
+    await alice.waitForFunction(() => !document.querySelector(".reminder-alert") && document.querySelector(".toast")?.textContent.includes("Snoozed"), { timeout: 5000 });
+    check(true, "Snooze puts it away for 10 minutes");
+    await dueNow("Feed the cat");
+    await alice.waitForFunction(() => document.querySelector(".reminder-alert")?.textContent.includes("Feed the cat"), { timeout: 10000 });
+    await alice.tap(".reminder-alert .suggested");
+    await alice.waitForFunction(async () => (await fetch("/api/tasks").then((r) => r.json())).tasks.some((t) => t.text === "Feed the cat" && t.done), { timeout: 5000, polling: 200 });
+    check(await alice.evaluate(() => !document.querySelector(".reminder-alert")), "Done on a reminder ticks its task");
+    // Nothing left to come due later in the run.
+    await alice.evaluate(async () => {
+      const { tasks } = await fetch("/api/tasks").then((r) => r.json());
+      for (const t of tasks.filter((t) => t.time && !t.done))
+        await fetch("/api/tasks/toggle", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ note: t.note, line: t.line, text: t.text, done: true }) });
+    });
+    await alice.waitForFunction(() => ![...document.querySelectorAll(".pane.list .group-title")].some((h) => h.textContent.includes("Up Next")), { timeout: 5000 });
+    await alice.waitForFunction(() => !document.querySelector(".toast"), { timeout: 15000 });
+
     // A list note can keep its checkboxes out of Tasks, from its actions; Tasks says some are hidden.
     await alice.evaluate(() => [...document.querySelectorAll(".pane.list .task .what")].find((b) => b.textContent.includes("Return the folding table")).click());
     await alice.waitForSelector(".pane.editor .cm-content");
@@ -2597,6 +2670,10 @@ try {
     await shot("phone-account-dark");
     check(await alice.evaluate(() => ![...document.querySelectorAll(".tab-page h2")].some((h) => h.textContent === "Account")), "Account's title isn't repeated as its first group's");
     check(await alice.evaluate(() => ![...document.querySelectorAll(".tab-page li")].some((li) => li.textContent.includes("Trash"))), "Account no longer has a Trash entry");
+    check(
+      await alice.evaluate(() => [...document.querySelectorAll(".tab-page li")].some((li) => li.textContent.includes("Notifications on this phone") && li.querySelector("[role=switch]"))),
+      "Account has a switch for notifications on this phone",
+    );
     // The name is an entry row: its pencil puts the cursor in it, and Save appears once it changes.
     await alice.tap(".tab-page .entry-row .edit");
     check(await alice.evaluate(() => document.activeElement?.id === "display-name"), "the pencil on the Name row puts the cursor in it");
