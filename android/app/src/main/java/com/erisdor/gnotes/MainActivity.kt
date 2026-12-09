@@ -22,6 +22,16 @@ import com.erisdor.gnotes.ui.GnotesTheme
 class MainActivity : ComponentActivity() {
     private val askLocalNetwork = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    override fun onStart() {
+        super.onStart()
+        (application as App).container.updates.apply { onAppForeground(); checkIfDue() }
+    }
+
+    override fun onStop() {
+        (application as App).container.updates.onAppBackground()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)

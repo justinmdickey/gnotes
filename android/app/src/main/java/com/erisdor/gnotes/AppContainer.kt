@@ -8,16 +8,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import com.erisdor.gnotes.update.*
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 /** Lazy singletons, built once by [App]. No DI framework. */
-class AppContainer(context: Context, cipher: SecretCipher = KeystoreCipher()) {
+class AppContainer(context: Context, private val cipher: SecretCipher = KeystoreCipher()) {
     /** Outlives screens: note saves started on the way out must finish. */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     val http: OkHttpClient by lazy {
         OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+    }
+    /** Debug builds have another application id, so a release APK could not update them: the updater stays off there. */
+    val updates: UpdateManager by lazy {
+        UpdateManager(
+            source = ForgejoUpdateSource(http), prefs = DataStoreUpdatePrefs(context.applicationContext, cipher),
+            installer = PackageInstallerApkInstaller(context.applicationContext),
+            currentVersion = BuildConfig.VERSION_NAME, cacheDir = context.applicationContext.cacheDir,
+            scope = appScope, enabled = !BuildConfig.DEBUG,
+        )
     }
     val api by lazy { GnotesApi(http) }
     val sessionStore = SessionStore(context.applicationContext, cipher)

@@ -49,6 +49,7 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
             onOpenFolder = { push("f:$it") },
             onOpenNote = { push("n:$it") },
             onSignOut = { scope.launch { container.signOut() } },
+            updates = container.updates,
         )
     }
 }

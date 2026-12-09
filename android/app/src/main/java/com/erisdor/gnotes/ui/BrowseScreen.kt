@@ -17,13 +17,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.erisdor.gnotes.BuildConfig
 import com.erisdor.gnotes.data.TreeLogic
+import com.erisdor.gnotes.update.UpdateManager
+import com.erisdor.gnotes.update.UpdateState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BrowseScreen(
     vm: BrowseViewModel, folder: String?, displayName: String, baseUrl: String,
     onBack: () -> Unit, onOpenFolder: (String) -> Unit, onOpenNote: (String) -> Unit, onSignOut: () -> Unit,
+    updates: UpdateManager,
 ) {
     val tree by vm.tree.collectAsState()
     val snackbar = remember { SnackbarHostState() }
@@ -35,6 +39,8 @@ fun BrowseScreen(
     val notes = TreeLogic.notes(tree.notes, folder)
     var menu by remember { mutableStateOf(false) }
     var newBook by remember { mutableStateOf(false) }
+    var showUpdates by remember { mutableStateOf(false) }
+    val updateState by updates.state.collectAsState()
     val title = crumbs.lastOrNull()?.name ?: "Notes"
 
     Scaffold(
@@ -66,6 +72,10 @@ fun BrowseScreen(
                         Avatar(displayName, onClick = { menu = true })
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Column { Text(displayName); Text(baseUrl, style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg) } }, onClick = { menu = false }, enabled = false)
+                            DropdownMenuItem(
+                                text = { Text(if (updateState is UpdateState.Available) "Update available" else "Check for updates") },
+                                onClick = { menu = false; showUpdates = true; updates.checkNow() },
+                            )
                             DropdownMenuItem(text = { Text("Sign out") }, onClick = { menu = false; onSignOut() })
                         }
                     }
@@ -101,6 +111,8 @@ fun BrowseScreen(
             }
         }
     }
+
+    if (showUpdates) UpdateDialog(updates, onDismiss = { showUpdates = false })
 
     if (newBook) NameDialog("New notebook", onDismiss = { newBook = false }) { name ->
         newBook = false
