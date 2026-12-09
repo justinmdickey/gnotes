@@ -514,6 +514,10 @@ struct Task {
     done: bool,
     /// `YYYY-MM-DD`, from an `@YYYY-MM-DD` in the line.
     due: Option<String>,
+    /// `HH:MM`, 24-hour, from a time after the date: a reminder then, in the reader's own time zone.
+    time: Option<String>,
+    /// `day`, `weekday`, `week` or `month`, from `every …` after the date or time.
+    repeat: Option<String>,
     /// The column, for a card on a kanban board.
     column: Option<String>,
 }
@@ -537,6 +541,8 @@ async fn list_tasks(State(state): State<AppState>, key: KeyUser, Query(q): Query
                 text: t.text,
                 done: t.done,
                 due: t.due,
+                time: t.time,
+                repeat: t.repeat,
                 column: t.column,
             })
             .collect(),
@@ -548,10 +554,12 @@ async fn list_tasks(State(state): State<AppState>, key: KeyUser, Query(q): Query
 struct NewTask {
     text: String,
     due: Option<String>,
+    time: Option<String>,
+    repeat: Option<String>,
 }
 
-/// `POST /v1/tasks {text, due?}`: adds a task to the end of your Inbox note, making it if needed.
+/// `POST /v1/tasks {text, due?, time?, repeat?}`: adds a task to the end of your Inbox note, making it if needed.
 async fn add_task(State(state): State<AppState>, key: KeyUser, Body(body): Body<NewTask>) -> ApiResult<Json<Note>> {
-    let id = tasks::add(&state, &key.user.id, &body.text, body.due.as_deref()).await?;
+    let id = tasks::add_when(&state, &key.user.id, &body.text, body.due.as_deref(), body.time.as_deref(), body.repeat.as_deref()).await?;
     Ok(Json(load_note(&state, &key.user.id, &id).await?))
 }

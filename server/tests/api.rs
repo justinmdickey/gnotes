@@ -2826,7 +2826,7 @@ async fn tasks_follow_sharing_and_tick_live() {
 
     // Notes from before the index existed are indexed once at startup.
     sqlx::query("DELETE FROM note_tasks").execute(&server.state.db).await.unwrap();
-    sqlx::query("DELETE FROM settings WHERE key = 'tasks_backfilled'").execute(&server.state.db).await.unwrap();
+    sqlx::query("DELETE FROM settings WHERE key = 'tasks_backfilled_2'").execute(&server.state.db).await.unwrap();
     drop(ws);
     tokio::time::sleep(Duration::from_millis(100)).await;
     server.task.abort();
@@ -2834,6 +2834,95 @@ async fn tasks_follow_sharing_and_tick_live() {
     let server = start(&dir).await;
     let alice = login(&server.base, "alice").await;
     assert_eq!(tasks(&alice).await.len(), 1);
+}
+
+#[tokio::test]
+async fn reminders_fire_once_for_everyone_who_sees_them() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let bob = user(&server, "bob").await;
+    let agent = Agent::new(&alice, "write").await;
+    use reqwest::Method as M;
+    let clock = |minutes: i64| {
+        let t = jiff::Timestamp::now().checked_add(jiff::SignedDuration::from_mins(minutes)).unwrap().to_zoned_datetime(jiff::tz::TimeZone::UTC);
+        (t.strftime("%Y-%m-%d").to_string(), t.strftime("%H:%M").to_string())
+    };
+
+    assert_eq!(alice.send(M::PUT, "/me/tz", json!({ "tz": "Mars/Olympus" })).await.status(), 400);
+    alice.send(M::PUT, "/me/tz", json!({ "tz": "UTC" })).await;
+    let mut ws = alice.ws().await;
+
+    // A time that has come fires at once, over the websocket; one an hour off waits.
+    let (day, now) = clock(-1);
+    let (later_day, later) = clock(60);
+    let inbox = alice.post("/tasks", json!({ "text": "Tea", "due": day, "time": now })).await["note"].as_str().unwrap().to_owned();
+    alice.post("/tasks", json!({ "text": "Bins", "due": later_day, "time": later })).await;
+    let fired = ws.control("reminder").await;
+    assert_eq!((fired["text"].as_str(), fired["note"].as_str(), fired["can_tick"].as_bool()), (Some("Tea"), Some(inbox.as_str()), Some(true)));
+    assert_eq!(fired["time"], now.as_str());
+    let listed = tasks(&alice).await;
+    assert_eq!((listed[0]["text"].as_str(), listed[0]["time"].as_str()), (Some("Tea"), Some(now.as_str())));
+    assert_eq!(alice.send(M::POST, "/tasks", json!({ "text": "x", "time": "14:30" })).await.status(), 400, "a time needs a date");
+    assert_eq!(alice.send(M::POST, "/tasks", json!({ "text": "x", "due": day, "time": "25:00" })).await.status(), 400);
+
+    // Someone it's shared with gets it once their app says where they are; a viewer can't tick it.
+    // Alice doesn't get it twice.
+    alice.post("/shares", json!({ "resource_type": "note", "resource_id": inbox, "username": "bob", "role": "viewer" })).await;
+    let mut bob_ws = bob.ws().await;
+    bob.send(M::PUT, "/me/tz", json!({ "tz": "UTC" })).await;
+    let fired = bob_ws.control("reminder").await;
+    assert_eq!((fired["text"].as_str(), fired["can_tick"].as_bool()), (Some("Tea"), Some(false)));
+    gnotes_server::reminders::round(&server.state).await.unwrap();
+    let sent: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM reminders_sent").fetch_one(&server.state.db).await.unwrap();
+    assert_eq!(sent, 2);
+
+    // Snooze sends it again later, to the snoozer only, and leaves the note alone.
+    let before = agent.ok(M::GET, &format!("/notes/{inbox}"), None).await["text"].clone();
+    let res = alice.send(M::POST, "/reminders/snooze", json!({ "note": inbox, "line": 1, "text": "Tea", "minutes": 0 })).await;
+    assert_eq!(res.status(), 400);
+    alice.post("/reminders/snooze", json!({ "note": inbox, "line": 1, "text": "Tea" })).await;
+    sqlx::query("UPDATE reminder_snoozes SET due_at = 0").execute(&server.state.db).await.unwrap();
+    gnotes_server::reminders::round(&server.state).await.unwrap();
+    assert_eq!(ws.control("reminder").await["text"], "Tea");
+    assert_eq!(agent.ok(M::GET, &format!("/notes/{inbox}"), None).await["text"], before);
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM reminder_snoozes").fetch_one(&server.state.db).await.unwrap();
+    assert_eq!(left, 0);
+    let stranger = user(&server, "carol").await;
+    assert_eq!(stranger.send(M::POST, "/reminders/snooze", json!({ "note": inbox, "line": 1, "text": "Tea" })).await.status(), 404);
+
+    // Ticking a repeat moves it past the ticker's today and leaves it open.
+    let note = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    agent.ok(M::PATCH, &format!("/notes/{note}"), Some(json!({ "text": "Chores\n- [ ] Bins @2026-12-01 19:00 every week" }))).await;
+    let res = alice.post("/tasks/toggle", json!({ "note": note, "line": 1, "text": "Bins", "done": true, "today": "2026-12-10" })).await;
+    assert_eq!(res["next"], "2026-12-15");
+    assert_eq!(agent.ok(M::GET, &format!("/notes/{note}"), None).await["text"], "Chores\n- [ ] Bins @2026-12-15 19:00 every week");
+    let api = agent.ok(M::GET, "/tasks?done=false", None).await;
+    let bins = api.as_array().unwrap().iter().find(|t| t["note_id"] == note.as_str()).unwrap().clone();
+    assert_eq!((bins["time"].as_str(), bins["repeat"].as_str()), (Some("19:00"), Some("week")));
+}
+
+#[tokio::test]
+async fn devices_turn_push_on_and_off() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    use reqwest::Method as M;
+    let key = alice.get("/push/key").await["key"].as_str().unwrap().to_owned();
+    assert_eq!(key.len(), 87, "a 65-byte public key, base64url");
+    assert_eq!(alice.get("/push/key").await["key"], key.as_str(), "the same key every time");
+
+    // A real browser key, from RFC 8291.
+    let p256dh = "BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4";
+    let sub = |endpoint: &str, p256dh: &str| json!({ "endpoint": endpoint, "keys": { "p256dh": p256dh, "auth": "BTBZMqHH6r4Tts7J_aSIgg" } });
+    assert_eq!(alice.send(M::POST, "/push/subscribe", sub("http://push.example.com/x", p256dh)).await.status(), 400);
+    assert_eq!(alice.send(M::POST, "/push/subscribe", sub("https://push.example.com/x", "nope")).await.status(), 400);
+    alice.post("/push/subscribe", sub("https://push.example.com/x", p256dh)).await;
+    alice.post("/push/subscribe", sub("https://push.example.com/x", p256dh)).await;
+    let count = || async { sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM push_subs").fetch_one(&server.state.db).await.unwrap() };
+    assert_eq!(count().await, 1);
+    alice.post("/push/unsubscribe", json!({ "endpoint": "https://push.example.com/x" })).await;
+    assert_eq!(count().await, 0);
 }
 
 #[tokio::test]

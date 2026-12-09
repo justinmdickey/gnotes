@@ -35,7 +35,7 @@ A key acts as you: it sees what you see, including notes and notebooks shared wi
 | `DELETE /notes/{id}` | Move a note you own to the trash (restorable for 30 days) |
 | `GET /search?q=` | Notes that match, best first. Query: `mode` (`words` or `meaning`), `limit` (20, max 50) |
 | `GET /tasks` | Checkbox lines in every note you can see, by due date. Query: `done` (`true` or `false`), `due_before` (`YYYY-MM-DD`) |
-| `POST /tasks` | Add `{ "text", "due"? }` as a task at the end of your Inbox note (made the first time); answers with the note |
+| `POST /tasks` | Add `{ "text", "due"?, "time"?, "repeat"? }` as a task at the end of your Inbox note (made the first time); answers with the note |
 
 Leave out `notebook_id` to work at the top level. On `PATCH`, `"notebook_id": null` moves a note to the top level, and `"parent_id": null` a notebook.
 
@@ -108,12 +108,14 @@ curl -H "Authorization: Bearer $KEY" "$GNOTES/api/v1/search?q=deploy+checklist"
 
 A task is any checkbox line in a note: `- [ ] Call the plumber @2026-10-20`, kanban cards included. `GET /tasks` lists them from every note you can see, soonest due first, with the note they're in and the line they're on. `due` comes from an `@YYYY-MM-DD` in the line and is left out of `text`; `column` is the board column for a card. To tick one, change the note's text: read it, change `- [ ]` to `- [x]` on that line, and `PATCH` it with the version you read.
 
+A time right after the date makes the task a reminder: `- [ ] Call the plumber @2026-10-20 14:30` has `"time": "14:30"`, 24-hour, in the reader's own time zone. `every day`, `every weekday`, `every week` or `every month` after the date or time makes it repeat (`"repeat": "week"`); ticking a repeating task in the app moves its date to the next one and leaves it open. A client that shows notifications itself can schedule them from `due` and `time`.
+
 ```sh
 curl -H "Authorization: Bearer $KEY" "$GNOTES/api/v1/tasks?done=false&due_before=2026-10-21"
 ```
 
 ```json
-[{ "note_id": "019a…", "note_title": "Garage", "notebook_id": "019a…", "line": 3, "text": "Call the plumber", "done": false, "due": "2026-10-20", "column": null }]
+[{ "note_id": "019a…", "note_title": "Garage", "notebook_id": "019a…", "line": 3, "text": "Call the plumber", "done": false, "due": "2026-10-20", "time": "14:30", "repeat": null, "column": null }]
 ```
 
 ## Errors

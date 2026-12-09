@@ -16,6 +16,8 @@ pub mod links;
 pub mod live;
 pub mod pdftext;
 pub mod perms;
+pub mod push;
+pub mod reminders;
 pub mod rooms;
 pub mod search;
 pub mod semantic;
@@ -251,6 +253,11 @@ pub fn router(state: AppState) -> Router {
         .route("/tags/{*tail}", get(tags::tag_notes))
         .route("/tasks", get(tasks::list).post(tasks::create))
         .route("/tasks/toggle", post(tasks::toggle))
+        .route("/reminders/snooze", post(reminders::snooze))
+        .route("/me/tz", axum::routing::put(reminders::set_tz))
+        .route("/push/key", get(push::public_key))
+        .route("/push/subscribe", post(push::subscribe))
+        .route("/push/unsubscribe", post(push::unsubscribe))
         .route("/search/meaning", get(semantic::search))
         .route("/ask", post(ask::ask))
         .route("/ask/undo", post(ask::undo))
@@ -317,11 +324,12 @@ pub async fn build(config: Config) -> anyhow::Result<AppState> {
     Ok(state)
 }
 
-/// Runs until the listener fails. Also purges old trash hourly and keeps the Markdown copies and
-/// semantic search embeddings.
+/// Runs until the listener fails. Also purges old trash hourly, keeps the Markdown copies and
+/// semantic search embeddings, and sends reminders.
 pub async fn serve(state: AppState, listener: tokio::net::TcpListener) -> anyhow::Result<()> {
     export::spawn(state.clone());
     semantic::spawn(state.clone());
+    reminders::spawn(state.clone());
     let db = state.db.clone();
     let data_dir = state.config.data_dir.clone();
     let exporter = state.export.clone();

@@ -56,6 +56,9 @@ pub fn control(value: serde_json::Value) -> Message {
 pub struct Hub {
     next_id: AtomicU64,
     conns: std::sync::Mutex<HashMap<u64, (String, Tx)>>,
+    /// Wakes the reminder loop (`reminders.rs`) when tasks change, so a reminder set for now
+    /// fires at once instead of on its next round.
+    pub tasks_moved: tokio::sync::Notify,
 }
 
 impl Hub {
@@ -78,8 +81,18 @@ impl Hub {
         self.conns.lock().unwrap().remove(&id);
     }
 
+    /// Sends `msg` to every live connection `user_id` has.
+    pub fn send_user(&self, user_id: &str, msg: Message) {
+        for (owner, tx) in self.conns.lock().unwrap().values() {
+            if owner == user_id {
+                let _ = tx.send(msg.clone());
+            }
+        }
+    }
+
     /// Tells every client to refetch /tasks, like `tree_changed`.
     pub fn tasks_changed(&self) {
+        self.tasks_moved.notify_one();
         let msg = control(json!({ "t": "tasks_changed" }));
         for (_, tx) in self.conns.lock().unwrap().values() {
             let _ = tx.send(msg.clone());

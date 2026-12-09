@@ -37,6 +37,12 @@ tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"]
 zip = { version = "8.6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 quick-xml = "0.42.0"
 htmd = "0.7.0"
+# Web Push: encrypts each reminder for its browser (RFC 8291) and signs the VAPID token (RFC 8292).
+p256 = { version = "0.14", features = ["ecdh", "ecdsa"] }
+aes-gcm = "0.11"
+hkdf = "0.13"
+# Reminder times are wall-clock times in each person's own time zone; the zone rules ship inside the binary.
+jiff = { version = "1.1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 md-5 = "0.11.0"
 
 [dev-dependencies]
