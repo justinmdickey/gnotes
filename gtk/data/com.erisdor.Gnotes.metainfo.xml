@@ -30,6 +30,11 @@
     <control>keyboard</control>
   </supports>
   <releases>
+    <release version="2.2.0" date="2026-12-09">
+      <description>
+        <p>Reminders: a task can have a time, a timer or a repeat. Tasks shows what's coming in an Up Next group with a countdown, and a reminder pops up when it's due, with a desktop notification when the window is in the back, offering Done, Snooze and Open Note. Ticking a repeating task moves it to its next date.</p>
+      </description>
+    </release>
     <release version="2.0.2" date="2026-12-07">
       <description>
         <p>In a shared note, someone typing right where your cursor is no longer pushes it along. Your own other windows and devices no longer show your name above your cursor; only other people do.</p>
