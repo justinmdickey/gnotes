@@ -22,6 +22,7 @@ jobs:
       GRADLE_CI: -Dorg.gradle.jvmargs=-Xmx2g -Dorg.gradle.workers.max=3 -Dorg.gradle.parallel=true -Dorg.gradle.caching=true --console=plain
     steps:
       - name: Refuse to run without the signing key
+        working-directory: /tmp   # the workspace does not exist before checkout
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
