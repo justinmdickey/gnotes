@@ -1,0 +1,77 @@
+# Android CI (Forgejo Actions): tests + debug APK + the MINIFIED release variant on every push to main and every PR
+# that touches android/. The server image workflow (docker-build.yml) only runs on v*.*.* tags and is unrelated.
+# The release assemble (unsigned: no secrets in CI) is the point: R8 must run on every push, or crashes ship (references/r8-and-release-checks.md).
+name: android-ci
+
+on:
+  pull_request:
+    paths: ["android/**", ".forgejo/workflows/android-*.yml"]
+  push:
+    branches: [main]
+    paths: ["android/**", ".forgejo/workflows/android-*.yml"]
+
+# A newer push to the same branch or PR supersedes the running build.
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:   # keep the job name "build": release.yml looks for a green job with this name for the tagged commit
+    runs-on: ubuntu-latest # label only; the container below replaces the image
+    timeout-minutes: 40
+    container: ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31
+    env:
+      # The one-job runner pod has 6 GiB (peak ~4.1 GiB measured for this build). On a 4 GiB runner use -Xmx1536m, workers.max=2, parallel=false.
+      GRADLE_CI: -Dorg.gradle.jvmargs=-Xmx2g -Dorg.gradle.workers.max=3 -Dorg.gradle.parallel=true -Dorg.gradle.caching=true --console=plain
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - name: Node for JS actions (image has none; apt's is too old)
+        run: |
+          curl -fsSL https://nodejs.org/dist/v22.23.5/node-v22.23.5-linux-x64.tar.xz \
+            | tar xJ -C /usr/local --strip-components=1
+          node --version
+      - uses: actions/checkout@v4
+      - run: ci/setup.sh
+      - uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository/org/robolectric
+          # one entry per dependency set, not per commit (the cache volume is small)
+          key: gradle-${{ hashFiles('android/gradle/libs.versions.toml', 'android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
+      - run: java -version && ./gradlew --version
+      - run: ci/gradle-retry.sh $GRADLE_CI testDebugUnitTest
+      - run: ci/gradle-retry.sh $GRADLE_CI assembleDebug
+      # Own Gradle invocation so R8 shrinking is exercised on every push.
+      - name: Assemble the minified release variant
+        run: ci/gradle-retry.sh $GRADLE_CI assembleRelease
+      - name: R8 kept what is created by name
+        run: |
+          # List every class the system/a library instantiates by name. See templates/scripts/check-release-dex.sh.
+          scripts/check-release-dex.sh app/build/outputs/apk/release app/build/outputs/mapping/release/seeds.txt \
+            "com/erisdor/gnotes/MainActivity" "com/erisdor/gnotes/App" "com/erisdor/gnotes/update/UpdateInstallReceiver"
+          # strings the updater looks up at run time must survive R8 too
+          APK=$(ls "$PWD"/app/build/outputs/apk/release/*.apk | head -1); D=$(mktemp -d)
+          if command -v unzip >/dev/null; then unzip -q -o "$APK" 'classes*.dex' -d "$D"; else (cd "$D" && jar xf "$APK"); fi
+          for N in "api/v1/repos/" "justin/gnotes" "application/vnd.android.package-archive" "UPDATE_STATUS"; do
+            grep -aqF "$N" "$D"/classes*.dex || { echo "release dex lost: $N"; exit 1; }
+          done
+      - uses: https://code.forgejo.org/forgejo/upload-artifact@v4
+        with:
+          name: debug-apk
+          path: android/app/build/outputs/apk/debug/*.apk
+      - uses: https://code.forgejo.org/forgejo/upload-artifact@v4
+        if: always()
+        with:
+          name: reports
+          path: |
+            android/app/build/reports/**
+            android/app/build/outputs/mapping/release/**
+          if-no-files-found: ignore
+      - if: always()
+        run: echo "memory.peak=$(cat /sys/fs/cgroup/memory.peak) bytes"

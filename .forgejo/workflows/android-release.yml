@@ -1,0 +1,147 @@
+# Android release (Forgejo Actions): push a tag android-vX.Y.Z -> signed APK + .sha256 attached to a Forgejo release (notes = the
+# tag message). The server's v*.*.* tags build the Docker image instead (docker-build.yml) and never match this workflow.
+# The in-app updater looks for "gnotes-*.apk" on android-v* releases. Secrets live in the repo settings, never in git:
+# ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_PASSWORD, ANDROID_KEY_ALIAS.
+# Pin the image by digest after checking it still exists; build-tools version must match what ci/setup.sh installs.
+name: android-release
+
+on:
+  push:
+    tags: ["android-v*.*.*"]
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # One job at a time on the 6 GiB runner pod; the Gradle memory flags below match android-ci.yml.
+    defaults:
+      run:
+        working-directory: android
+    container: ghcr.io/cirruslabs/android-sdk:36@sha256:f9b3ea9ed2b5fc9522adae82c7b4622ab7aa54207ef532c8e615a347dca08f31
+    env:
+      GRADLE_CI: -Dorg.gradle.jvmargs=-Xmx2g -Dorg.gradle.workers.max=3 -Dorg.gradle.parallel=true -Dorg.gradle.caching=true --console=plain
+    steps:
+      - name: Refuse to run without the signing key
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set +x
+          [ -n "$ANDROID_KEYSTORE_B64" ] || { echo "ANDROID_KEYSTORE_B64 is empty; refusing to ship an unsigned build"; exit 1; }
+          [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] \
+            || { echo "a signing secret is empty"; exit 1; }
+      - name: Node for JS actions (image has none; apt's is too old)
+        run: |
+          curl -fsSL https://nodejs.org/dist/v22.23.5/node-v22.23.5-linux-x64.tar.xz \
+            | tar xJ -C /usr/local --strip-components=1
+          node --version
+      - uses: actions/checkout@v4
+      - run: ci/setup.sh
+      - uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository/org/robolectric
+          key: gradle-${{ hashFiles('android/gradle/libs.versions.toml', 'android/**/*.gradle.kts', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-
+      - run: java -version && ./gradlew --version
+      # A tag is normally pushed on a main commit CI has already tested; don't test it twice. If the lookup fails
+      # or finds no green build for this exact commit, run the tests here.
+      - name: Did CI already pass for this commit?
+        id: tested
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+        run: |
+          set -u
+          OK=$(curl -sf -H "Authorization: token $TOKEN" "$API/actions/tasks?limit=50" | node -e '
+            let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{try{const r=JSON.parse(d).workflow_runs||[];
+            console.log(r.some(t=>t.head_sha===process.env.GITHUB_SHA&&t.name==="build"&&t.status==="success")?"yes":"no")}catch(e){console.log("no")}})') || OK=no
+          echo "CI already green for $GITHUB_SHA: $OK"
+          echo "green=$OK" >> "$GITHUB_OUTPUT"
+      - if: steps.tested.outputs.green != 'yes'
+        run: ci/gradle-retry.sh $GRADLE_CI testDebugUnitTest
+      - name: Build signed release APK
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -eu
+          set +x
+          VERSION="${GITHUB_REF_NAME#android-v}"
+          CORE="${VERSION%%[-+]*}"
+          MAJOR="${CORE%%.*}"; REST="${CORE#*.}"
+          MINOR="${REST%%.*}"; PATCH="${REST#*.}"
+          CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+          KS="$(mktemp -d)/release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$KS"
+          echo "KS=$KS" >> "$GITHUB_ENV"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "MAJOR=$MAJOR" >> "$GITHUB_ENV"
+          ANDROID_KEYSTORE_FILE="$KS" ci/gradle-retry.sh $GRADLE_CI assembleRelease -PversionName="$VERSION" -PversionCode="$CODE"
+      - name: Verify signature and package
+        run: |
+          set -eu
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          CERTS=$("$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$APK")
+          echo "$CERTS"
+          if echo "$CERTS" | grep -q "CN=Android Debug"; then echo "debug-signed APK, refusing"; exit 1; fi
+          mkdir -p dist
+          cp "$APK" "dist/gnotes-$VERSION.apk"
+          (cd dist && sha256sum "gnotes-$VERSION.apk" > "gnotes-$VERSION.apk.sha256")
+          ls -l dist
+      - name: Create the release and upload assets
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+        run: |
+          set -eu
+          TAG="$GITHUB_REF_NAME"
+          APK="dist/gnotes-$VERSION.apk"
+          SIZE=$(du -h "$APK" | cut -f1)
+          SHA=$(cut -d' ' -f1 "$APK.sha256")
+          PRE=false  # 0.x releases must not be prereleases: releases/latest and the in-app updater skip those
+          # Release notes = the annotated tag's message (checkout may leave a stripped tag, so refetch it)
+          git config --global --add safe.directory "$GITHUB_WORKSPACE" || true
+          git fetch --force --no-tags origin "refs/tags/$TAG:refs/tags/$TAG" >/dev/null 2>&1 || true
+          NOTES=$(git tag -l --format='%(contents)' "$TAG" | sed '/^-----BEGIN PGP/,$d')
+          export TAG PRE SIZE SHA VERSION NOTES
+          BODY=$(node -e '
+            const e = process.env;
+            process.stdout.write(JSON.stringify({
+              tag_name: e.TAG, name: e.TAG, prerelease: e.PRE === "true",
+              body: (e.NOTES.trim() ? e.NOTES.trim() + "\n\n---\n" : "Gnotes for Android " + e.VERSION + "\n\n") +
+                "APK size: " + e.SIZE + "\nsha256: `" + e.SHA + "`\n"
+            }));')
+          # find-or-create: a re-run of the same tag reuses its release
+          CODE=$(curl -s -o rel.json -w '%{http_code}' -H "Authorization: token $TOKEN" "$API/releases/tags/$TAG")
+          if [ "$CODE" != "200" ]; then
+            CODE=$(curl -s -o rel.json -w '%{http_code}' -X POST -H "Authorization: token $TOKEN" \
+              -H 'Content-Type: application/json' -d "$BODY" "$API/releases")
+            [ "$CODE" = "201" ] || { echo "create release failed: HTTP $CODE"; cat rel.json; exit 1; }
+          fi
+          ID=$(node -e 'process.stdout.write(String(JSON.parse(require("fs").readFileSync("rel.json","utf8")).id))')
+          # the parallel linux job may have created the release first with a bare body; (re)write the notes
+          curl -s -o /dev/null -X PATCH -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' \
+            -d "$BODY" "$API/releases/$ID" || true
+          for F in "$APK" "$APK.sha256"; do
+            N=$(basename "$F")
+            CODE=$(curl -s -o up.json -w '%{http_code}' -X POST -H "Authorization: token $TOKEN" \
+              -F "attachment=@$F" "$API/releases/$ID/assets?name=$N")
+            echo "upload $N: HTTP $CODE"
+            if [ "$CODE" != "201" ]; then cat up.json; exit 1; fi
+          done
+          node -e 'console.log("release: " + JSON.parse(require("fs").readFileSync("rel.json","utf8")).html_url)'
+      - name: Remove keystore
+        if: always()
+        run: |
+          [ -z "${KS:-}" ] || rm -f "$KS"
+          true
+      - if: always()
+        run: echo "memory.peak=$(cat /sys/fs/cgroup/memory.peak) bytes"
