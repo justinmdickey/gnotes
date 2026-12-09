@@ -38,6 +38,8 @@ Run the narrowest one that exercises it, and paste its result:
 
 Add an e2e check for each new UI behavior, in the flow where it naturally happens.
 
+- Android client (`android/`): never build on the production server. `cd android && BUILD_HOST=user@docker-host REMOTE_DIR=gnotes-android-build scripts/remote-gradle.sh testDebugUnitTest assembleDebug assembleRelease` runs Gradle in Docker on a build host; the release variant is minified, so always build it (unit tests can't see R8 breakage). `scripts/ghost-emu.sh` drives a headless emulator container on that host; start your own container, never someone else's. Fixtures under `android/docs/fixtures/` come from a local gnotes server, never a real one. Details in `android/README.md`.
+
 ## Look at the UI
 
 Tests prove behavior, not looks. After a visual change, take screenshots and look at them:
@@ -73,3 +75,4 @@ The look is GNOME Adwaita. Keep it one system:
 
 - Conventional Commits (`feat(web): …`, `fix: …`), subject under 50 characters, staged by file name.
 - Push and tag only when the user asks. A `vX.Y.Z` tag builds the image in Forgejo CI and Flux rolls it out to the homelab cluster.
+- Android releases use their own tags: `git tag -a android-vX.Y.Z -F notes.txt && git push origin main android-vX.Y.Z` (the annotated tag's message becomes the release notes; use plain text with no `#` lines). It runs `.forgejo/workflows/android-release.yml`, which signs the APK with the four `ANDROID_*` repo secrets and attaches `gnotes-X.Y.Z.apk` plus its `.sha256` to a Forgejo release; the app's updater needs both. A `vX.Y.Z` tag never starts it, and an `android-v*` tag never starts the image build. `versionName` and `versionCode` come only from the tag (`MAJOR*10000 + MINOR*100 + PATCH`), never edit them in Gradle. Tag only after `android-ci` is green on that commit, and never move or delete a published tag; fix forward with the next patch. Android changes run `android-ci` (unit tests plus a minified `assembleRelease`) on push and PR.

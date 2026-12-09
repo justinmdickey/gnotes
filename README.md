@@ -57,6 +57,12 @@ Tailscale instead of a public domain, settings, optional AI features, backups an
 
 On Arch Linux, install the native client from the AUR with `yay -S gnotes-gtk`. On another Linux desktop with GTK 4 and libadwaita, build and install it with `gtk/install.sh` (it goes in `~/.local`). Then open **Gnotes** from your apps. **Start Writing** keeps your notes on that computer, with nothing to set up; **Move to a Server** takes them to your own server whenever you want them on other devices or to share them. Signed in to a server, it does what the web app does on a desktop, edits live alongside it, and keeps working offline.
 
+## The Android app
+
+A native Android client (`android/`, Kotlin and Jetpack Compose, Android 10 or newer). Download `gnotes-X.Y.Z.apk` from the newest `android-v*` release on [the releases page](https://git.erisdor.com/justin/gnotes/releases), allow installing from your browser or file manager once, and open it. Sign in with your server's address, username and password; the app then makes its own API key (**Account › API Keys** lists it, and you can revoke it there). You can browse notebooks, open, edit and create notes and notebooks, and move notes to the trash. Edits are saved a moment after you stop typing and merged with edits made elsewhere. Live cursors, offline editing, search, tasks and sharing are not in the app yet.
+
+It updates itself: the round account button at the top right has **Check for updates** looks for a newer release, checks its sha256 and installs it. If the server hosting the releases only lets signed-in users read, it asks once for a read-only token. Build, test and release steps: [`android/README.md`](android/README.md).
+
 To let an agent or script read and write your notes, make an API key in **Account › API Keys**: [docs/API.md](docs/API.md).
 
 ## Development
