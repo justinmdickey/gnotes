@@ -30,12 +30,14 @@ class AppContainer(context: Context, private val cipher: SecretCipher = Keystore
         )
     }
     val api by lazy { GnotesApi(http) }
+    val appApi by lazy { AppApi(http) }
     val sessionStore = SessionStore(context.applicationContext, cipher)
 
     private val _session = MutableStateFlow<SessionState>(SessionState.Loading)
     val session: StateFlow<SessionState> = _session
 
-    val tree by lazy { TreeRepository(api, ::currentSession, ::signedOut) }
+    val tree by lazy { TreeRepository(api, appApi, ::currentSession, ::signedOut) }
+    val tasks by lazy { TasksRepository(tree) }
 
     private fun currentSession(): Session? = (_session.value as? SessionState.SignedIn)?.session
 
@@ -58,6 +60,7 @@ class AppContainer(context: Context, private val cipher: SecretCipher = Keystore
 
     private fun signedOut() {
         tree.reset()
+        tasks.reset()
         _session.value = SessionState.SignedOut
     }
 }

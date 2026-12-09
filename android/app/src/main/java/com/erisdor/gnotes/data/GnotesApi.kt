@@ -16,31 +16,26 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.io.IOException
 
 /**
- * The server calls the app makes. Sign-in uses the app's own session routes once to mint an API key (`/api/me/keys`),
- * then logs that session out; everything after uses `/api/v1` with the key as a Bearer token (docs/API.md).
+ * Sign-in and note text. Sign-in uses the app's own session routes: it keeps the session cookie (see [AppApi], which
+ * serves everything but note text) and mints an API key (`/api/me/keys`). Note text is read and written through
+ * `/api/v1` with the key as a Bearer token (docs/API.md), because the app's own routes carry note text only over the
+ * Loro websocket (see android/docs/PARITY.md for why the app doesn't speak it).
  */
 class GnotesApi(private val client: OkHttpClient, private val json: Json = DefaultJson) {
 
     suspend fun signIn(baseUrl: String, username: String, password: String, deviceName: String): Session {
-        // A private client with a throwaway cookie jar: the login session lives only for these calls.
+        // A private cookie jar: the session cookie is kept (Keystore-sealed by [SessionStore]) for the app's own routes.
         val jar = MemoryCookies()
         val c = client.newBuilder().cookieJar(jar).build()
         val login = send(c, post("$baseUrl/api/auth/login", obj("username" to username, "password" to password)), signingIn = true)
         val user = decode(LoginUser.serializer(), login)
         val key = send(c, post("$baseUrl/api/me/keys", obj("name" to deviceName, "scope" to "write")))
         val token = decode(NewKey.serializer(), key).token
-        runCatching { send(c, post("$baseUrl/api/auth/logout", obj())) }
-        return Session(baseUrl, token, user.username, user.displayName.ifBlank { user.username })
+        val cookie = jar.value(SESSION_COOKIE)
+        return Session(baseUrl, token, user.username, user.displayName.ifBlank { user.username }, cookie)
     }
-
-    suspend fun notebooks(s: Session): List<Notebook> =
-        decode(ListSerializer(Notebook.serializer()), get(s, "/api/v1/notebooks"))
-
-    suspend fun notes(s: Session): List<NoteSummary> =
-        decode(ListSerializer(NoteSummary.serializer()), get(s, "/api/v1/notes?limit=1000"))
 
     suspend fun note(s: Session, id: String): Note = decode(Note.serializer(), get(s, "/api/v1/notes/$id"))
 
@@ -67,14 +62,6 @@ class GnotesApi(private val client: OkHttpClient, private val json: Json = Defau
         send(client, authed(s, "/api/v1/notes/$id").delete().build())
     }
 
-    suspend fun createNotebook(s: Session, name: String, parentId: String?): Notebook {
-        val body = buildJsonObject {
-            put("name", JsonPrimitive(name))
-            if (parentId != null) put("parent_id", JsonPrimitive(parentId))
-        }
-        return decode(Notebook.serializer(), send(client, authed(s, "/api/v1/notebooks").post(body.str()).build()))
-    }
-
     // --- plumbing ---
 
     private suspend fun get(s: Session, path: String) = send(client, authed(s, path).get().build())
@@ -88,30 +75,9 @@ class GnotesApi(private val client: OkHttpClient, private val json: Json = Defau
 
     private fun post(url: String, body: JsonObject) = Request.Builder().url(url).post(body.str()).build()
 
-    private fun <T> decode(serializer: kotlinx.serialization.KSerializer<T>, text: String): T = try {
-        json.decodeFromString(serializer, text)
-    } catch (e: kotlinx.serialization.SerializationException) {
-        throw GnotesException("That server didn't answer like Gnotes. Check the address.", cause = e)
-    }
+    private fun <T> decode(serializer: kotlinx.serialization.KSerializer<T>, text: String): T = Wire.decode(json, serializer, text)
 
-    private suspend fun send(c: OkHttpClient, req: Request, signingIn: Boolean = false): String = withContext(Dispatchers.IO) {
-        try {
-            c.newCall(req).execute().use { r ->
-                val text = r.body.string()
-                if (!r.isSuccessful) {
-                    val msg = runCatching { json.decodeFromString(ApiError.serializer(), text).message }.getOrNull()?.takeIf { it.isNotBlank() }
-                    throw Errors.forStatus(r.code, msg, signingIn)
-                }
-                text
-            }
-        } catch (e: GnotesException) {
-            throw e
-        } catch (e: IllegalArgumentException) {
-            throw GnotesException("That doesn't look like a server address.", cause = e)
-        } catch (e: IOException) {
-            throw Errors.network(e)
-        }
-    }
+    private suspend fun send(c: OkHttpClient, req: Request, signingIn: Boolean = false): String = Wire.send(c, json, req, signingIn)
 
     companion object {
         val DefaultJson = Json { ignoreUnknownKeys = true; coerceInputValues = true }
@@ -119,7 +85,10 @@ class GnotesApi(private val client: OkHttpClient, private val json: Json = Defau
     }
 }
 
+const val SESSION_COOKIE = "gnotes_session"
+
 private class MemoryCookies : CookieJar {
+    fun value(name: String): String? = synchronized(jar) { jar.firstOrNull { it.name == name }?.value }
     private val jar = mutableListOf<Cookie>()
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
         synchronized(jar) { jar.removeAll { old -> cookies.any { it.name == old.name } }; jar.addAll(cookies) }

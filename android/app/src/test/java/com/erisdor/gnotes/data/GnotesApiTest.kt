@@ -23,38 +23,25 @@ class GnotesApiTest {
     private fun json(body: String, vararg headers: Pair<String, String>) =
         MockResponse.Builder().addHeader("Content-Type", "application/json").apply { headers.forEach { (k, v) -> addHeader(k, v) } }.body(body).build()
 
-    @Test fun signInMintsAKeyThenLogsOut() = runTest {
+    @Test fun signInMintsAKeyAndKeepsTheSessionCookie() = runTest {
         server.enqueue(json(fixture("login.json"), "Set-Cookie" to "gnotes_session=abc; Path=/; HttpOnly"))
         server.enqueue(json(fixture("key-created.json")))
-        server.enqueue(json("""{"ok":true}"""))
         val s = api.signIn(base, "demo", "pw", "Gnotes Android")
         assertEquals("gnk_demo_token", s.token); assertEquals("demo", s.username); assertEquals("demo", s.displayName)
-        val login = server.takeRequest(); val key = server.takeRequest(); val out = server.takeRequest()
+        assertEquals("abc", s.cookie)
+        val login = server.takeRequest(); val key = server.takeRequest()
         assertEquals("/api/auth/login", login.url.encodedPath)
         assertTrue(login.body!!.utf8().contains("\"password\":\"pw\""))
         assertEquals("/api/me/keys", key.url.encodedPath)
         assertTrue("session cookie sent on the key call", key.headers["Cookie"]!!.contains("gnotes_session=abc"))
         assertTrue(key.body!!.utf8().contains("\"scope\":\"write\""))
-        assertEquals("/api/auth/logout", out.url.encodedPath)
+        assertEquals("the session is kept, not logged out", 2, server.requestCount)
     }
 
     @Test fun wrongPasswordReadsPlainly() = runTest {
         server.enqueue(MockResponse.Builder().code(401).body("""{"error":"unauthorized","message":"nope"}""").build())
         val e = runCatching { api.signIn(base, "demo", "bad", "x") }.exceptionOrNull() as GnotesException
         assertEquals("Wrong username or password.", e.message); assertFalse(e.unauthorized)
-    }
-
-    @Test fun listsSendTheBearerKey() = runTest {
-        server.enqueue(json(fixture("notebooks.json"))); server.enqueue(json(fixture("notes.json")))
-        val s = com.erisdor.gnotes.model.Session(base, "gnk_k", "demo", "Demo")
-        val nbs = api.notebooks(s); val notes = api.notes(s)
-        assertEquals(4, nbs.size); assertEquals(nbs.first { it.name == "Home" }.id, nbs.first { it.name == "Kitchen" }.parentId)
-        assertNull(nbs.first { it.name == "Home" }.parentId)
-        assertEquals(5, notes.size); assertEquals("Pantry", notes.first { it.title == "Pantry" }.title)
-        assertEquals("Staples to keep stocked.", notes.first { it.title == "Pantry" }.preview)
-        val r = server.takeRequest()
-        assertEquals("Bearer gnk_k", r.headers["Authorization"]); assertEquals("/api/v1/notebooks", r.url.encodedPath)
-        assertEquals("/api/v1/notes", server.takeRequest().url.encodedPath)
     }
 
     @Test fun saveSendsTextAndVersion() = runTest {
@@ -76,7 +63,7 @@ class GnotesApiTest {
 
     @Test fun revokedKeyMeansUnauthorized() = runTest {
         server.enqueue(MockResponse.Builder().code(401).body("""{"error":"unauthorized","message":"bad key"}""").build())
-        val e = runCatching { api.notes(com.erisdor.gnotes.model.Session(base, "k", "u", "U")) }.exceptionOrNull() as GnotesException
+        val e = runCatching { api.note(com.erisdor.gnotes.model.Session(base, "k", "u", "U"), "n1") }.exceptionOrNull() as GnotesException
         assertTrue(e.unauthorized)
     }
 
@@ -88,13 +75,13 @@ class GnotesApiTest {
 
     @Test fun notGnotesServerIsExplained() = runTest {
         server.enqueue(json("<html>hello</html>"))
-        val e = runCatching { api.notes(com.erisdor.gnotes.model.Session(base, "k", "u", "U")) }.exceptionOrNull() as GnotesException
+        val e = runCatching { api.note(com.erisdor.gnotes.model.Session(base, "k", "u", "U"), "n1") }.exceptionOrNull() as GnotesException
         assertTrue(e.message!!.contains("didn't answer like Gnotes"))
     }
 
     @Test fun unreachableServerIsExplained() = runTest {
         val dead = server.url("/").toString().trimEnd('/'); server.close()
-        val e = runCatching { api.notes(com.erisdor.gnotes.model.Session(dead, "k", "u", "U")) }.exceptionOrNull() as GnotesException
+        val e = runCatching { api.note(com.erisdor.gnotes.model.Session(dead, "k", "u", "U"), "n1") }.exceptionOrNull() as GnotesException
         assertTrue(e.message!!.startsWith("Can't connect"))
     }
 }

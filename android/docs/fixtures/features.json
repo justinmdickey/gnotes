@@ -1,0 +1,11 @@
+{
+  "ask": false,
+  "ask_actions": false,
+  "live_transcription": false,
+  "max_upload": 52428800,
+  "photo_text": false,
+  "semantic_search": false,
+  "summaries": false,
+  "transcription": false,
+  "version": "dev"
+}

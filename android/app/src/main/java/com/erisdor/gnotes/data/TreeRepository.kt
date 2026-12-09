@@ -4,6 +4,7 @@ import com.erisdor.gnotes.model.Note
 import com.erisdor.gnotes.model.Notebook
 import com.erisdor.gnotes.model.NoteSummary
 import com.erisdor.gnotes.model.Session
+import com.erisdor.gnotes.model.SharedRoot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.update
 data class TreeState(
     val notebooks: List<Notebook> = emptyList(),
     val notes: List<NoteSummary> = emptyList(),
+    val shared: List<SharedRoot> = emptyList(),
     val loaded: Boolean = false,
     val refreshing: Boolean = false,
     val error: String? = null,
@@ -19,6 +21,7 @@ data class TreeState(
 /** Every notebook and note you can see, kept in memory: shown at once, refreshed in the background. */
 class TreeRepository(
     private val api: GnotesApi,
+    private val app: AppApi,
     private val session: () -> Session?,
     private val onUnauthorized: () -> Unit,
 ) {
@@ -31,9 +34,8 @@ class TreeRepository(
         val s = session() ?: return
         _state.update { it.copy(refreshing = true) }
         try {
-            val nbs = api.notebooks(s)
-            val notes = api.notes(s)
-            _state.value = TreeState(nbs, notes, loaded = true)
+            val t = app.tree(s)
+            _state.value = TreeState(t.notebooks, t.notes, t.shared, loaded = true)
         } catch (e: GnotesException) {
             if (e.unauthorized) onUnauthorized()
             _state.update { it.copy(refreshing = false, error = e.message) }
@@ -44,13 +46,19 @@ class TreeRepository(
 
     suspend fun createNote(notebookId: String?): Note = guarded { api.createNote(it, notebookId) }.also { refreshQuietly() }
 
-    suspend fun createNotebook(name: String, parentId: String?): Notebook =
-        guarded { api.createNotebook(it, name.trim(), parentId) }.also { refreshQuietly() }
+    suspend fun createNotebook(name: String, parentId: String?): String =
+        guarded { app.createNotebook(it, name.trim(), parentId) }.also { refreshQuietly() }
 
     suspend fun trash(noteId: String) {
         guarded { api.trashNote(it, noteId) }
         _state.update { st -> st.copy(notes = st.notes.filterNot { it.id == noteId }) }
     }
+
+    /** Runs a change on the app's own routes, then refreshes the lists. Unauthorized answers sign the app out. */
+    suspend fun <T> change(block: suspend (AppApi, Session) -> T): T = guarded { block(app, it) }.also { refreshQuietly() }
+
+    /** Same, for a read: no refresh. */
+    suspend fun <T> read(block: suspend (AppApi, Session) -> T): T = guarded { block(app, it) }
 
     suspend fun load(noteId: String): Note = guarded { api.note(it, noteId) }
 
@@ -58,7 +66,7 @@ class TreeRepository(
         guarded { api.saveNote(it, noteId, text, version) }.also { n ->
             // Keep the lists' title and preview in step without a round trip.
             _state.update { st ->
-                st.copy(notes = st.notes.map { if (it.id == n.id) it.copy(title = n.title, preview = previewOf(n.text), updatedAt = n.updatedAt) else it })
+                st.copy(notes = st.notes.map { if (it.id == n.id) it.copy(title = n.title, preview = previewOf(n.text), updatedAt = System.currentTimeMillis()) else it })
             }
         }
 
