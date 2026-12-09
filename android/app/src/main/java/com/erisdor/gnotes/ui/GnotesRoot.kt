@@ -1,20 +1,23 @@
 package com.erisdor.gnotes.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.erisdor.gnotes.AppContainer
 import com.erisdor.gnotes.SessionState
+import com.erisdor.gnotes.ui.nav.NavStack
+import com.erisdor.gnotes.ui.nav.Routes
+import com.erisdor.gnotes.ui.nav.Tab
 import kotlinx.coroutines.launch
 
-/** Routes are strings so the back stack survives rotation: `f:` the top level, `f:<notebook id>`, `n:<note id>`. */
 @Composable
 fun GnotesRoot(container: AppContainer) {
     val session by container.session.collectAsState()
@@ -26,31 +29,136 @@ fun GnotesRoot(container: AppContainer) {
     }
 }
 
+private fun tabIcon(t: Tab) = when (t) { Tab.Notes -> "folder"; Tab.Tasks -> "checklist"; Tab.Ask -> "sparkle"; Tab.Shared -> "people" }
+
 @Composable
 private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: String) {
-    var stackText by rememberSaveable { mutableStateOf("f:") }
-    val stack = stackText.split("|")
-    fun push(r: String) { stackText = "$stackText|$r" }
-    fun pop() { if (stack.size > 1) stackText = stack.dropLast(1).joinToString("|") }
-    BackHandler(enabled = stack.size > 1) { pop() }
-
-    val route = stack.last()
+    var stackText by rememberSaveable { mutableStateOf(NavStack().encode()) }
+    val stack = NavStack.decode(stackText)
+    fun set(s: NavStack) { stackText = s.encode() }
+    val tree by container.tree.state.collectAsState()
     val scope = rememberCoroutineScope()
-    if (route.startsWith("n:")) {
-        val id = route.removePrefix("n:")
-        val vm: NoteViewModel = viewModel(key = route, factory = viewModelFactory { initializer { NoteViewModel(container, id) } })
-        NoteScreen(vm, onBack = ::pop, onTrashed = ::pop)
-    } else {
-        val folder = route.removePrefix("f:").ifEmpty { null }
-        val vm: BrowseViewModel = viewModel(factory = viewModelFactory { initializer { BrowseViewModel(container) } })
-        BrowseScreen(
-            vm = vm, folder = folder, displayName = displayName, baseUrl = baseUrl,
-            onBack = ::pop,
-            onOpenFolder = { push("f:$it") },
-            onOpenNote = { push("n:$it") },
-            onSignOut = { scope.launch { container.signOut() } },
-            updates = container.updates,
-        )
+    val snackbar = remember { SnackbarHostState() }
+    var dialog by remember { mutableStateOf<DialogSpec?>(null) }
+
+    val toaster = remember {
+        Toaster { message, label, action ->
+            scope.launch {
+                snackbar.currentSnackbarData?.dismiss()
+                val r = snackbar.showSnackbar(message, label, duration = if (label != null) SnackbarDuration.Long else SnackbarDuration.Short)
+                if (r == SnackbarResult.ActionPerformed) action?.invoke()
+            }
+        }
+    }
+    val ops = remember { Ops(container, toaster) }
+    val nav = Navigator(
+        openNote = { set(stack.openNote(it)) },
+        openFolder = { set(stack.push(Routes.folder(it))) },
+        go = { set(stack.push(it)) },
+        back = { set(stack.pop()) },
+        switchTab = { set(stack.switchTo(it)) },
+        showDialog = { dialog = it },
+    )
+    BackHandler(enabled = stack.canPop) { set(stack.pop()) }
+
+    fun sharedFolder(route: String): Boolean =
+        Routes.folderId(route)?.let { id -> tree.notebooks.firstOrNull { it.id == id }?.owner?.let { it != displayName } } ?: false
+    val listRoute = stack.items.lastOrNull { !Routes.isNote(it) } ?: Routes.NOTES
+    val top = stack.top
+    val activeTab = Routes.tabOf(listRoute, sharedFolder(listRoute))
+    val imeUp = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
+    CompositionLocalProvider(LocalNavigator provides nav, LocalToast provides toaster, LocalOps provides ops) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val wide = maxWidth >= 840.dp
+            val showBar = !Routes.isNote(top) && activeTab != null && !imeUp
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                contentWindowInsets = WindowInsets(0),
+                snackbarHost = { SnackbarHost(snackbar) },
+                bottomBar = { if (!wide && showBar) TabBar(activeTab, onTab = { set(stack.switchTo(it)) }) },
+            ) { pad ->
+                Row(Modifier.padding(pad).fillMaxSize()) {
+                    if (wide) {
+                        NavigationRail(containerColor = Gnotes.colors.headerbarBg, windowInsets = WindowInsets(0)) {
+                            Spacer(Modifier.height(8.dp))
+                            Tab.shown.forEach { t ->
+                                NavigationRailItem(
+                                    selected = activeTab == t, onClick = { set(stack.switchTo(t)) },
+                                    icon = { GIconView(tabIcon(t)) }, label = { Text(t.label) }, alwaysShowLabel = true,
+                                )
+                            }
+                        }
+                        VerticalDivider(color = Gnotes.colors.border)
+                        Box(Modifier.width(380.dp).fillMaxHeight()) {
+                            Destination(container, listRoute, displayName, baseUrl, selectedNote = if (Routes.isNote(top)) Routes.noteId(top) else null)
+                        }
+                        VerticalDivider(color = Gnotes.colors.border)
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
+                            if (Routes.isNote(top)) NoteHost(container, top)
+                            else EmptyState("Pick a note", "Choose one from the list, or tap + to write a new one.")
+                        }
+                    } else {
+                        Box(Modifier.fillMaxSize()) {
+                            if (Routes.isNote(top)) NoteHost(container, top) else Destination(container, top, displayName, baseUrl, null)
+                        }
+                    }
+                }
+            }
+        }
+        DialogHost(dialog, tree.notebooks, tree.notes, ops, onDismiss = { dialog = null })
     }
 }
 
+@Composable
+private fun TabBar(active: Tab?, onTab: (Tab) -> Unit) {
+    NavigationBar(containerColor = Gnotes.colors.headerbarBg, windowInsets = WindowInsets(0)) {
+        Tab.shown.forEach { t ->
+            NavigationBarItem(
+                selected = active == t, onClick = { onTab(t) },
+                icon = { GIconView(tabIcon(t)) }, label = { Text(t.label) }, alwaysShowLabel = true,
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.onPrimary, selectedTextColor = Gnotes.colors.accent,
+                    indicatorColor = Gnotes.colors.accentBg, unselectedIconColor = Gnotes.colors.dimFg, unselectedTextColor = Gnotes.colors.dimFg,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun NoteHost(container: AppContainer, route: String) {
+    val nav = LocalNavigator.current
+    val id = Routes.noteId(route)
+    val vm: NoteViewModel = viewModel(key = route, factory = viewModelFactory { initializer { NoteViewModel(container, id) } })
+    NoteScreen(vm, onBack = nav.back, onTrashed = nav.back)
+}
+
+@Composable
+private fun Destination(container: AppContainer, route: String, displayName: String, baseUrl: String, selectedNote: String?) {
+    val scope = rememberCoroutineScope()
+    val signOut: () -> Unit = { scope.launch { container.signOut() } }
+    val place = when {
+        route == Routes.RECENT -> Place.Recent
+        route == Routes.SHARED -> Place.SharedWithYou
+        else -> Place.Folder(Routes.folderId(route))
+    }
+    NoteListScreen(container, place, displayName, baseUrl, container.updates, signOut, selectedNote)
+}
+
+@Composable
+private fun DialogHost(
+    spec: DialogSpec?, notebooks: List<com.erisdor.gnotes.model.Notebook>,
+    notes: List<com.erisdor.gnotes.model.NoteSummary>, ops: Ops, onDismiss: () -> Unit,
+) {
+    when (spec) {
+        null -> {}
+        is DialogSpec.NewNotebook -> NameDialog("New notebook", onDismiss = onDismiss) { ops.newNotebook(it, spec.parent); onDismiss() }
+        is DialogSpec.RenameNotebook -> NameDialog("Rename notebook", spec.name, "Rename", onDismiss) { ops.renameNotebook(spec.id, it); onDismiss() }
+        is DialogSpec.Move -> {
+            val parent = if (spec.kind == "note") notes.firstOrNull { it.id == spec.id }?.notebookId else notebooks.firstOrNull { it.id == spec.id }?.parentId
+            MoveSheet(spec, notebooks, parent, onDismiss) { to -> ops.move(spec.kind, spec.id, to) }
+        }
+        is DialogSpec.Share -> onDismiss()
+    }
+}

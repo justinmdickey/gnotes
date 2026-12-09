@@ -2,7 +2,12 @@ package com.erisdor.gnotes.ui.nav
 
 /** The four places the bottom bar goes: the same ones the web app's tab bar has (Notes, Tasks, Scribe or Search, Shared). */
 enum class Tab(val root: String, val label: String) {
-    Notes("notes", "Notes"), Tasks("tasks", "Tasks"), Ask("ask", "Scribe"), Shared("shared", "Shared"),
+    Notes("notes", "Notes"), Tasks("tasks", "Tasks"), Ask("ask", "Scribe"), Shared("shared", "Shared");
+
+    companion object {
+        /** The places the bottom bar offers, left to right; grows as features land. */
+        val shown: List<Tab> = listOf(Notes, Shared)
+    }
 }
 
 /**

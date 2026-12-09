@@ -44,7 +44,7 @@ class TreeRepository(
 
     fun dismissError() = _state.update { it.copy(error = null) }
 
-    suspend fun createNote(notebookId: String?): Note = guarded { api.createNote(it, notebookId) }.also { refreshQuietly() }
+    suspend fun createNote(notebookId: String?, text: String = ""): Note = guarded { api.createNote(it, notebookId, text) }.also { refreshQuietly() }
 
     suspend fun createNotebook(name: String, parentId: String?): String =
         guarded { app.createNotebook(it, name.trim(), parentId) }.also { refreshQuietly() }
