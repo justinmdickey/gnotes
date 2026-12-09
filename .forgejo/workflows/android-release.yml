@@ -33,6 +33,7 @@ jobs:
           [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] \
             || { echo "a signing secret is empty"; exit 1; }
       - name: Node for JS actions (image has none; apt's is too old)
+        working-directory: /tmp   # the workspace does not exist before checkout
         run: |
           curl -fsSL https://nodejs.org/dist/v22.23.5/node-v22.23.5-linux-x64.tar.xz \
             | tar xJ -C /usr/local --strip-components=1
