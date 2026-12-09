@@ -16,6 +16,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.erisdor.gnotes.AppContainer
@@ -211,7 +212,7 @@ private fun NoteRowSwipe(
 private fun NoteRow(n: NoteSummary, me: String, today: LocalDate, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     val shared = n.shared || n.owner != me
     Row(
-        Modifier.fillMaxWidth().background(if (selected) Gnotes.colors.entryBg else MaterialTheme.colorScheme.background)
+        Modifier.fillMaxWidth().background(if (selected) Gnotes.colors.entryBg.compositeOver(MaterialTheme.colorScheme.background) else MaterialTheme.colorScheme.background)
             .heightIn(min = 64.dp).combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {

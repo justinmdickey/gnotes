@@ -95,7 +95,7 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
                         }
                         VerticalDivider(color = Gnotes.colors.border)
                         Box(Modifier.weight(1f).fillMaxHeight()) {
-                            if (Routes.isNote(top)) NoteHost(container, top)
+                            if (Routes.isNote(top)) NoteHost(container, top, showBack = false)
                             else EmptyState("Pick a note", "Choose one from the list, or tap + to write a new one.")
                         }
                     } else {
@@ -127,11 +127,11 @@ private fun TabBar(active: Tab?, onTab: (Tab) -> Unit) {
 }
 
 @Composable
-private fun NoteHost(container: AppContainer, route: String) {
+private fun NoteHost(container: AppContainer, route: String, showBack: Boolean = true) {
     val nav = LocalNavigator.current
     val id = Routes.noteId(route)
     val vm: NoteViewModel = viewModel(key = route, factory = viewModelFactory { initializer { NoteViewModel(container, id) } })
-    NoteScreen(vm, onBack = nav.back, onTrashed = nav.back)
+    NoteScreen(vm, onBack = nav.back, onTrashed = nav.back, showBack = showBack)
 }
 
 @Composable

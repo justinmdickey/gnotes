@@ -24,7 +24,7 @@ import com.erisdor.gnotes.data.TreeLogic
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit) {
+fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, showBack: Boolean = true) {
     val st by vm.state.collectAsState()
     val trashError by vm.trashError.collectAsState()
     var value by remember { mutableStateOf(TextFieldValue("")) }
@@ -65,7 +65,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit) {
             TopAppBar(
                 windowInsets = WindowInsets(0),
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Gnotes.colors.headerbarBg),
-                navigationIcon = { IconButton(onClick = { vm.editor.flush(); onBack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                navigationIcon = { if (showBack) IconButton(onClick = { vm.editor.flush(); onBack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 title = {
                     Column {
                         Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
