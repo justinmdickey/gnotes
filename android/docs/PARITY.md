@@ -45,8 +45,8 @@ Findings:
 | Move dialog (notes and notebooks) | Move sheet with notebook tree | done |
 | New / rename / delete notebook | Dialogs and menu | done |
 | Export notebook as zip | Saved through the system file picker | planned |
-| Search (words) | Search screen, snippets with highlighted words | planned |
-| Search by meaning | Meaning toggle when the server has semantic search | planned |
+| Search (words) | Search screen, snippets with highlighted words | done |
+| Search by meaning | Meaning toggle when the server has semantic search | done (unit-tested; demo server has no semantic search, not seen live) |
 | Tags list and tag pages | Tags screen, `#tag` chips on a note | planned |
 | Linked From (backlinks) | Section under a note | planned |
 | Trash: list, restore, delete forever, empty | Trash screen | planned |

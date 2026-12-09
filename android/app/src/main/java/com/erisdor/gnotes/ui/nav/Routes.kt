@@ -23,6 +23,7 @@ object Routes {
     const val ASK = "ask"
     const val SHARED = "shared"
     const val SETTINGS = "settings"
+    const val SEARCH = "search"
 
     fun folder(id: String?) = if (id == null) NOTES else "f:$id"
     fun note(id: String) = "n:$id"

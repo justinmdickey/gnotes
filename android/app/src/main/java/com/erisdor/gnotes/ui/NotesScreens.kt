@@ -88,6 +88,7 @@ fun NoteListScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = { nav.go(Routes.SEARCH) }) { GIconView("search", desc = "Search") }
                         if (place is Place.Folder) {
                             IconButton(onClick = { nav.showDialog(DialogSpec.NewNotebook(folder)) }) { GIconView("newfolder", desc = "New notebook") }
                             if (folder != null) crumbs.lastOrNull()?.let { nb ->
