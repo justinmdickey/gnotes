@@ -25,6 +25,8 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,svg,png,ico,wasm}"],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         navigateFallbackDenylist: [/^\/api\//],
+        // Shows reminders sent by Web Push and handles their Done and Snooze.
+        importScripts: ["push-sw.js"],
       },
     }),
   ],

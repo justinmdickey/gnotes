@@ -40,6 +40,12 @@ const stroked = {
   tag: "M6.25 2.5 5.25 13.5M10.75 2.5 9.75 13.5M3 5.75h10M3 10.25h10",
   // A due date on a task: a calendar page.
   calendar: "M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2.5v3M10.5 2.5v3",
+  // A reminder: a bell with its clapper.
+  bell: "M4.5 11.5V7a3.5 3.5 0 0 1 7 0v4.5M3 11.5h10M6.75 13.5h2.5M8 2.5v1",
+  // A task that repeats: two arrows chasing each other.
+  repeat: "M3.5 7v-.5a2 2 0 0 1 2-2h7M10.5 2.5l2 2-2 2M12.5 9v.5a2 2 0 0 1-2 2h-7M5.5 13.5l-2-2 2-2",
+  // A countdown to a reminder: a stopwatch.
+  timer: "M8 4.25a4.75 4.75 0 1 0 0 9.5 4.75 4.75 0 0 0 0-9.5zM6.5 2.5h3M8 6.75V9",
   home: "M2.5 7.5 8 3l5.5 4.5M4 6.5v6.5h8V6.5",
   move: "M2.25 3.25h4l1.5 1.75h6v7.75H2.25zM5.75 9h4.5M8.75 7.25 10.5 9l-1.75 1.75",
   key: "M5.25 13.5a2.75 2.75 0 1 1 0-5.5 2.75 2.75 0 0 1 0 5.5zM7.2 8.8 13.5 2.5M11.25 4.75l1.75 1.75M9.5 6.5l1.25 1.25",

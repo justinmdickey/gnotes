@@ -18,7 +18,9 @@
   import { dragHandles } from "./lib/dragHandles";
   import { undoCommands } from "./lib/undo";
   import { jumpLine, lightLine } from "./lib/jumpLine";
-  import { inDays, setDue, weekend } from "./lib/dates";
+  import { findWhen, setWhen, type When } from "./lib/dates";
+  import { offerPush } from "./lib/reminders.svelte";
+  import WhenPicker from "./lib/WhenPicker.svelte";
   import { blame } from "./lib/blame";
   import { emojiOnColon } from "./lib/emoji";
   import { tables } from "./lib/tables";
@@ -428,18 +430,24 @@
     ...(role === "owner" ? [{ label: "Move to Trash", icon: "trash" as const, destructive: true, onselect: () => trashNote(noteId) }] : []),
   ]);
 
-  /** The format bar's due date choices are open; they set the date on the cursor's line. */
-  let choosingDue = $state(false);
-  /** The browser's own date picker, for any other day. */
-  let datePicker = $state<HTMLInputElement>();
-  function pickDate() {
-    if (!datePicker) return;
-    datePicker.value = "";
-    try {
-      datePicker.showPicker();
-    } catch {
-      datePicker.focus();
-    }
+  /**
+   * The Reminder sheet for the cursor's line, from the format bar or a tap on a task's date chip:
+   * when it's due, its time and its repeat. `had` is what the line said when it opened.
+   */
+  let reminder = $state<{ task: string; had: When | null; when: When | null } | null>(null);
+  function openReminder(pos?: number) {
+    if (!view) return;
+    if (pos !== undefined) view.dispatch({ selection: { anchor: view.state.doc.lineAt(pos).to } });
+    const line = view.state.doc.lineAt(view.state.selection.main.head).text;
+    const found = findWhen(line);
+    const had = found && { date: found.date, time: found.time, repeat: found.repeat };
+    const task = line.replace(/^\s*[-*+]\s+\[[ xX]\]\s*/, "").replace(found ? line.slice(found.from, found.from + found.length) : "\u0000", "").trim();
+    reminder = { task, had, when: had };
+  }
+  function saveReminder(when: When | null) {
+    if (view) setWhen(view, when);
+    if (when?.time && !reminder?.had?.time) offerPush();
+    reminder = null;
   }
 
   /** Holds the note at the top of every list it appears in, or lets it drop back. */
@@ -553,6 +561,7 @@
       }),
     });
     view = v;
+    v.dom.addEventListener("gnotes-when", (e) => openReminder((e as CustomEvent<{ pos: number }>).detail.pos));
     pushWikiNotes();
     // Focus moving between the text and a field inside it (the AI Prompt block).
     const onFocusMove = () => setTimeout(syncFocus);
@@ -891,7 +900,7 @@
   <!-- Under the note, like a GNOME app's bottom toolbar; on phones it rides on the keyboard. -->
   {#if canEdit && view}
     <div class="format" style:bottom="{keyboard}px" bind:offsetHeight={formatHeight}>
-      <FormatBar {view} {block} {inline} {history} onundo={steps.undo} onredo={steps.redo} onphoto={pickPhoto} onrecord={startRecording} ondue={() => (choosingDue = true)} />
+      <FormatBar {view} {block} {inline} {history} onundo={steps.undo} onredo={steps.redo} onphoto={pickPhoto} onrecord={startRecording} ondue={() => openReminder()} />
     </div>
   {/if}
   {#if recording}
@@ -917,22 +926,21 @@
 {/if}
 
 
-{#if choosingDue}
+{#if reminder}
   <!-- A sheet of its own rather than a menu: hiding the keyboard resizes the page, which closes menus. -->
-  <Dialog title="Due Date" onclose={() => (choosingDue = false)}>
-    <div class="due-choices" role="menu" aria-label="Due date">
-      {#each [["Today", inDays(0)], ["Tomorrow", inDays(1)], ["This Weekend", weekend()], ["Next Week", inDays(7)]] as [label, date] (label)}
-        <button class="flat due-choice" role="menuitem" onclick={() => ((choosingDue = false), view && setDue(view, date))}><span>{label}</span></button>
-      {/each}
-      <button class="flat due-choice" role="menuitem" onclick={() => ((choosingDue = false), pickDate())}><span>Pick a Date…</span></button>
-      <button class="flat due-choice" role="menuitem" onclick={() => ((choosingDue = false), view && setDue(view, null))}><span>No Date</span></button>
-    </div>
+  <Dialog title="Reminder" onclose={() => (reminder = null)}>
+    {#if reminder.task}<p class="reminder-task dim">{reminder.task}</p>{/if}
+    <WhenPicker bind:when={reminder.when} />
     {#snippet actions()}
-      <button onclick={() => (choosingDue = false)}>Cancel</button>
+      {#if reminder?.had}
+        <button class="destructive" onclick={() => saveReminder(null)}>Remove</button>
+      {:else}
+        <button onclick={() => (reminder = null)}>Cancel</button>
+      {/if}
+      <button class="suggested" onclick={() => saveReminder(reminder?.when ?? null)}>Done</button>
     {/snippet}
   </Dialog>
 {/if}
-<input bind:this={datePicker} class="date-picker" type="date" tabindex="-1" aria-hidden="true" onchange={(e) => view && e.currentTarget.value && setDue(view, e.currentTarget.value)} />
 
 {#if moving}
   <MoveDialog kind="note" id={noteId} name={note?.title ?? ""} onclose={() => (moving = false)} />
@@ -1846,29 +1854,14 @@
       center / 80% no-repeat;
   }
 
-  .due-choices {
-    display: flex;
-    flex-direction: column;
-    margin: 0 -6px;
-  }
-
-  .due-choice {
-    justify-content: flex-start;
-    min-height: 48px;
-    padding: 0 12px;
-    border-radius: var(--radius);
-    font-size: var(--text-lg);
-    font-weight: 400;
-  }
-
-  /* There for its picker, never seen. */
-  .date-picker {
-    position: fixed;
-    bottom: 0;
-    width: 1px;
-    height: 1px;
-    opacity: 0;
-    pointer-events: none;
+  /* The task a Reminder sheet is for, under its title. */
+  .reminder-task {
+    margin: -8px 0 0;
+    overflow: hidden;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--text-sm);
   }
 
   /* A task's due date, off the line being edited: a small pill, red once late, blue on the day. */
@@ -1885,6 +1878,18 @@
     font-weight: 700;
     line-height: 1.6;
     vertical-align: 0.1em;
+  }
+
+  .page :global(.cm-due svg) {
+    vertical-align: -1px;
+  }
+
+  .page :global(.cm-due .lead) {
+    margin-right: 3px;
+  }
+
+  .page :global(.cm-due .trail) {
+    margin-left: 3px;
   }
 
   .page :global(.cm-due.late) {

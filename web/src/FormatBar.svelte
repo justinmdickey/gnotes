@@ -106,7 +106,7 @@
   {#if block === "check"}
     <!-- On a checklist item: when it's due. The editor shows the choices, since a sheet over the
          keyboard would close this bar along with anything inside it. -->
-    <button class="flat icon main due" title="Due date" aria-label="Due date" onclick={ondue}><Icon name="calendar" /></button>
+    <button class="flat icon main due" title="Due date and reminder" aria-label="Due date and reminder" onclick={ondue}><Icon name="calendar" /></button>
   {/if}
   <button class="flat icon extra" class:active={block === "quote"} title="Quote" aria-label="Quote" aria-pressed={block === "quote"} onclick={() => setBlock(view, "quote")}>
     <Icon name="quote" />

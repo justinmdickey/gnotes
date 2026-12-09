@@ -2,6 +2,7 @@ import { api, ApiError, type Features, type Tree, type TreeNote, type User } fro
 import { sync, type Status } from "./sync";
 import { cache, closeCache, flush, isQueued, loadQueue, openCache, queueNote, unreachable, uuidv7 } from "./offline";
 import { media, toast } from "./ui.svelte";
+import { startReminders } from "./reminders.svelte";
 import { endChat, startChat } from "./ask.svelte";
 import { forgetTasks, refreshTasks } from "./tasks.svelte";
 
@@ -244,6 +245,7 @@ export function startSession(user: User) {
   void loadQueue();
   sync.onTreeChanged = () => void refreshTree(() => sync.saveAll(treeNoteIds));
   sync.onTasksChanged = () => void refreshTasks();
+  startReminders((fn) => (sync.onReminder = fn));
   sync.onNotesSaved = (done, total, saving) => {
     app.notesSaved = { done, total, saving };
   };

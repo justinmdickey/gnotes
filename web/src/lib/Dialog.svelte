@@ -16,7 +16,7 @@
     dialog.showModal();
     // Opening lands on a field to type in, else the suggested action, else nothing in particular:
     // never Cancel, which would look like the choice being suggested.
-    const first = ["[autofocus]", "input:not([type=checkbox], [type=radio]), textarea", ".actions .suggested:enabled"]
+    const first = ["[autofocus]", 'input:not([type=checkbox], [type=radio], [tabindex="-1"]), textarea', ".actions .suggested:enabled"]
       .map((q) => panel.querySelector<HTMLElement>(q))
       .find(Boolean);
     (first ?? panel).focus();

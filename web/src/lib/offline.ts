@@ -3,6 +3,7 @@
 // while offline. One IndexedDB database per account, deleted on logout. See "PWA → Offline" in docs/DESIGN.md.
 import { LoroDoc, type VersionVector } from "loro-crdt";
 import { api, ApiError, type TaskItem, type Tree, type User } from "./api";
+import { findWhen, nextDate } from "./dates";
 import { sync, type NoteHandler } from "./sync";
 
 const STORES = ["notes", "versions", "dirty", "pending", "kv", "texts"] as const;
@@ -255,7 +256,12 @@ export async function tickOffline(task: TaskItem, done: boolean): Promise<boolea
   const line = lines[task.line];
   const box = line === undefined ? null : /^(\s*[-*+]\s+\[)[ xX](\].*)$/.exec(line);
   if (!box || !line.includes(task.text)) return false;
-  lines[task.line] = `${box[1]}${done ? "x" : " "}${box[2]}`;
+  // A repeat stays open and moves to its next date, as the server does it.
+  const when = done && task.repeat ? findWhen(line) : null;
+  if (when?.repeat) {
+    const at = when.from + 1;
+    lines[task.line] = line.slice(0, at) + nextDate(when.date, when.repeat) + line.slice(at + 10);
+  } else lines[task.line] = `${box[1]}${done ? "x" : " "}${box[2]}`;
   body.update(lines.join("\n"));
   doc.commit();
   // Mark dirty before the content lands, so a concurrent background pass that re-reads the dirty

@@ -10,6 +10,8 @@
 //            fab:<title> (a note with its actions open) tidy:<title> (Tidy Up's preview, with --ai)
 //            editai:<title>[|<instruction>] (Edit with AI asking, or its preview for that, with --ai)
 //            prompt:<title>[|<prompt>] (an AI Prompt block at the end of the note, or writing that, with --ai)
+//            newtask[:<chip>] (Tasks' New Task sheet, with a chip like "In 10 min" picked)
+//            remind:<title>|<task> (a note's Reminder sheet for that task) alert (a reminder coming in on Tasks)
 //            (default: home notebook:Kitchen note:Groceries account)
 //   --phone | --desktop   viewport (default: both)
 //   --dark | --light      color scheme (default: dark)
@@ -212,8 +214,17 @@ async function seed(page) {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   };
   await write(`#/nb/${ids.garage}`, `# Garage\nThe door sticks when it's cold.\n- [ ] Call about the door quote @${day(-2)}\nBuy a furnace filter @${day(0)}\nHang the bike hooks @${day(4)}`);
-  await write(`#/nb/${ids.kitchen}`, `# Remodel\n- [ ] Order tile samples @${day(0)}\nPick cabinet hardware @${day(5)}`);
-  await write(`#/nb/${ids.personal}`, `# Errands\n- [ ] Renew the passport @${day(10)}\nReturn the library books`);
+  // Reminders: one in minutes, one within the hour, and repeats.
+  const at = (minutes) => {
+    const d = new Date(Date.now() + minutes * 6e4);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  };
+  await write(`#/nb/${ids.kitchen}`, `# Remodel\n- [ ] Order tile samples @${day(0)}\nPick cabinet hardware @${day(5)}\nWater the herbs @${day(1)} 08:00 every day`);
+  await write(
+    `#/nb/${ids.personal}`,
+    `# Errands\n- [ ] Renew the passport @${day(10)}\nReturn the library books\nCall the dentist @${at(38)}\nTake the laundry out @${at(9)}\nTake out recycling @${day(2)} 19:00 every week`,
+  );
   await write(`#/nb/${ids.kitchen}`, "# Pantry\nrice, beans, flour\nRestock from [the co-op](https://example.com/co-op) or https://example.org/bulk");
   // Code blocks: one labeled, one left for the guesser.
   await write("#/", '# Snippets\nRun this first:\n```bash\nnpm run build\n```\nThen:\n```\n// say hi\nconst greet = (name) => `Hello ${name}`;\nconsole.log(greet("Ada"), 42);\n```\nAnd Lua:\n```\nlocal M = {}\nfunction M.setup(opts)\nfor k, v in pairs(opts) do print(k, v) end\nend\nreturn M\n```\nDone.');
@@ -295,6 +306,9 @@ async function go(page, target) {
     tidy: `#/note/${tree.notes.find((n) => n.title === arg)?.id}`,
     editai: `#/note/${tree.notes.find((n) => n.title === arg.split("|")[0])?.id}`,
     prompt: `#/note/${tree.notes.find((n) => n.title === arg.split("|")[0])?.id}`,
+    newtask: "#/tasks",
+    remind: `#/note/${tree.notes.find((n) => n.title === arg.split("|")[0])?.id}`,
+    alert: "#/tasks",
   }[kind];
   if (!hash || hash.endsWith("undefined")) throw new Error(`unknown screen ${target}`);
   if ((kind === "find" || (kind === "ask" && arg)) && !flag("--ai")) throw new Error(`${target} needs --ai: without it Ask has no field to type in`);
@@ -404,6 +418,33 @@ async function go(page, target) {
   if (kind === "edit") {
     await page.waitForSelector(".cm-content[contenteditable=true]");
     await page.click(".cm-content");
+  }
+  if (kind === "newtask") {
+    await page.waitForSelector("button[aria-label='New task']");
+    await settle(300);
+    await page.click("section header button[aria-label='New task']");
+    await page.waitForSelector("dialog input");
+    await page.type("dialog input", "Take the laundry out");
+    if (arg) await page.evaluate((label) => [...document.querySelectorAll("dialog .chip")].find((c) => c.textContent.trim() === label)?.click(), arg);
+  }
+  if (kind === "remind") {
+    const [, task] = arg.split("|");
+    await page.waitForSelector(".cm-content[contenteditable=true]");
+    await settle(400);
+    await page.evaluate((task) => {
+      const line = [...document.querySelectorAll(".cm-line")].find((l) => l.textContent.includes(task));
+      line?.querySelector(".cm-due")?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    }, task);
+    await page.waitForSelector("dialog .chip");
+  }
+  if (kind === "alert") {
+    await page.evaluate(async () => {
+      const d = new Date(Date.now() - 6e4);
+      const p = (n) => String(n).padStart(2, "0");
+      const due = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+      await fetch("/api/tasks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: "Move the car", due, time: `${p(d.getHours())}:${p(d.getMinutes())}` }) });
+    });
+    await page.waitForSelector(".reminder-alert", { timeout: 10000 });
   }
   await settle();
 }

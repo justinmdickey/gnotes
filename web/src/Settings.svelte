@@ -5,7 +5,8 @@
   import Menu from "./lib/Menu.svelte";
   import ServiceForm from "./ServiceForm.svelte";
   import { app, colorFor, endSession, goBack, importable, importNotes } from "./lib/store.svelte";
-  import { ask, scrollEdge, toast } from "./lib/ui.svelte";
+  import { ask, media, scrollEdge, toast } from "./lib/ui.svelte";
+  import { disablePush, enablePush, push } from "./lib/reminders.svelte";
 
   /** Shown on phones as a page over the tabs, like them but with a back chevron, rather than a full screen with Back. */
   let { tab = false }: { tab?: boolean } = $props();
@@ -277,6 +278,31 @@
           {/if}
         </ul>
       {/if}
+
+      <h2 class="group-title">Reminders</h2>
+      <ul class="boxed">
+        <li>
+          <span class="label"
+            >Notifications on this {media.phone ? "phone" : "device"}<span class="dim sub"
+              >{push.state === "blocked"
+                ? "Blocked in this browser's settings for Gnotes"
+                : push.state === "install"
+                  ? "Add Gnotes to your Home Screen first"
+                  : push.state === "unsupported"
+                    ? "This browser can't show notifications"
+                    : "A notification when a task with a time is due"}</span
+            ></span
+          >
+          <button
+            class="switch"
+            role="switch"
+            aria-checked={push.state === "on"}
+            aria-label="Notifications"
+            disabled={push.busy || push.state === "install" || push.state === "unsupported"}
+            onclick={() => (push.state === "on" ? disablePush() : enablePush())}
+          ></button>
+        </li>
+      </ul>
 
       <h2 class="group-title">Devices</h2>
       <ul class="boxed">

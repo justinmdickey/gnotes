@@ -1,3 +1,4 @@
+import { today, type Repeat, type When } from "./dates";
 export type Role = "viewer" | "editor" | "owner";
 
 export interface User {
@@ -178,6 +179,10 @@ export interface TaskItem {
   done: boolean;
   /** "YYYY-MM-DD", from an "@YYYY-MM-DD" in the line. */
   due: string | null;
+  /** "HH:MM", 24-hour, from a time after the date: a reminder then, in local time. */
+  time: string | null;
+  /** From "every day|weekday|week|month" after the date or time. */
+  repeat: Repeat | null;
   /** The column, for a card on a kanban board. */
   column: string | null;
 }
@@ -389,10 +394,22 @@ export const api = {
   adminResetPassword: (id: string, password: string) => request("POST", `/admin/users/${id}/password`, { password }),
   tree: () => request<Tree>("GET", "/tree"),
   tasks: () => request<{ tasks: TaskItem[] }>("GET", "/tasks").then((r) => r.tasks),
-  /** Adds a task to the end of your Inbox note, made the first time. */
-  addTask: (text: string, due: string | null) => request<{ note: string }>("POST", "/tasks", { text, due }),
-  /** Ticks or unticks a task on the note's latest text; 409 when that line changed since the list loaded. */
-  toggleTask: (t: TaskItem, done: boolean) => request("POST", "/tasks/toggle", { note: t.note, line: t.line, text: t.text, done }),
+  /** Adds a task to the end of your Inbox note, made the first time. A time or repeat needs a date. */
+  addTask: (text: string, when: When | null) =>
+    request<{ note: string }>("POST", "/tasks", { text, due: when?.date ?? null, time: when?.time ?? null, repeat: when?.repeat ?? null }),
+  /**
+   * Ticks or unticks a task on the note's latest text; 409 when that line changed since the list loaded.
+   * Ticking a repeating task moves it to its next date instead, which comes back as `next`.
+   */
+  toggleTask: (t: Pick<TaskItem, "note" | "line" | "text">, done: boolean) =>
+    request<{ ok: true; next?: string }>("POST", "/tasks/toggle", { note: t.note, line: t.line, text: t.text, done, today: today() }),
+  /** Sends this task's reminder to you again in 10 minutes. The note doesn't change. */
+  snooze: (t: Pick<TaskItem, "note" | "line" | "text">) => request("POST", "/reminders/snooze", { note: t.note, line: t.line, text: t.text }),
+  /** Tells the server this device's time zone, which reminder times are in. */
+  setTimeZone: (tz: string) => request("PUT", "/me/tz", { tz }),
+  pushKey: () => request<{ key: string }>("GET", "/push/key").then((r) => r.key),
+  pushSubscribe: (sub: PushSubscriptionJSON) => request("POST", "/push/subscribe", sub),
+  pushUnsubscribe: (endpoint: string) => request("POST", "/push/unsubscribe", { endpoint }),
   search: (q: string) => request<{ results: SearchResult[] }>("GET", `/search?q=${encodeURIComponent(q)}`),
   /** Notes about what `q` means, even without its words. Empty when semantic search is off. */
   searchMeaning: (q: string) => request<{ results: SearchResult[] }>("GET", `/search/meaning?q=${encodeURIComponent(q)}`),

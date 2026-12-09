@@ -244,41 +244,6 @@
     border-bottom: 1px solid var(--border);
   }
 
-  /* An AdwSwitch: a pill track with a round knob, accent when on. */
-  .switch {
-    flex: none;
-    position: relative;
-    width: 48px;
-    min-width: 48px;
-    height: 26px;
-    min-height: 26px;
-    padding: 0;
-    border-radius: 13px;
-    background: var(--border);
-    transition: background 150ms;
-  }
-
-  .switch::after {
-    content: "";
-    position: absolute;
-    top: 3px;
-    left: 3px;
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    background: #fff;
-    box-shadow: 0 1px 2px rgb(0 0 0 / 25%);
-    transition: transform 150ms;
-  }
-
-  .switch[aria-checked="true"] {
-    background: var(--accent-bg);
-  }
-
-  .switch[aria-checked="true"]::after {
-    transform: translateX(22px);
-  }
-
   .explain {
     margin: 0 4px 8px;
     font-size: var(--text-sm);

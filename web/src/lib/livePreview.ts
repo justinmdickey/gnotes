@@ -5,7 +5,8 @@ import { StateEffect, StateField } from "@codemirror/state";
 import type { EditorState, Range } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
 import { iconSvg } from "./icons";
-import { DUE, dueLabel } from "./dates";
+import { findWhen, nextDate, whenLabel, type Repeat } from "./dates";
+import { toast } from "./ui.svelte";
 import { EMBED, FILE, attachmentMeta, attachmentUrl, humanSize, isTranscribing, onTranscribingChange, readPhoto, removeEmbed, transcribeMemo } from "./attachments";
 import { navigate, openNote } from "./store.svelte";
 import { tagsInLine } from "./tags";
@@ -339,6 +340,15 @@ function tick(view: EditorView, pos: number, done: boolean) {
   const doc = view.state.doc;
   const flip = { from: pos + 1, to: pos + 2, insert: done ? "x" : " " };
   const line = doc.lineAt(pos);
+  // A repeat stays open and moves to its next date instead, as it does from Tasks.
+  const when = done ? findWhen(line.text) : null;
+  if (when?.repeat) {
+    const at = line.from + when.from + 1;
+    const next = nextDate(when.date, when.repeat);
+    view.dispatch({ changes: { from: at, to: at + 10, insert: next } });
+    toast(`Next: ${whenLabel(next, when.time).text}`);
+    return;
+  }
   const indent = /^\s*/.exec(line.text)![0];
   let last = line.number;
   while (last < doc.lines && sibling(doc.line(last + 1).text, indent)) last++;
@@ -380,27 +390,49 @@ class CheckboxWidget extends WidgetType {
   }
 }
 
-/** A task's "@2026-10-20", read as "Tomorrow" or "2 days late" off the line being edited. */
+/**
+ * A task's "@2026-10-20 14:30 every week", read as "Tomorrow 2:30 PM" with a bell and a repeat mark,
+ * off the line being edited. Tapping it asks the editor for the task's Reminder sheet.
+ */
 class DueWidget extends WidgetType {
   constructor(
     readonly date: string,
+    readonly time: string | null,
+    readonly repeat: Repeat | null,
     readonly open: boolean,
+    readonly pos: number,
   ) {
     super();
   }
 
   eq(other: DueWidget) {
-    return other.date === this.date && other.open === this.open;
+    return other.date === this.date && other.time === this.time && other.repeat === this.repeat && other.open === this.open && other.pos === this.pos;
   }
 
-  toDOM() {
-    const { text, tone } = dueLabel(this.date);
+  toDOM(view: EditorView) {
+    const { text, tone } = whenLabel(this.date, this.time);
     const chip = document.createElement("span");
     // Past due only matters while it's still to do.
     chip.className = `cm-due${this.open && tone ? ` ${tone}` : ""}`;
-    chip.textContent = text;
-    chip.title = this.date;
+    const icon = (name: "bell" | "repeat", side: string) => {
+      const svg = iconSvg(name, 12);
+      svg.classList.add(side);
+      return svg;
+    };
+    if (this.time) chip.append(icon("bell", "lead"));
+    chip.append(text);
+    if (this.repeat) chip.append(icon("repeat", "trail"));
+    chip.title = [this.date, this.time, this.repeat && `every ${this.repeat}`].filter(Boolean).join(" ");
+    chip.addEventListener("mousedown", (e) => {
+      if (!view.state.facet(EditorView.editable)) return;
+      e.preventDefault();
+      view.dom.dispatchEvent(new CustomEvent("gnotes-when", { detail: { pos: this.pos } }));
+    });
     return chip;
+  }
+
+  ignoreEvent() {
+    return true;
   }
 }
 
@@ -658,10 +690,10 @@ function build(view: EditorView): { decorations: DecorationSet; atomic: Decorati
             const lineEnd = line.to;
             if (checked && lineEnd > textFrom) decos.push(doneText.range(textFrom, lineEnd));
             // Its due date reads as a day, except on the line being edited, where it's text again.
-            const due = DUE.exec(state.sliceDoc(textFrom, lineEnd));
+            const due = findWhen(state.sliceDoc(textFrom, lineEnd));
             if (due && !active.has(line.number)) {
-              const at = textFrom + due.index + due[1].length;
-              decos.push(Decoration.replace({ widget: new DueWidget(due[2], !checked) }).range(at, at + 1 + due[2].length));
+              const at = textFrom + due.from;
+              decos.push(Decoration.replace({ widget: new DueWidget(due.date, due.time, due.repeat, !checked, at) }).range(at, at + due.length));
             }
             break;
           }

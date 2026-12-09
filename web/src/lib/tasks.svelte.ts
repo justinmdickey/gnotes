@@ -1,6 +1,7 @@
 import { api, ApiError, type TaskItem } from "./api";
 import { cache, flush, tickOffline, unreachable } from "./offline";
 import { app } from "./store.svelte";
+import { nextDate } from "./dates";
 import { toast } from "./ui.svelte";
 
 /** Every task in the notes you can see, from the server's index; null until the first load. */
@@ -60,29 +61,42 @@ export async function refreshOnDevice() {
 
 /**
  * Ticks or unticks a task in its note. Shown at once; put back if it can't be done. With no server,
- * it changes the note's copy on this device instead, which goes up on reconnecting.
+ * it changes the note's copy on this device instead, which goes up on reconnecting. Ticking a
+ * repeating task leaves it open and moves it to its next date, which comes back as `next`.
  */
-export async function setDone(task: TaskItem, done: boolean): Promise<boolean> {
+export async function setDone(task: TaskItem, done: boolean): Promise<false | { next?: string }> {
   const item = tasks.items?.find((t) => t.note === task.note && t.line === task.line);
-  if (item) item.done = done;
+  // `task` may be the list's own item, changed below, so what it said is kept first.
+  const was = task.due;
+  const repeats = done && !!task.repeat && !!was;
+  if (repeats) {
+    const next = nextDate(was!, task.repeat!);
+    if (item) item.due = next;
+  } else if (item) item.done = done;
+  const putBack = () => {
+    if (!item) return;
+    if (repeats) item.due = was;
+    else item.done = !done;
+  };
   const offline = async () => {
     if (await tickOffline(task, done)) {
       if (tasks.items) void cache.saveTasks($state.snapshot(tasks.items));
       // Back online while it was being saved: the reconnect's flush may have run before it was dirty.
       if (app.status === "online") void flush();
-      return true;
+      return repeats ? { next: item?.due ?? undefined } : {};
     }
-    if (item) item.done = !done;
+    putBack();
     toast("That note isn't on this device, so it can't be changed offline");
     return false;
   };
   if (app.status !== "online") return offline();
   try {
-    await api.toggleTask(task, done);
-    return true;
+    const res = await api.toggleTask(task, done);
+    if (res.next && item) item.due = res.next;
+    return { next: res.next };
   } catch (err) {
     if (unreachable(err)) return offline();
-    if (item) item.done = !done;
+    putBack();
     if (err instanceof ApiError && err.status === 409) {
       toast("That task changed in its note");
       void refreshTasks();

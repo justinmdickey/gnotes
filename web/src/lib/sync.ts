@@ -2,6 +2,7 @@
 import { LoroDoc, VersionVector } from "loro-crdt";
 import { api, type Role } from "./api";
 import { cache, editing, isQueued, plainText, rememberText } from "./offline";
+import type { Reminder } from "./reminders.svelte";
 
 const KIND_UPDATE = 0x01;
 const KIND_PRESENCE = 0x02;
@@ -53,6 +54,8 @@ export class SyncClient {
   onTreeChanged = () => {};
   /** A note's tasks changed somewhere: the Tasks list refetches if it's showing. */
   onTasksChanged = () => {};
+  /** A task's reminder time came (server/src/reminders.rs). */
+  onReminder: (r: Reminder) => void = () => {};
   onStatus = (_: Status) => {};
   /** The pass that saves every note on this device: how far it is. */
   onNotesSaved = (_done: number, _total: number, _saving: boolean) => {};
@@ -249,6 +252,7 @@ export class SyncClient {
     const msg = JSON.parse(data);
     if (msg.t === "tree_changed") return this.onTreeChanged();
     if (msg.t === "tasks_changed") return this.onTasksChanged();
+    if (msg.t === "reminder") return this.onReminder(msg);
     const h = msg.note ? this.notes.get(msg.note) : undefined;
     if (!h) return;
     switch (msg.t) {

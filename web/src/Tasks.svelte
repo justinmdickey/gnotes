@@ -9,7 +9,7 @@
   import { app, navigate } from "./lib/store.svelte";
   import { onDevice, openTasks, refreshOnDevice, setDone, tasks } from "./lib/tasks.svelte";
   import { media, scrollEdge, toast } from "./lib/ui.svelte";
-  import { dueLabel, today as todayIso } from "./lib/dates";
+  import { atOf, repeatLabel, today as todayIso, whenLabel } from "./lib/dates";
 
   openTasks();
   // Offline, only notes kept on this device can change, so the others' boxes wait.
@@ -49,6 +49,34 @@
   const key = (t: TaskItem) => `${t.note}:${t.line}`;
 
   const today = todayIso();
+
+  /** The clock, for countdowns: every second while one is under ten minutes, else every 20 seconds. */
+  let now = $state(Date.now());
+  $effect(() => {
+    const soon = upNext.some((t) => Math.abs(atOf(t.due!, t.time).getTime() - now) < 10 * MINUTE);
+    const timer = setTimeout(() => (now = Date.now()), soon ? 1000 : 20_000);
+    return () => clearTimeout(timer);
+  });
+  const MINUTE = 60_000;
+  /** Ms until a task's reminder: negative once it's come. */
+  const until = (t: TaskItem) => atOf(t.due!, t.time).getTime() - now;
+  /** Up Next: reminders in the coming hour, and ones that came in the last day and are still open. */
+  const soonish = (t: TaskItem) => !!(t.due && t.time) && until(t) < 60 * MINUTE && until(t) > -24 * 60 * MINUTE;
+
+  /** What a row shows on its right: a countdown, "Now", "5 min ago", or the day and time. */
+  function whenOf(t: TaskItem): { text: string; tone: "late" | "today" | "soon" | ""; icon?: "timer" | "bell" } | null {
+    if (!t.due) return null;
+    if (t.done || !t.time || !soonish(t)) return whenLabel(t.due, t.time);
+    const ms = until(t);
+    if (ms > 10 * MINUTE) return { text: `${Math.ceil(ms / MINUTE)} min`, tone: "soon", icon: "timer" };
+    if (ms > 0) {
+      const s = Math.ceil(ms / 1000);
+      return { text: `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`, tone: "soon", icon: "timer" };
+    }
+    if (ms > -MINUTE) return { text: "Now", tone: "today", icon: "bell" };
+    const ago = Math.floor(-ms / MINUTE);
+    return { text: ago < 60 ? `${ago} min ago` : `${Math.floor(ago / 60)} hr ago`, tone: "late", icon: "bell" };
+  }
 
   /** A note's place: its notebooks, outermost first. */
   function placeOf(notebookId: string | null) {
@@ -109,10 +137,17 @@
       (t) => (showing === "all" || scopeOf(t) === showing) && (!q || t.text.toLowerCase().includes(q) || t.title.toLowerCase().includes(q)),
     ),
   );
-  const open = $derived(shown.filter((t) => !t.done || leaving.has(key(t))));
+  const allOpen = $derived(shown.filter((t) => !t.done || leaving.has(key(t))));
+  /** Reminders close at hand, soonest first; they leave their notebook's section while here. */
+  const upNext = $derived(allOpen.filter(soonish).toSorted((a, b) => until(a) - until(b)));
+  const open = $derived(allOpen.filter((t) => !soonish(t)));
   const done = $derived(shown.filter((t) => t.done && !leaving.has(key(t))));
-  /** Soonest due first, undated last. */
-  const byDue = (a: TaskItem, b: TaskItem) => (a.due ? (b.due ? a.due.localeCompare(b.due) : -1) : b.due ? 1 : 0);
+  /** Soonest due first, undated last; on the same day, by time, untimed last. */
+  const dueKey = (t: TaskItem) => (t.due ? `${t.due} ${t.time ?? "~"}` : null);
+  const byDue = (a: TaskItem, b: TaskItem) => {
+    const [x, y] = [dueKey(a), dueKey(b)];
+    return x ? (y ? x.localeCompare(y) : -1) : y ? 1 : 0;
+  };
   /** One section per notebook: sub-notebooks A–Z, then the top notebook's own; each sorted by due date. */
   const groups = $derived.by(() => {
     const out = new Map<string, { label: string; rank: number; items: TaskItem[] }>();
@@ -130,13 +165,28 @@
   const counts = $derived.by(() => {
     const all = (tasks.items ?? []).filter((t) => !t.done);
     const late = all.filter((t) => t.due && t.due < today).length;
-    return [all.length ? `${all.length} open` : "", late ? `${late} overdue` : ""].filter(Boolean).join(" · ");
+    const reminders = all.filter((t) => t.due === today && t.time).length;
+    return [
+      all.length ? `${all.length} open` : "",
+      late ? `${late} overdue` : "",
+      reminders ? `${reminders} ${reminders === 1 ? "reminder" : "reminders"} today` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
   });
 
   async function tick(t: TaskItem) {
     const ticking = !t.done;
     const k = key(t);
     if (ticking) leaving = new Set(leaving).add(k);
+    // A repeat stays open, moved to its next date, so it doesn't leave the list.
+    if (ticking && t.repeat && t.due) {
+      leaving.delete(k);
+      leaving = new Set(leaving);
+      const res = await setDone(t, true);
+      if (res && res.next) toast(`Next: ${whenLabel(res.next, t.time).text}`);
+      return;
+    }
     const ok = await setDone(t, ticking);
     if (!ok || !ticking) {
       leaving.delete(k);
@@ -199,7 +249,7 @@
     {/if}
 
     {#snippet row(t: TaskItem)}
-      {@const due = t.due ? dueLabel(t.due) : null}
+      {@const due = whenOf(t)}
       <div class="task" class:done={t.done}>
         <button
           class="flat box"
@@ -213,11 +263,26 @@
         ></button>
         <button class="flat what" onclick={() => jump(t)}>
           <span class="text">{t.text}</span>
-          <span class="where">{noteLine(t)}</span>
+          <span class="where"
+            >{noteLine(t)}{#if t.repeat}<span aria-hidden="true">{" · "}</span><Icon name="repeat" size={12} />{repeatLabel(t.repeat)}{/if}</span
+          >
         </button>
-        {#if due}<span class="due {due.tone}">{due.text}</span>{/if}
+        {#if due}
+          <span class="due {due.tone}" class:pill={due.tone === "soon"}>
+            {#if due.icon}<Icon name={due.icon} size={12} />{/if}{due.text}
+          </span>
+        {/if}
       </div>
     {/snippet}
+
+    {#if upNext.length}
+      <h3 class="group-title up-next"><Icon name="bell" size={13} />Up Next</h3>
+      <ul class="boxed-list">
+        {#each upNext as t (key(t))}
+          <li transition:reveal>{@render row(t)}</li>
+        {/each}
+      </ul>
+    {/if}
 
     {#each groups as group (group.key)}
       <h3 class="group-title">{group.label}</h3>
@@ -227,7 +292,9 @@
         {/each}
       </ul>
     {:else}
-      {#if tasks.items && q}
+      {#if upNext.length}
+        <!-- Everything open is in Up Next. -->
+      {:else if tasks.items && q}
         <StatusPage icon="search" title="No Results" description="No open task has “{query}”." tone="neutral" />
       {:else if tasks.items}
         <StatusPage icon="checklist" title="Nothing to Do" description="Checkboxes in your notes show up here. Type “- [ ]” in a note, or hold + and pick Task." tone="neutral" />
@@ -450,12 +517,38 @@
     font-size: var(--text-xs);
   }
 
+  .where :global(svg) {
+    margin: 0 3px 0 0;
+    vertical-align: -2px;
+  }
+
   .due {
     flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
     padding-top: 11px;
     color: var(--dim-fg);
     font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  /* A countdown: a soft blue pill. */
+  .due.pill {
+    height: 24px;
+    margin-top: 9px;
+    padding: 0 9px;
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 700;
+  }
+
+  .up-next {
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
 
   .due.today {
