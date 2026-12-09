@@ -36,14 +36,14 @@ Findings:
 
 | Web feature | Android | Status |
 | --- | --- | --- |
-| Bottom tab bar (Notes, Tasks, Scribe/Search, Shared) | Tabs | planned |
-| Nested notebook sidebar / breadcrumbs | Notebook lists with crumbs; tablet: navigation rail + list-detail | planned |
-| Recent (bucketed by day) | Recent screen, grouped like the web | planned |
-| Today daily note | Shortcut, notes menu and launcher shortcut | planned |
-| Pinned notes | Pin / unpin, pinned group | planned |
-| Row actions (pin, move, share, rename, export, trash) | Swipe actions and long-press sheet | planned |
-| Move dialog (notes and notebooks) | Move sheet with notebook tree | planned |
-| New / rename / delete notebook | Dialogs and menu | planned |
+| Bottom tab bar (Notes, Tasks, Scribe/Search, Shared) | Tabs | partial (Notes and Shared; Tasks and Scribe tabs not built) |
+| Nested notebook sidebar / breadcrumbs | Notebook lists with crumbs; tablet: navigation rail + list-detail | done |
+| Recent (bucketed by day) | Recent screen, grouped like the web | done |
+| Today daily note | Shortcut, notes menu and launcher shortcut | partial (in the notes list; no launcher shortcut yet) |
+| Pinned notes | Pin / unpin, pinned group | done |
+| Row actions (pin, move, share, rename, export, trash) | Swipe actions and long-press sheet | partial (pin, move, rename, trash; share and export not built) |
+| Move dialog (notes and notebooks) | Move sheet with notebook tree | done |
+| New / rename / delete notebook | Dialogs and menu | done |
 | Export notebook as zip | Saved through the system file picker | planned |
 | Search (words) | Search screen, snippets with highlighted words | planned |
 | Search by meaning | Meaning toggle when the server has semantic search | planned |
