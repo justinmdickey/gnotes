@@ -1,0 +1,34 @@
+[
+  {
+    "id": "01a25cd0-2f3b-741e-bf81-d66b5b16798c",
+    "parent_id": "01a25cd0-2f2f-76a7-b3a3-f8087f13c077",
+    "name": "Garage",
+    "owner": "demo",
+    "role": "owner",
+    "updated_at": "2026-12-09T21:57:57.179Z"
+  },
+  {
+    "id": "01a25cd0-2f2f-76a7-b3a3-f8087f13c077",
+    "parent_id": null,
+    "name": "Home",
+    "owner": "demo",
+    "role": "owner",
+    "updated_at": "2026-12-09T21:57:57.167Z"
+  },
+  {
+    "id": "01a25cd0-2f36-7711-b6eb-a5f0c4f2a69d",
+    "parent_id": "01a25cd0-2f2f-76a7-b3a3-f8087f13c077",
+    "name": "Kitchen",
+    "owner": "demo",
+    "role": "owner",
+    "updated_at": "2026-12-09T21:57:57.174Z"
+  },
+  {
+    "id": "01a25cd0-2f42-7696-acb4-4dce6e1d6c5e",
+    "parent_id": null,
+    "name": "Personal",
+    "owner": "demo",
+    "role": "owner",
+    "updated_at": "2026-12-09T21:57:57.186Z"
+  }
+]

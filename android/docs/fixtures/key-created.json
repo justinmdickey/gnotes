@@ -1,0 +1,10 @@
+{
+  "key": {
+    "created_at": 1796853477160,
+    "id": "01a25cd0-2f28-74d4-993d-5af848f3249f",
+    "last_used_at": null,
+    "name": "seed",
+    "scope": "write"
+  },
+  "token": "gnk_demo_token"
+}

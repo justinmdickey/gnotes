@@ -1,0 +1,52 @@
+[
+  {
+    "id": "01a25cd0-2fa5-765d-a47c-2ce9b76b77df",
+    "notebook_id": null,
+    "title": "Welcome to Gnotes",
+    "preview": "This note lives at the top level.",
+    "owner": "demo",
+    "role": "owner",
+    "updated_at": "2026-12-09T21:57:57.289Z",
+    "pinned": false
+  },
+  {
+    "id": "01a25cd0-2f90-723c-a842-8a3023c33636",
+    "notebook_id": "01a25cd0-2f42-7696-acb4-4dce6e1d6c5e",
+    "title": "Reading list",
+    "preview": "Books to read next.",
+    "owner": "demo",
+    "role": "owner",
+    "updated_at": "2026-12-09T21:57:57.268Z",
+    "pinned": false
+  },
+  {
+    "id": "01a25cd0-2f77-76ad-a3cd-d64254f8290b",
+    "notebook_id": "01a25cd0-2f3b-741e-bf81-d66b5b16798c",
+    "title": "Garage",
+    "preview": "Shelves to build this weekend.",
+    "owner": "demo",
+    "role": "owner",
+    "updated_at": "2026-12-09T21:57:57.244Z",
+    "pinned": false
+  },
+  {
+    "id": "01a25cd0-2f62-76c3-b70b-855578d33f24",
+    "notebook_id": "01a25cd0-2f36-7711-b6eb-a5f0c4f2a69d",
+    "title": "Snippets",
+    "preview": "Handy things.",
+    "owner": "demo",
+    "role": "owner",
+    "updated_at": "2026-12-09T21:57:57.223Z",
+    "pinned": false
+  },
+  {
+    "id": "01a25cd0-2f47-7475-b181-fab2043f7621",
+    "notebook_id": "01a25cd0-2f36-7711-b6eb-a5f0c4f2a69d",
+    "title": "Pantry",
+    "preview": "Staples to keep stocked.",
+    "owner": "demo",
+    "role": "owner",
+    "updated_at": "2026-12-09T21:57:57.198Z",
+    "pinned": false
+  }
+]
