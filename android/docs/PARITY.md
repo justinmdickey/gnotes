@@ -1,0 +1,144 @@
+# Android / web parity
+
+What the web app (`web/src/*.svelte`, `web/src/lib`, `server/src`) does, whether the Android app does it, and how. Statuses: **done**,
+**partial** (works, narrower than the web), **not done** (with the reason). The last column says where it lives on Android.
+
+## How the app talks to the server
+
+The web app uses the server's own routes (`/api/*`) with a session cookie, and note *text* over a Loro websocket. The v0.1 Android app
+used only `/api/v1` with an API key. `/api/v1` can't reach tags, history, sharing, trash, pinning, tasks toggling or the AI routes ("Keys
+can't reach your account, sharing or admin settings"), so the app now keeps **two credentials from one sign-in**: the API key (note text,
+`/api/v1`) and the session cookie (everything else). Both are Keystore-sealed. A v0.1 install has no cookie and is asked to sign in once
+more. The server was not changed.
+
+## Live collaboration: what blocks it
+
+Not feasible in this session, so the app stays on REST with `version` merging (a save sends the version it was based on and the server
+merges anything written since, exactly as two people typing are merged) plus a short poll while a note is open and has no unsaved edits.
+Findings:
+
+- Loro publishes no Kotlin or JVM bindings. Its FFI crate (`loro-ffi`, UniFFI) lists Swift, Python, React Native, C# and Go
+  consumers; Kotlin could be generated from it, but it ships no Android artifact.
+- Using it means cross-compiling `loro-ffi` (or a small JNI crate around the `loro` crate the server uses) for four Android ABIs with the
+  NDK, shipping the `.so` files plus JNA, and teaching the CI image (`ci/Dockerfile`) a Rust + NDK toolchain. The CI image today has
+  neither, and committing prebuilt binaries to a public repo is not acceptable.
+- The protocol itself (`docs/DESIGN.md`, "Websocket protocol") is simple frames of Loro updates, so once a binding exists the rest is
+  small: a `/api/ws` client in OkHttp (the session cookie is sent; OkHttp sends no `Origin`, which the server allows), a `LoroDoc` per open
+  note, a `TextWatcher` diff into `LoroText.update`, and presence frames for remote cursors.
+- Not faked: no "live" badge, no cursors. Edits from the web reach the phone within a few seconds through the poll, and the phone's edits
+  reach the web as soon as the debounced save lands (the server writes through the note's live room, so web viewers see it as it happens).
+
+## Table
+
+(Final statuses are filled in at the end of the work; "planned" rows are not built yet.)
+
+### Navigation and lists
+
+| Web feature | Android | Status |
+| --- | --- | --- |
+| Bottom tab bar (Notes, Tasks, Scribe/Search, Shared) | Tabs | planned |
+| Nested notebook sidebar / breadcrumbs | Notebook lists with crumbs; tablet: navigation rail + list-detail | planned |
+| Recent (bucketed by day) | Recent screen, grouped like the web | planned |
+| Today daily note | Shortcut, notes menu and launcher shortcut | planned |
+| Pinned notes | Pin / unpin, pinned group | planned |
+| Row actions (pin, move, share, rename, export, trash) | Swipe actions and long-press sheet | planned |
+| Move dialog (notes and notebooks) | Move sheet with notebook tree | planned |
+| New / rename / delete notebook | Dialogs and menu | planned |
+| Export notebook as zip | Saved through the system file picker | planned |
+| Search (words) | Search screen, snippets with highlighted words | planned |
+| Search by meaning | Meaning toggle when the server has semantic search | planned |
+| Tags list and tag pages | Tags screen, `#tag` chips on a note | planned |
+| Linked From (backlinks) | Section under a note | planned |
+| Trash: list, restore, delete forever, empty | Trash screen | planned |
+
+## Editor
+
+| Web feature | Android | Status |
+| --- | --- | --- |
+| Markdown editing | Existing plain editor with highlighting | planned |
+| Format bar (bold, italic, strike, code, headings, lists, quote, checklist) | Keyboard-top format bar | planned |
+| Checklists (tap to tick, Enter continues the list) | Tap the box; list continuation | planned |
+| Fenced code blocks | Monospace tinted lines | planned |
+| Web links and `[[wiki links]]` | Styled; open from the format bar; `[[` suggests titles | planned |
+| Embeds (photos, files via `att:`) | Attachment strip under the note | planned |
+| Tables | Drawn as text only (no grid editor) | planned |
+| Kanban boards | Not drawn; cards still show in Tasks | planned |
+| Slash menu | Format bar covers its text styles and adds | planned |
+| Emoji by name | Android keyboard emoji | planned |
+| Drag handles | Not on a phone | planned |
+| Undo / redo | System text field undo | planned |
+| Live collaborative editing + remote cursors | See "Live collaboration" above | planned |
+| Who wrote what (blame bars) | Needs Loro peers | planned |
+| Offline editing | Not done, see above | planned |
+
+## Tasks and reminders
+
+| Web feature | Android | Status |
+| --- | --- | --- |
+| Tasks tab (up next, sections per notebook, scope chips, search, done) | Tasks screen | planned |
+| Tick / untick with undo | Checkbox with undo snackbar | planned |
+| New task to Inbox (date, time, repeat) | FAB sheet with date and time pickers | planned |
+| Due date on a line in a note | "Due" button on the format bar | planned |
+| Repeating tasks | Server moves the date; shown as a repeat chip | planned |
+| Reminders (Web Push on the web) | Local notifications (AlarmManager + WorkManager), Done and Snooze actions | planned |
+| Hide a note's checkboxes from Tasks | Note menu | planned |
+
+## AI
+
+| Web feature | Android | Status |
+| --- | --- | --- |
+| Scribe / Ask chat with citations and Undo of its actions | Scribe tab | planned |
+| Find (search by meaning from Ask) | Scribe tab | planned |
+| Summary | Note menu | planned |
+| Tidy Up (preview and apply) | Note menu | planned |
+| Edit with AI (instruction, preview) | Note menu | planned |
+| AI Prompt block | Note menu: "Write with AI" at the cursor | planned |
+| Scribe access setting | Settings | planned |
+
+## Media
+
+| Web feature | Android | Status |
+| --- | --- | --- |
+| Photo attach | System photo picker / camera | planned |
+| Photo text (OCR) | Note menu on a photo | planned |
+| Voice memo with transcript | Recorder sheet, uploaded then transcribed | planned |
+| Live transcript while recording | Needs the server's realtime websocket; transcribed after recording instead | planned |
+| Files (PDF etc.) as chips | Attachment strip | planned |
+
+## Sharing
+
+| Web feature | Android | Status |
+| --- | --- | --- |
+| Share dialog (people picker, roles, remove) | Share sheet | planned |
+| Shared tab | Shared screen | planned |
+| Invites (create link, unused list, revoke) | Share sheet and Settings | planned |
+| Join an invite link | Open `.../join/<token>` in the app | planned |
+
+## Settings and admin
+
+| Web feature | Android | Status |
+| --- | --- | --- |
+| Account (name, password, sign out others) | Settings | planned |
+| API keys (list, create, revoke) | Settings | planned |
+| Import markdown / zip / Evernote | Settings, file picker | planned |
+| People (admin: make admin, disable, reset password) | Settings | planned |
+| AI Services (ServiceForm: url, model, key, test) | Settings | planned |
+| Notifications settings | Android system settings link | planned |
+
+## Native extras (Android only)
+
+| Web feature | Android | Status |
+| --- | --- | --- |
+| Predictive back, edge to edge | Manifest opt-in | planned |
+| Material You colour option (gnotes accent by default) | Settings switch | planned |
+| Share text or images into Gnotes as a new note | System share sheet target | planned |
+| App shortcuts (New note, Today) | Launcher shortcuts | planned |
+| Home-screen widget | If time allows | planned |
+| In-app updater | Existing | done |
+
+## Things that are web-only on purpose
+
+- Web Push (service worker, VAPID subscription): replaced by local notifications, see Reminders above.
+- Offline copies of every note (IndexedDB Loro snapshots): needs the Loro doc; the Android app is online-only and keeps the last
+  tree and tasks in memory for a session, not on disk.
+- Desktop keyboard shortcuts, drag handles, hover menus.
