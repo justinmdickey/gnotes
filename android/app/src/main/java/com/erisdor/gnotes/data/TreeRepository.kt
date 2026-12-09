@@ -1,0 +1,82 @@
+package com.erisdor.gnotes.data
+
+import com.erisdor.gnotes.model.Note
+import com.erisdor.gnotes.model.Notebook
+import com.erisdor.gnotes.model.NoteSummary
+import com.erisdor.gnotes.model.Session
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+
+data class TreeState(
+    val notebooks: List<Notebook> = emptyList(),
+    val notes: List<NoteSummary> = emptyList(),
+    val loaded: Boolean = false,
+    val refreshing: Boolean = false,
+    val error: String? = null,
+)
+
+/** Every notebook and note you can see, kept in memory: shown at once, refreshed in the background. */
+class TreeRepository(
+    private val api: GnotesApi,
+    private val session: () -> Session?,
+    private val onUnauthorized: () -> Unit,
+) {
+    private val _state = MutableStateFlow(TreeState())
+    val state: StateFlow<TreeState> = _state
+
+    fun reset() { _state.value = TreeState() }
+
+    suspend fun refresh() {
+        val s = session() ?: return
+        _state.update { it.copy(refreshing = true) }
+        try {
+            val nbs = api.notebooks(s)
+            val notes = api.notes(s)
+            _state.value = TreeState(nbs, notes, loaded = true)
+        } catch (e: GnotesException) {
+            if (e.unauthorized) onUnauthorized()
+            _state.update { it.copy(refreshing = false, error = e.message) }
+        }
+    }
+
+    fun dismissError() = _state.update { it.copy(error = null) }
+
+    suspend fun createNote(notebookId: String?): Note = guarded { api.createNote(it, notebookId) }.also { refreshQuietly() }
+
+    suspend fun createNotebook(name: String, parentId: String?): Notebook =
+        guarded { api.createNotebook(it, name.trim(), parentId) }.also { refreshQuietly() }
+
+    suspend fun trash(noteId: String) {
+        guarded { api.trashNote(it, noteId) }
+        _state.update { st -> st.copy(notes = st.notes.filterNot { it.id == noteId }) }
+    }
+
+    suspend fun load(noteId: String): Note = guarded { api.note(it, noteId) }
+
+    suspend fun save(noteId: String, text: String, version: String): Note =
+        guarded { api.saveNote(it, noteId, text, version) }.also { n ->
+            // Keep the lists' title and preview in step without a round trip.
+            _state.update { st ->
+                st.copy(notes = st.notes.map { if (it.id == n.id) it.copy(title = n.title, preview = previewOf(n.text), updatedAt = n.updatedAt) else it })
+            }
+        }
+
+    private suspend fun refreshQuietly() = try { refresh() } catch (_: Exception) {}
+
+    private suspend fun <T> guarded(block: suspend (Session) -> T): T {
+        val s = session() ?: throw GnotesException("You were signed out. Sign in again.", unauthorized = true)
+        try {
+            return block(s)
+        } catch (e: GnotesException) {
+            if (e.unauthorized) onUnauthorized()
+            throw e
+        }
+    }
+
+    companion object {
+        /** The line after the title, as the server's preview does. */
+        fun previewOf(text: String): String =
+            text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.drop(1).firstOrNull().orEmpty().take(140)
+    }
+}

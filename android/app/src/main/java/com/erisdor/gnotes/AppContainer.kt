@@ -1,0 +1,59 @@
+package com.erisdor.gnotes
+
+import android.content.Context
+import com.erisdor.gnotes.data.*
+import com.erisdor.gnotes.model.Session
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
+
+/** Lazy singletons, built once by [App]. No DI framework. */
+class AppContainer(context: Context, cipher: SecretCipher = KeystoreCipher()) {
+    /** Outlives screens: note saves started on the way out must finish. */
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    val http: OkHttpClient by lazy {
+        OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+    }
+    val api by lazy { GnotesApi(http) }
+    val sessionStore = SessionStore(context.applicationContext, cipher)
+
+    private val _session = MutableStateFlow<SessionState>(SessionState.Loading)
+    val session: StateFlow<SessionState> = _session
+
+    val tree by lazy { TreeRepository(api, ::currentSession, ::signedOut) }
+
+    private fun currentSession(): Session? = (_session.value as? SessionState.SignedIn)?.session
+
+    suspend fun restore() {
+        val s = sessionStore.load()
+        _session.value = if (s != null) SessionState.SignedIn(s) else SessionState.SignedOut
+    }
+
+    suspend fun signIn(url: String, username: String, password: String) {
+        val s = api.signIn(url, username, password, "Gnotes Android")
+        sessionStore.save(s)
+        _session.value = SessionState.SignedIn(s)
+    }
+
+    suspend fun signOut() {
+        // The key stays valid on the server until revoked in Account > API Keys; v0.1 only forgets it here.
+        sessionStore.clear()
+        signedOut()
+    }
+
+    private fun signedOut() {
+        tree.reset()
+        _session.value = SessionState.SignedOut
+    }
+}
+
+sealed interface SessionState {
+    data object Loading : SessionState
+    data object SignedOut : SessionState
+    data class SignedIn(val session: Session) : SessionState
+}

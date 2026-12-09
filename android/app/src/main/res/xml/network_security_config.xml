@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Gnotes is self-hosted: the user types the server URL, and a LAN or tailnet server is often plain http on any host or
+     IP, so cleartext is allowed everywhere (the sign-in screen only takes a URL the user typed). https is still the
+     recommended setup (docs/SELF-HOSTING.md). -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors><certificates src="system" /></trust-anchors>
+    </base-config>
+</network-security-config>

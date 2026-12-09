@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FileProvider paths: authority = "${applicationId}.files". "updates/" is where the in-app updater stores the downloaded APK. -->
+<paths>
+    <cache-path name="updates" path="updates/" />
+    <cache-path name="share" path="share/" />
+</paths>
