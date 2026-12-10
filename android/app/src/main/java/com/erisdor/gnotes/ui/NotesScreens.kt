@@ -144,6 +144,8 @@ fun NoteListScreen(
                     if (isRoot) {
                         item { HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Gnotes.colors.border) }
                         item { PlaceRow("clock", "Recent", "Everything, newest first") { nav.go(Routes.RECENT) } }
+                        item { PlaceRow("tag", "Tags", "Notes by #tag") { nav.go(Routes.TAGS) } }
+                        item { PlaceRow("trash", "Trash", "Restore deleted notes") { nav.go(Routes.TRASH) } }
                     }
                 }
             }

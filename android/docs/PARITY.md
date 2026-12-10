@@ -47,9 +47,9 @@ Findings:
 | Export notebook as zip | Saved through the system file picker | planned |
 | Search (words) | Search screen, snippets with highlighted words | done |
 | Search by meaning | Meaning toggle when the server has semantic search | done (unit-tested; demo server has no semantic search, not seen live) |
-| Tags list and tag pages | Tags screen, `#tag` chips on a note | planned |
+| Tags list and tag pages | Tags screen, `#tag` chips on a note | done |
 | Linked From (backlinks) | Section under a note | planned |
-| Trash: list, restore, delete forever, empty | Trash screen | planned |
+| Trash: list, restore, delete forever, empty | Trash screen | done |
 
 ## Editor
 

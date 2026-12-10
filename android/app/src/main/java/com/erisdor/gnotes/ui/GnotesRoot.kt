@@ -139,6 +139,9 @@ private fun Destination(container: AppContainer, route: String, displayName: Str
     val scope = rememberCoroutineScope()
     val signOut: () -> Unit = { scope.launch { container.signOut() } }
     val place = when {
+        route == Routes.TRASH -> { TrashScreen(container); return }
+        route == Routes.TAGS -> { TagsScreen(container); return }
+        route.startsWith("tag:") -> { TagNotesScreen(container, route.removePrefix("tag:"), selectedNote); return }
         route == Routes.TASKS -> { TasksScreen(container, displayName, baseUrl, signOut); return }
         route == Routes.SEARCH -> { SearchScreen(container, selectedNote); return }
         route == Routes.RECENT -> Place.Recent

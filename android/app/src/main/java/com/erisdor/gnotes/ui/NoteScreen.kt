@@ -156,7 +156,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                             when (target) {
                                 is MarkdownEdit.Target.Url -> runCatching { uri.openUri(target.url) }
                                 is MarkdownEdit.Target.Wiki -> vm.noteIdByTitle(target.title)?.let { nav.openNote(it) } ?: toast.show("No note called “${target.title}”", null, null)
-                                is MarkdownEdit.Target.Tag -> nav.go("search")
+                                is MarkdownEdit.Target.Tag -> nav.go(com.erisdor.gnotes.ui.nav.Routes.tag(target.tag))
                             }
                         }
                         FormatBar(
