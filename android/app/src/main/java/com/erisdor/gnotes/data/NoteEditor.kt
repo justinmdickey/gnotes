@@ -59,6 +59,22 @@ class NoteEditor(
         schedule(debounceMs)
     }
 
+    /**
+     * Picks up edits made elsewhere (the web, another phone) while this note is open and untouched. Live co-editing needs a Loro
+     * client (see docs/PARITY.md); until then a clean note re-reads itself on a timer. Never replaces text that has unsaved typing.
+     */
+    suspend fun poll() = lock.withLock {
+        val cur = _state.value
+        if (cur.loading || cur.error != null || cur.dirty || pending?.isActive == true) return
+        try {
+            val n = load(noteId)
+            if (n.version != version && !_state.value.dirty) {
+                version = n.version
+                if (n.text != _state.value.text) _state.update { it.copy(text = n.text, revision = it.revision + 1, canEdit = n.canEdit) }
+            }
+        } catch (_: GnotesException) { /* try again next tick */ }
+    }
+
     /** Saves now (leaving the note, the app going to the background). */
     fun flush() { schedule(0) }
 

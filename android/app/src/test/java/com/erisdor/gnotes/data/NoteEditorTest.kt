@@ -80,4 +80,31 @@ class NoteEditorTest {
         e.open()
         assertEquals("That is gone or not shared with you.", e.state.value.error)
     }
+
+    private var liveVersion = "v1"
+    private fun TestScope.liveEditor() = NoteEditor(
+        this, "n1", load = { Note("n1", text = serverText, version = liveVersion) },
+        save = { id, text, _ -> serverText = text; Note(id, text = text, version = "v9") },
+    )
+
+    @Test fun pollTakesEditsMadeElsewhereWhileClean() = runTest {
+        val e = liveEditor(); e.open(); val rev = e.state.value.revision
+        serverText = "# Hi\nedited on the web"; liveVersion = "v2"
+        e.poll()
+        assertEquals("# Hi\nedited on the web", e.state.value.text); assertEquals(rev + 1, e.state.value.revision)
+    }
+
+    @Test fun pollNeverOverwritesUnsavedTyping() = runTest {
+        val e = liveEditor(); e.open()
+        e.edit("typing now")
+        serverText = "other"; liveVersion = "v2"
+        e.poll()
+        assertEquals("typing now", e.state.value.text)
+    }
+
+    @Test fun pollWithNoChangeKeepsTheRevision() = runTest {
+        val e = liveEditor(); e.open(); val rev = e.state.value.revision
+        e.poll()
+        assertEquals(rev, e.state.value.revision)
+    }
 }

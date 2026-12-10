@@ -20,7 +20,23 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.platform.LocalUriHandler
+import com.erisdor.gnotes.data.Edit
+import com.erisdor.gnotes.data.MarkdownEdit
 import com.erisdor.gnotes.data.TreeLogic
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -31,6 +47,11 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     var menu by remember { mutableStateOf(false) }
     var confirmTrash by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var pickDue by remember { mutableStateOf(false) }
+    val nav = LocalNavigator.current
+    val toast = LocalToast.current
+    val uri = LocalUriHandler.current
     val snackbar = remember { SnackbarHostState() }
 
     // Text replaced from outside the keyboard (first load, a server merge): take it, keep the cursor if we can.
@@ -101,17 +122,61 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                     Spacer(Modifier.height(12.dp))
                     Button(onClick = vm::retry) { Text("Try again") }
                 }
-                else -> BasicTextField(
+                else -> Column(Modifier.fillMaxSize()) { Box(Modifier.weight(1f)) { BasicTextField(
                     value = value,
-                    onValueChange = { value = it; vm.editor.edit(it.text) },
+                    onValueChange = { nv ->
+                        // The keyboard's Enter continues a list; everything else is taken as typed.
+                        val fixed = MarkdownEdit.afterEnter(Edit(value.text, value.selection.start), Edit(nv.text, nv.selection.start))
+                        value = if (fixed.text == nv.text) nv else TextFieldValue(fixed.text, TextRange(fixed.start, fixed.end))
+                        vm.editor.edit(value.text)
+                    },
+                    onTextLayout = { layout = it },
                     readOnly = !st.canEdit,
                     textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = androidx.compose.ui.unit.TextUnit(15f, androidx.compose.ui.unit.TextUnitType.Sp), lineHeight = androidx.compose.ui.unit.TextUnit(23f, androidx.compose.ui.unit.TextUnitType.Sp)),
                     cursorBrush = SolidColor(Gnotes.colors.accentBg),
                     visualTransformation = style,
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).focusRequester(focus),
-                )
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).focusRequester(focus)
+                        .pointerInput(st.canEdit) {
+                            // A tap on a checkbox ticks it. Watched without consuming, so the cursor and the keyboard behave as usual.
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
+                                if (!st.canEdit || (up.position - down.position).getDistance() > 12f) return@awaitEachGesture
+                                val off = layout?.getOffsetForPosition(up.position) ?: return@awaitEachGesture
+                                val e = MarkdownEdit.toggleCheckboxAt(value.text, off) ?: return@awaitEachGesture
+                                value = TextFieldValue(e.text, value.selection)
+                                vm.editor.edit(e.text)
+                                up.consume()
+                            }
+                        },
+                ) }
+                    if (st.canEdit) {
+                        val target = MarkdownEdit.targetAt(value.text, value.selection.start)
+                        if (target != null) OpenChip(target) {
+                            when (target) {
+                                is MarkdownEdit.Target.Url -> runCatching { uri.openUri(target.url) }
+                                is MarkdownEdit.Target.Wiki -> vm.noteIdByTitle(target.title)?.let { nav.openNote(it) } ?: toast.show("No note called “${target.title}”", null, null)
+                                is MarkdownEdit.Target.Tag -> nav.go("search")
+                            }
+                        }
+                        FormatBar(
+                            onInline = { m -> value = value.apply(MarkdownEdit.toggleInline(value.edit(), m)); vm.editor.edit(value.text) },
+                            onBlock = { p -> value = value.apply(MarkdownEdit.setBlock(value.edit(), p)); vm.editor.edit(value.text) },
+                            onIndent = { d -> value = value.apply(MarkdownEdit.indent(value.edit(), d)); vm.editor.edit(value.text) },
+                            onDue = { pickDue = true },
+                        )
+                    }
+                }
             }
         }
+    }
+    if (pickDue) {
+        val ds = rememberDatePickerState()
+        DatePickerDialog(
+            onDismissRequest = { pickDue = false },
+            confirmButton = { TextButton(onClick = { ds.selectedDateMillis?.let { ms -> value = value.apply(MarkdownEdit.setDue(value.edit(), Instant.ofEpochMilli(ms).atOffset(ZoneOffset.UTC).toLocalDate().toString())); vm.editor.edit(value.text) }; pickDue = false }) { Text("Set") } },
+            dismissButton = { TextButton(onClick = { value = value.apply(MarkdownEdit.setDue(value.edit(), null)); vm.editor.edit(value.text); pickDue = false }) { Text("Remove date") } },
+        ) { DatePicker(ds) }
     }
 
     if (confirmTrash) AlertDialog(
@@ -121,3 +186,42 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
         dismissButton = { TextButton(onClick = { confirmTrash = false }) { Text("Cancel") } },
     )
 }
+
+private fun TextFieldValue.edit() = Edit(text, selection.min, selection.max)
+private fun TextFieldValue.apply(e: Edit) = TextFieldValue(e.text, TextRange(e.start, e.end))
+
+@Composable
+private fun OpenChip(t: MarkdownEdit.Target, onClick: () -> Unit) {
+    val label = when (t) { is MarkdownEdit.Target.Url -> "Open link"; is MarkdownEdit.Target.Wiki -> "Open “${t.title}”"; is MarkdownEdit.Target.Tag -> "Search #${t.tag}" }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) { AssistChip(onClick = onClick, label = { Text(label, maxLines = 1) }, leadingIcon = { GIconView("link", size = 18) }) }
+}
+
+/** Sits above the keyboard: headings, text styles, lists, quote, due date, indent. */
+@Composable
+private fun FormatBar(onInline: (String) -> Unit, onBlock: (String) -> Unit, onIndent: (Int) -> Unit, onDue: () -> Unit) {
+    Surface(color = Gnotes.colors.headerbarBg, tonalElevation = 2.dp) {
+        Column {
+            HorizontalDivider(color = Gnotes.colors.border)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp).imePadding0(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { onBlock("# ") }) { Text("H1") }
+                TextButton(onClick = { onBlock("## ") }) { Text("H2") }
+                FBtn("bold", "Bold") { onInline("**") }
+                FBtn("italic", "Italic") { onInline("*") }
+                FBtn("strikethrough", "Strikethrough") { onInline("~~") }
+                FBtn("code", "Code") { onInline("`") }
+                FBtn("checklist", "Checklist") { onBlock("- [ ] ") }
+                FBtn("bullets", "Bulleted list") { onBlock("- ") }
+                FBtn("numbers", "Numbered list") { onBlock("1. ") }
+                FBtn("quote", "Quote") { onBlock("> ") }
+                FBtn("calendar", "Due date") { onDue() }
+                TextButton(onClick = { onIndent(-1) }) { Text("←") }
+                TextButton(onClick = { onIndent(1) }) { Text("→") }
+            }
+        }
+    }
+}
+
+private fun Modifier.imePadding0() = this
+
+@Composable
+private fun FBtn(icon: String, desc: String, onClick: () -> Unit) { IconButton(onClick = onClick) { GIconView(icon, desc = desc, size = 22) } }

@@ -10,6 +10,9 @@ import androidx.compose.ui.text.input.TransformedText
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.style.TextDecoration
+import com.erisdor.gnotes.data.TasksLogic
 
 /** Light Markdown marking while typing: headings big and bold, `code` fences monospace, list/checkbox marks dim. Text length never changes. */
 class MarkdownStyle(private val dim: Color, private val accent: Color) : VisualTransformation {
@@ -35,13 +38,37 @@ class MarkdownStyle(private val dim: Color, private val accent: Color) : VisualT
                 } else {
                     val mark = listMark(line)
                     if (mark > 0) addStyle(SpanStyle(color = accent, fontWeight = FontWeight.Bold), pos, pos + mark)
+                    if (DONE.containsMatchIn(line)) addStyle(SpanStyle(color = dim, textDecoration = TextDecoration.LineThrough), pos + mark, end)
                 }
+                inline(line, pos)
             }
             pos = end + 1
         }
     }
 
+    /** Spans for the marks inside one line: bold, italic, strike, code, `[[links]]`, web addresses, `#tags` and `@dates`. */
+    private fun AnnotatedString.Builder.inline(line: String, pos: Int) {
+        fun span(re: Regex, st: SpanStyle) { for (m in re.findAll(line)) addStyle(st, pos + m.range.first, pos + m.range.last + 1) }
+        span(BOLD, SpanStyle(fontWeight = FontWeight.Bold))
+        span(ITALIC, SpanStyle(fontStyle = FontStyle.Italic))
+        span(STRIKE, SpanStyle(textDecoration = TextDecoration.LineThrough))
+        span(CODE, SpanStyle(fontFamily = FontFamily.Monospace, background = dim.copy(alpha = 0.12f)))
+        span(WIKI, SpanStyle(color = accent))
+        span(URL, SpanStyle(color = accent, textDecoration = TextDecoration.Underline))
+        span(TAG, SpanStyle(color = accent))
+        TasksLogic.findWhen(line)?.let { addStyle(SpanStyle(color = accent), pos + it.from, pos + it.to) }
+    }
+
     companion object {
+        private val DONE = Regex("^\\s*[-*] \\[[xX]] ")
+        private val BOLD = Regex("\\*\\*[^*\\n]+\\*\\*")
+        private val ITALIC = Regex("(?<![*\\w])\\*[^*\\s][^*\\n]*\\*(?![*\\w])")
+        private val STRIKE = Regex("~~[^~\\n]+~~")
+        private val CODE = Regex("`[^`\\n]+`")
+        private val WIKI = Regex("\\[\\[[^\\]\\n]+]]")
+        private val URL = Regex("https?://[^\\s<>)\\]]+")
+        private val TAG = Regex("(?<![\\p{L}\\p{N}_/])#\\p{L}[\\p{L}\\p{N}_/-]*")
+
         /** 1..6 for `# ` … `###### `, else 0. */
         fun headingLevel(line: String): Int {
             val n = line.takeWhile { it == '#' }.length

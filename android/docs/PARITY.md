@@ -55,11 +55,11 @@ Findings:
 
 | Web feature | Android | Status |
 | --- | --- | --- |
-| Markdown editing | Existing plain editor with highlighting | planned |
-| Format bar (bold, italic, strike, code, headings, lists, quote, checklist) | Keyboard-top format bar | planned |
-| Checklists (tap to tick, Enter continues the list) | Tap the box; list continuation | planned |
-| Fenced code blocks | Monospace tinted lines | planned |
-| Web links and `[[wiki links]]` | Styled; open from the format bar; `[[` suggests titles | planned |
+| Markdown editing | Existing plain editor with highlighting | done |
+| Format bar (bold, italic, strike, code, headings, lists, quote, checklist) | Keyboard-top format bar | done (H1, H2, styles, lists, quote, due date, indent) |
+| Checklists (tap to tick, Enter continues the list) | Tap the box; list continuation | done (verified on emulator) |
+| Fenced code blocks | Monospace tinted lines | done |
+| Web links and `[[wiki links]]` | Styled; open from the format bar; `[[` suggests titles | partial (styled; Open chip for links, [[wiki]] and #tag; no [[ suggestions) |
 | Embeds (photos, files via `att:`) | Attachment strip under the note | planned |
 | Tables | Drawn as text only (no grid editor) | planned |
 | Kanban boards | Not drawn; cards still show in Tasks | planned |
@@ -67,7 +67,7 @@ Findings:
 | Emoji by name | Android keyboard emoji | planned |
 | Drag handles | Not on a phone | planned |
 | Undo / redo | System text field undo | planned |
-| Live collaborative editing + remote cursors | See "Live collaboration" above | planned |
+| Live collaborative editing + remote cursors | See "Live collaboration" above | not done: poll every 8 s while a note is open and clean (done); blocker documented above |
 | Who wrote what (blame bars) | Needs Loro peers | planned |
 | Offline editing | Not done, see above | planned |
 
@@ -78,7 +78,7 @@ Findings:
 | Tasks tab (up next, sections per notebook, scope chips, search, done) | Tasks screen | partial (sections by date, filter; no per-notebook scope chips or Up Next) |
 | Tick / untick with undo | Checkbox with undo snackbar | done |
 | New task to Inbox (date, time, repeat) | FAB sheet with date and time pickers | done |
-| Due date on a line in a note | "Due" button on the format bar | planned |
+| Due date on a line in a note | "Due" button on the format bar | done |
 | Repeating tasks | Server moves the date; shown as a repeat chip | done |
 | Reminders (Web Push on the web) | Local notifications (AlarmManager + WorkManager), Done and Snooze actions | done (verified on emulator: alarm fired, Done ticked the task on the server) |
 | Hide a note's checkboxes from Tasks | Note menu | planned |

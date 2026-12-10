@@ -8,6 +8,7 @@ import com.erisdor.gnotes.data.NoteEditor
 import com.erisdor.gnotes.data.TreeState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class NoteViewModel(private val c: AppContainer, private val id: String) : ViewModel() {
@@ -15,7 +16,15 @@ class NoteViewModel(private val c: AppContainer, private val id: String) : ViewM
     val state get() = editor.state
     val trashError = MutableStateFlow<String?>(null)
 
-    init { viewModelScope.launch { editor.open() } }
+    init {
+        viewModelScope.launch {
+            editor.open()
+            while (true) { delay(POLL_MS); editor.poll() }
+        }
+    }
+
+    /** The note with this title (case aside), for `[[wiki links]]`. */
+    fun noteIdByTitle(title: String): String? = c.tree.state.value.notes.firstOrNull { it.title.equals(title.trim(), ignoreCase = true) }?.id
 
     fun retry() { viewModelScope.launch { editor.open() } }
     fun trash(onDone: () -> Unit) {
@@ -26,4 +35,6 @@ class NoteViewModel(private val c: AppContainer, private val id: String) : ViewM
     }
 
     override fun onCleared() { editor.flush() }
+
+    companion object { const val POLL_MS = 8_000L }
 }
