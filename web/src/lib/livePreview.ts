@@ -454,6 +454,7 @@ const hidden = Decoration.replace({});
 const lineClass = (cls: string) => Decoration.line({ class: cls });
 const headingLines = [1, 2, 3, 4, 5, 6].map((n) => lineClass(`cm-h${Math.min(n, 3)}`));
 const quoteLine = lineClass("cm-quote");
+const ruleLine = lineClass("cm-rule");
 const doneText = Decoration.mark({ class: "cm-task-done" });
 const embedLine = lineClass("cm-embed-line");
 /**
@@ -620,6 +621,10 @@ function build(view: EditorView): { decorations: DecorationSet; atomic: Decorati
             decos.push(headingLines[Number(node.name.slice(-1)) - 1].range(line.from));
             break;
           }
+          case "HorizontalRule":
+            // A line of its own; the dashes come back while the cursor is on it.
+            if (!editing) decos.push(ruleLine.range(lineAt(node.from).from));
+            break;
           case "HeaderMark":
             if (!editing) decos.push(hidden.range(node.from, withSpace(state, node.to)));
             break;

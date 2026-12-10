@@ -285,7 +285,7 @@
     { tag: tags.emphasis, fontStyle: "italic" },
     { tag: tags.strikethrough, textDecoration: "line-through" },
     { tag: [tags.link, tags.url], color: "var(--accent)" },
-    { tag: tags.monospace, fontFamily: "'Adwaita Mono', 'Source Code Pro', monospace", fontSize: "0.92em" },
+    { tag: tags.monospace, fontFamily: "var(--font-mono)", fontSize: "var(--md-code-size)", backgroundColor: "var(--code-bg)", borderRadius: "var(--radius-sm)", padding: "0.1em 0.3em" },
     { tag: [tags.processingInstruction, tags.contentSeparator, tags.meta], color: "var(--dim-fg)" },
   ]);
 
@@ -893,7 +893,7 @@
       {/if}
       {#if twoPane()}
         <!-- The folder's New note button is hidden under the note, so it moves up here. -->
-        <button class="suggested icon new" title="New note" aria-label="New note" onclick={() => composeNote()}>
+        <button class="suggested icon new" title="New Note" aria-label="New Note" onclick={() => composeNote()}>
           <Icon name="compose" />
         </button>
       {/if}
@@ -1579,7 +1579,7 @@
     drag anywhere beside the text is still in the editor: it lands on the nearest line and selects.
   */
   .column {
-    --measure: 712px;
+    --measure: var(--md-measure);
     --gutter: 24px;
     width: 100%;
     transition: opacity 220ms ease;
@@ -1839,7 +1839,7 @@
   .page :global(.cm-scroller) {
     overflow: visible;
     font-family: inherit;
-    line-height: 1.55;
+    line-height: var(--md-line-height);
   }
 
   .page :global(.cm-content) {
@@ -1865,22 +1865,28 @@
   }
 
   .page :global(.cm-h1) {
-    font-size: 1.75em;
-    font-weight: 800;
+    font-size: var(--md-h1-size);
+    font-weight: var(--md-h1-weight);
     line-height: 1.25;
     padding-bottom: 0.2em;
   }
 
   .page :global(.cm-h2) {
-    font-size: 1.35em;
-    font-weight: 800;
+    font-size: var(--md-h2-size);
+    font-weight: var(--md-h2-weight);
     padding-top: 0.4em;
   }
 
   .page :global(.cm-h3) {
-    font-size: 1.12em;
-    font-weight: 700;
+    font-size: var(--md-h3-size);
+    font-weight: var(--md-h3-weight);
     padding-top: 0.3em;
+  }
+
+  /* A rule: a 1 px line across the column, dashes hidden until the cursor is on the line. */
+  .page :global(.cm-rule) {
+    color: transparent;
+    background: linear-gradient(var(--border), var(--border)) center / 100% 1px no-repeat;
   }
 
   .page :global(.cm-quote) {
@@ -1928,7 +1934,7 @@
   .page :global(.cm-marker-space),
   .page :global(.cm-bullet),
   .page :global(.cm-checkbox) {
-    font-family: "Adwaita Mono", "Source Code Pro", monospace;
+    font-family: var(--font-mono);
   }
 
   .page :global(.cm-bullet) {
@@ -1940,8 +1946,8 @@
 
   .page :global(.cm-checkbox) {
     display: inline-block;
-    width: 1.15em;
-    height: 1.15em;
+    width: var(--md-checkbox);
+    height: var(--md-checkbox);
     margin-right: calc(0.6em - 1ch);
     vertical-align: -0.2em;
     border: 1.5px solid var(--dim-fg);
@@ -2187,7 +2193,7 @@
   .page :global(.cm-line.cm-code) {
     padding: 0 14px;
     background: var(--code-bg);
-    font-family: "Adwaita Mono", "Source Code Pro", monospace;
+    font-family: var(--font-mono);
     font-size: 0.85em;
     line-height: 1.6;
   }
@@ -2389,7 +2395,7 @@
   }
 
   .page :global(.cm-table-cell code) {
-    font-family: "Adwaita Mono", "Source Code Pro", monospace;
+    font-family: var(--font-mono);
     font-size: 0.92em;
     background: var(--code-bg);
     padding: 0.1em 0.35em;

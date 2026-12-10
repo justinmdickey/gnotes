@@ -25,6 +25,7 @@ enum Row {
     Search,
     Tasks,
     Recent,
+    Tags,
     Today,
     Heading,
     Notebook(String),
@@ -194,7 +195,7 @@ impl Sidebar {
             account.append(Some("Move to a Server…"), Some("win.move-to-server"));
             menu.append_section(None, &account);
         } else {
-            account.append(Some("Log Out"), Some("win.logout"));
+            account.append(Some("Sign Out"), Some("win.logout"));
             menu.append_section(Some(&main.store.user().display_name), &account);
         }
         let app = gio::Menu::new();
@@ -232,6 +233,7 @@ impl Sidebar {
             Row::Search => main.show_place(Place::Search),
             Row::Tasks => main.show_place(Place::Tasks),
             Row::Recent => main.show_place(Place::Recent),
+            Row::Tags => main.show_place(Place::Tags),
             Row::Today => main.open_today(),
             Row::Shared => main.show_place(Place::Shared),
             Row::Trash => main.show_place(Place::Trash),
@@ -325,6 +327,7 @@ impl Sidebar {
             Place::Note(id) => Row::Note(id.clone()),
             Place::Tasks => Row::Tasks,
             Place::Recent => Row::Recent,
+            Place::Tags => Row::Tags,
             Place::Search => Row::Search,
             Place::Ask => Row::Ask,
             Place::Shared => Row::Shared,
@@ -373,6 +376,9 @@ impl Sidebar {
         self.add_simple(Row::Search, "system-search-symbolic", "Search", None);
         self.add_simple(Row::Tasks, "checkbox-checked-symbolic", "Tasks", None);
         self.add_simple(Row::Recent, "document-open-recent-symbolic", "Recent", None);
+        if !main.store.local {
+            self.add_simple(Row::Tags, "bookmark-new-symbolic", "Tags", None);
+        }
         self.add_simple(Row::Today, "x-office-calendar-symbolic", "Today", None);
         // What's shared with you, then what you've shared. Notes on this computer have no one to share with.
         if !main.store.local {
@@ -608,6 +614,8 @@ fn attach_menu(main: &Rc<Main>, row: &gtk::ListBoxRow, item: Item) {
         }
         Item::Note(n) => {
             if n.role.can_edit() {
+                let id = n.id.clone();
+                add(if n.pinned { "Unpin" } else { "Pin" }, "pin", Box::new(move |m| dialogs::toggle_pin(m, &id)));
                 let it = item.clone();
                 add("Move to…", "move", Box::new(move |m| dialogs::move_to(m, &it)));
             }

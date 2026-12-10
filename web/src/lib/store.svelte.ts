@@ -302,7 +302,7 @@ export function startSession(user: User) {
           // Saved notes stay, in case edits made offline haven't reached the server; only this account opens them.
           void closeCache(false);
           app.user = null;
-          app.signedOutReason = "You were signed out. Log in again to continue.";
+          app.signedOutReason = "You were signed out. Sign in again to continue.";
         }
       });
     }
@@ -331,7 +331,7 @@ export async function endSession() {
 // Routes live in the hash so every screen change is a history entry and the phone's
 // back button steps back through them:
 //   #/                                the top folder: top-level notebooks and loose notes
-//   #/all  #/shared  #/nb/<id>        Recent, Shared with Me, a notebook
+//   #/all  #/shared  #/nb/<id>        Recent, Shared with You, a notebook
 //   #/trash                           deleted notes and notebooks
 //   #/ask                             Ask: a conversation with your notes
 //   #/tasks                           Tasks: open checkboxes from every note
@@ -410,7 +410,7 @@ export function parentView(view: View): View | null {
   if (view.kind !== "notebook") return null;
   const nb = app.tree.notebooks.find((n) => n.id === view.id);
   if (nb?.parent_id && app.tree.notebooks.some((n) => n.id === nb.parent_id)) return { kind: "notebook", id: nb.parent_id };
-  // A shared notebook's top sits in Shared with Me, not in your own folders.
+  // A shared notebook's top sits in Shared with You, not in your own folders.
   return nb && nb.role !== "owner" ? { kind: "shared-notes" } : { kind: "root" };
 }
 

@@ -44,7 +44,7 @@
   const SHARED = "@shared";
 
   /**
-   * Desktop: which folders show what's inside. Notebooks start folded; Notes and Shared with Me start
+   * Desktop: which folders show what's inside. Notebooks start folded; Notes and Shared with You start
    * open. `flipped` holds the folders that differ from that right now; only the ones you flipped by
    * hand are remembered, per browser, so folders opened on the way to a note fold again next time.
    */
@@ -512,7 +512,7 @@
     rotate: -90deg;
   }
 
-  /* Notes and Shared with Me: small headings over their folders, still a place you can open and drop on. */
+  /* Notes and Shared with You: small headings over their folders, still a place you can open and drop on. */
   .section {
     margin-top: 14px;
   }

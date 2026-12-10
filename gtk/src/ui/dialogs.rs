@@ -207,6 +207,91 @@ pub fn move_to(main: &Rc<Main>, item: &Item) {
     dialog.present(Some(&main.window));
 }
 
+/// Pins a note to the top of the lists, or unpins it.
+pub fn toggle_pin(main: &Rc<Main>, id: &str) {
+    let pinned = main.store.note(id).is_some_and(|n| n.pinned);
+    let (api, id) = (main.store.api.clone(), id.to_owned());
+    request(main, async move { api.set_pin(&id, !pinned).await });
+}
+
+/// A note's History: its saved versions, newest first; one opens as it was, with Restore This Version.
+pub fn history(main: &Rc<Main>, id: &str) {
+    let dialog = adw::Dialog::builder().title("History").content_width(460).content_height(560).build();
+    let nav = adw::NavigationView::new();
+    let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).margin_top(12).margin_bottom(12).margin_start(12).margin_end(12).valign(gtk::Align::Start).build();
+    let scroll = gtk::ScrolledWindow::builder().child(&list).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build();
+    let none = adw::StatusPage::builder().icon_name("document-open-recent-symbolic").description("No versions yet. The history starts with the next edit.").build();
+    let stack = gtk::Stack::new();
+    stack.add_named(&adw::Spinner::new(), Some("loading"));
+    stack.add_named(&scroll, Some("list"));
+    stack.add_named(&none, Some("none"));
+    let bar = adw::HeaderBar::new();
+    let view = adw::ToolbarView::new();
+    view.add_top_bar(&bar);
+    view.set_content(Some(&stack));
+    nav.add(&adw::NavigationPage::builder().title("History").tag("list").child(&view).build());
+    dialog.set_child(Some(&nav));
+    dialog.present(Some(&main.window));
+    let (main, id) = (main.clone(), id.to_owned());
+    glib::spawn_future_local(async move {
+        let (api, nid) = (main.store.api.clone(), id.clone());
+        let versions = match bg(async move { api.history(&nid).await }).await {
+            Ok(v) => v,
+            Err(e) => {
+                main.toast(&e.to_string());
+                dialog.close();
+                return;
+            }
+        };
+        if versions.is_empty() {
+            stack.set_visible_child_name("none");
+            return;
+        }
+        for v in versions {
+            let who = v.key_name.clone().or(v.display_name.clone()).unwrap_or_else(|| "Someone".into());
+            let row = adw::ActionRow::builder().title(super::lists::when(v.created_at)).subtitle(glib::markup_escape_text(&who)).activatable(true).build();
+            row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+            let (main, id, nav) = (main.clone(), id.clone(), nav.clone());
+            let dialog = dialog.clone();
+            row.connect_activated(move |_| {
+                let (main, id, nav, dialog) = (main.clone(), id.clone(), nav.clone(), dialog.clone());
+                glib::spawn_future_local(async move {
+                    let (api, nid) = (main.store.api.clone(), id.clone());
+                    let text = match bg(async move { api.version_text(&nid, v.id).await }).await {
+                        Ok(t) => t,
+                        Err(e) => return main.toast(&e.to_string()),
+                    };
+                    let preview = super::styling::preview(&text);
+                    let scroll = gtk::ScrolledWindow::builder().child(&preview).vexpand(true).build();
+                    let restore = gtk::Button::builder().label("Restore This Version").css_classes(["suggested-action"]).build();
+                    let bar = adw::HeaderBar::new();
+                    bar.pack_end(&restore);
+                    let view = adw::ToolbarView::new();
+                    view.add_top_bar(&bar);
+                    view.set_content(Some(&scroll));
+                    nav.push(&adw::NavigationPage::builder().title(super::lists::when(v.created_at)).tag("version").child(&view).build());
+                    let (main, id) = (main.clone(), id.clone());
+                    restore.connect_clicked(move |_| {
+                        let (main, id, dialog) = (main.clone(), id.clone(), dialog.clone());
+                        glib::spawn_future_local(async move {
+                            let api = main.store.api.clone();
+                            match bg(async move { api.restore_version(&id, v.id).await }).await {
+                                Ok(()) => {
+                                    dialog.close();
+                                    main.toast("Version restored");
+                                }
+                                Err(e) => main.toast(&e.to_string()),
+                            }
+                        });
+                    });
+                });
+            });
+            list.append(&row);
+        }
+        stack.set_visible_child_name("list");
+    });
+}
+
 /// Moves a note to the trash, with Undo instead of "are you sure?".
 pub fn trash_note(main: &Rc<Main>, id: &str) {
     let m = main.clone();
@@ -222,7 +307,7 @@ pub fn trash_note(main: &Rc<Main>, id: &str) {
                 m.store.cache.forget(&id);
                 m.store.refresh_tree();
                 let m2 = m.clone();
-                m.toast_undo("Moved to the trash", move || restore(&m2, "note", &id, || {}));
+                m.toast_undo("Note moved to trash", move || restore(&m2, "note", &id, || {}));
             }
             Err(e) => m.toast(&e.to_string()),
         }
@@ -259,7 +344,7 @@ pub fn trash_notebook(main: &Rc<Main>, nb: &TreeNotebook) {
                 }
                 m.store.refresh_tree();
                 let m2 = m.clone();
-                m.toast_undo(&format!("“{name}” moved to the trash"), move || restore(&m2, "notebook", &id, || {}));
+                m.toast_undo(&format!("“{name}” moved to trash"), move || restore(&m2, "notebook", &id, || {}));
             }
             Err(e) => m.toast(&e.to_string()),
         }

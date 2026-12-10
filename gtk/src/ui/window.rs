@@ -18,6 +18,7 @@ pub enum Place {
     Note(String),
     Tasks,
     Recent,
+    Tags,
     Search,
     Ask,
     Shared,
@@ -183,6 +184,7 @@ impl Main {
                         main.place.replace(match prev.as_str() {
                             "tasks" => Place::Tasks,
                             "recent" => Place::Recent,
+                            "tags" => Place::Tags,
                             "ask" => Place::Ask,
                             "search" => Place::Search,
                             "shared" => Place::Shared,
@@ -312,6 +314,7 @@ impl Main {
         action("new-notebook", Box::new(|m| dialogs::new_notebook(m, m.folder.borrow().clone())));
         action("search", Box::new(|m| m.show_place(Place::Search)));
         action("recent", Box::new(|m| m.show_place(Place::Recent)));
+        action("tags", Box::new(|m| m.show_place(Place::Tags)));
         action("tasks", Box::new(|m| m.show_place(Place::Tasks)));
         action("new-task", Box::new(super::tasks::new_task));
         action("logout", Box::new(|m| m.sign_out(true)));
@@ -345,6 +348,7 @@ impl Main {
             Place::Nothing => lists::empty_page(self),
             Place::Tasks => super::tasks::page(self),
             Place::Recent => lists::recent_page(self),
+            Place::Tags => lists::tags_page(self),
             Place::Search => lists::search_page(self),
             Place::Ask => self.ask().page.clone(),
             Place::Shared => lists::shared_page(self),
@@ -374,7 +378,7 @@ impl Main {
         let editor = Editor::new(self, id);
         let page = editor.page.clone();
         *self.editor.borrow_mut() = Some(editor);
-        let listing = matches!(&*self.place.borrow(), Place::Tasks | Place::Recent | Place::Search | Place::Ask | Place::Shared | Place::Trash);
+        let listing = matches!(&*self.place.borrow(), Place::Tasks | Place::Recent | Place::Tags | Place::Search | Place::Ask | Place::Shared | Place::Trash);
         if over_list && listing {
             self.nav.push(&page);
         } else {

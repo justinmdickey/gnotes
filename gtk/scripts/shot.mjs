@@ -51,10 +51,12 @@ await demo.ann.call("PATCH", `/notes/${book}/props`, { type: "Book", properties:
 
 // A car and a service pointing at it, for the relationship screens.
 const car = await demo.ann.note(demo.ids.home);
-await demo.write(demo.ann, car, "# Audi TT\n\nThe daily.");
+await demo.write(demo.ann, car, "# Audi TT\n\nThe daily. #car");
 const service = await demo.ann.note(demo.ids.home);
-await demo.write(demo.ann, service, "# Timing belt and water pump\n\nDone at the garage.");
+await demo.write(demo.ann, service, "# Timing belt and water pump\n\nDone at the garage. #car #service");
 await demo.ann.call("PATCH", `/notes/${service}/props`, { type: "Car service", properties: { Date: "2026-11-20", Odometer: 84200, Cost: 640, "Belongs to": car } });
+
+await demo.ann.call("PUT", `/notes/${car}/pin`, { pinned: true });
 
 mkdirSync(out, { recursive: true });
 const saved = [];

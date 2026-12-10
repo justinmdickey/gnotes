@@ -48,8 +48,8 @@
       <a class="button pill-link" href="/">Go to Gnotes</a>
     {:else if app.user}
       <h1>Already signed in</h1>
-      <p class="dim">You're signed in as {app.user.display_name}. Log out to use this invite for a new account.</p>
-      <button onclick={endSession}>Log Out</button>
+      <p class="dim">You're signed in as {app.user.display_name}. Sign out to use this invite for a new account.</p>
+      <button onclick={endSession}>Sign Out</button>
     {:else if preview}
       <h1>Join Gnotes</h1>
       <p class="dim">

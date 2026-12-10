@@ -249,7 +249,7 @@
       <!-- Opened from your avatar, so no tab is lit: the chevron goes back to where you were. -->
       <div class="side"><button class="flat icon circular back-icon" title="Back" aria-label="Back" onclick={goBack}><Icon name="back" /></button></div>
       <!-- The small title only appears once the big one scrolls away, as on the note lists. -->
-      <div class="title" class:shown={compact} aria-hidden={!compact}><strong>Account</strong></div>
+      <div class="title" class:shown={compact} aria-hidden={!compact}><strong>Settings</strong></div>
       <div class="side"></div>
     {/if}
   </header>
@@ -258,7 +258,7 @@
     <div class="column">
       {#if tab}
         <!-- Titled like the other tabs: a big heading at the top of the page. -->
-        <div class="hero"><h1>Account</h1></div>
+        <div class="hero"><h1>Settings</h1></div>
       {/if}
       <div class="profile">
         <span class="avatar large {colorFor(app.user?.id ?? '')}">{app.user?.display_name.slice(0, 1).toUpperCase()}</span>
@@ -368,7 +368,7 @@
       <ul class="boxed">
         <li>
           <label class="label" for="daily-notebook"
-            >Daily notebook<span class="dim sub">Today opens a note for the day in this notebook.</span></label
+            >Daily Notebook<span class="dim sub">Today opens a note for the day in this notebook.</span></label
           >
           <select id="daily-notebook" class="daily-pick" value={app.user?.daily_notebook_id ?? ""} onchange={saveDaily}>
             <option value="">Default (Daily)</option>
@@ -408,11 +408,11 @@
       <ul class="boxed">
         <li>
           <span class="label">Other devices<span class="dim sub">Sign out everywhere except here, e.g. a lost phone</span></span>
-          <button onclick={() => run(api.logoutOthers, "Other devices were signed out")}>Log Out Others</button>
+          <button onclick={() => run(api.logoutOthers, "Other devices were signed out")}>Sign Out Others</button>
         </li>
         <li>
           <span class="label">This device<span class="dim sub">{app.notesSaved.saving ? `Saving notes… ${app.notesSaved.done} of ${app.notesSaved.total}` : `All ${app.notesSaved.total} notes saved on this device`}</span></span>
-          <button class="destructive" onclick={endSession}><Icon name="logout" /> Log Out</button>
+          <button class="destructive" onclick={endSession}><Icon name="logout" /> Sign Out</button>
         </li>
       </ul>
 
@@ -462,7 +462,7 @@
                       : { label: "Make Admin", icon: "shield", onselect: () => adminUpdate(u, { is_admin: true }, `${u.display_name} is now an admin`) },
                     { label: "Reset Password…", icon: "key", onselect: () => ((resetting = u), (resetTo = "")) },
                     u.disabled
-                      ? { label: "Enable Account", icon: "check", onselect: () => adminUpdate(u, { disabled: false }, `${u.display_name} can log in again`) }
+                      ? { label: "Enable Account", icon: "check", onselect: () => adminUpdate(u, { disabled: false }, `${u.display_name} can sign in again`) }
                       : {
                           label: "Disable Account",
                           icon: "close",
@@ -470,11 +470,11 @@
                           onselect: async () => {
                             const ok = await ask({
                               title: `Disable ${u.display_name}?`,
-                              body: "They'll be signed out everywhere and can't log in until you enable the account again.",
+                              body: "They'll be signed out everywhere and can't sign in until you enable the account again.",
                               confirm: "Disable",
                               destructive: true,
                             });
-                            if (ok) adminUpdate(u, { disabled: true }, `${u.display_name} was signed out and can't log in`);
+                            if (ok) adminUpdate(u, { disabled: true }, `${u.display_name} was signed out and can't sign in`);
                           },
                         },
                   ]}
@@ -693,7 +693,7 @@
 {#if resetting}
   <Dialog title="Reset {resetting.display_name}'s Password" onclose={() => (resetting = null)}>
     <form id="reset-password" class="stack" onsubmit={saveReset}>
-      <p class="dim">They'll be signed out everywhere. Tell them the new password so they can log in.</p>
+      <p class="dim">They'll be signed out everywhere. Tell them the new password so they can sign in.</p>
       <input type="text" placeholder="New password (8+ characters)" autocomplete="off" minlength="8" bind:value={resetTo} required />
       {#if error}<p class="error">{error}</p>{/if}
     </form>

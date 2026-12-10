@@ -647,6 +647,7 @@ fn placeholder(id: &str, notebook_id: Option<String>, user: &User) -> TreeNote {
         shared: false,
         shared_with: Vec::new(),
         hide_tasks: false,
+        pinned: false,
     }
 }
 
