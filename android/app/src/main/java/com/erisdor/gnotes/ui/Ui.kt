@@ -26,6 +26,7 @@ class Navigator(
     val back: () -> Unit,
     val switchTab: (com.erisdor.gnotes.ui.nav.Tab) -> Unit,
     val showDialog: (DialogSpec) -> Unit,
+    val replace: (String) -> Unit = {},
 )
 
 val LocalNavigator = staticCompositionLocalOf<Navigator> { error("no Navigator") }
