@@ -155,7 +155,7 @@ data class MdInline(val text: String, val spans: List<Span>) {
     enum class Kind { Bold, Italic, Strike, Code, Link, Wiki, Tag, Due }
 
     companion object {
-        private val TOKEN = Regex(
+        internal val TOKEN = Regex(
             "(`+)(.+?)\\1" +                                             // 1,2 code
                 "|!?\\[\\[([^\\]\\n]+)]]" +                              // 3 wiki
                 "|!?\\[([^\\]\\n]*)]\\(([^)\\s]+)\\)" +                  // 4,5 link

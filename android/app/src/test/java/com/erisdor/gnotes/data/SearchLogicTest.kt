@@ -22,4 +22,18 @@ class SearchLogicTest {
         assertEquals("buy milk todayeggs", t)
         assertEquals(listOf(4..7, 14..17), h)
     }
+
+    @Test fun combineDedupesByNoteAndPutsExactTitlesFirst() {
+        val w = listOf(SearchResult("1", "Garage shelf"), SearchResult("2", "Shelf"), SearchResult("3", "Shelves for the shed"), SearchResult("4", "Workshop"))
+        val m = listOf(SearchResult("3", "Shelves for the shed", source = "meaning"), SearchResult("5", "Storage ideas", source = "meaning"), SearchResult("6", "shelf", source = "meaning"))
+        val out = SearchLogic.combine("Shelf", w, m)
+        // exact title ("Shelf", then the meaning-only "shelf" is a different note and also exact), then titles that start with it, then the rest in order ("shelving" does not contain "shelf")
+        assertEquals(listOf("2", "6", "1", "3", "4", "5"), out.map { it.note })
+        assertEquals("text", out.first { it.note == "3" }.source)
+    }
+
+    @Test fun combineWithNothingFromMeaningIsJustTheWords() {
+        val w = listOf(SearchResult("1", "One"), SearchResult("2", "Two"))
+        assertEquals(listOf("1", "2"), SearchLogic.combine("zz", w, emptyList()).map { it.note })
+    }
 }

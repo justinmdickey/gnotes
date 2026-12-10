@@ -44,6 +44,8 @@ enum class AppTheme(val label: String) { Adwaita("Adwaita"), Oled("OLED");
     companion object { fun of(name: String?) = entries.firstOrNull { it.name == name } ?: Adwaita }
 }
 
+internal val ADWAITA_ACCENT_TEXT = Color(0xFF78AEED)
+
 /**
  * Adwaita: the libadwaita 1.6+ dark palette (window #222226, view #1d1d20, header bar #2e2e32, dialogs and popovers #36363a,
  * accent text #78aeed on dark, accent fill #3584e4 under white; named-colors.scss of libadwaita 1.6, which `tokens.json`
@@ -69,8 +71,6 @@ private val Oled = GnotesTokens.Dark.run {
         raised = Color(0xFF141414), hairline = Color(0xFF1A1A1A), mutedFg = Color(0xFF8C8C8C),
     )
 }
-
-internal val ADWAITA_ACCENT_TEXT = Color(0xFF78AEED)
 
 val LocalGnotes = staticCompositionLocalOf { Adwaita }
 

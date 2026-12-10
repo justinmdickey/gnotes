@@ -1,29 +1,31 @@
 package com.erisdor.gnotes.ui
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import com.erisdor.gnotes.update.UpdateManager
 import com.erisdor.gnotes.update.UpdateState
 
-/** The avatar at the top right of each tab: who you are, Settings, updates, sign out. */
+/**
+ * The one menu at the top right of a tab: [extra] items for the place, then Settings, Check for updates and Sign out. It replaces the
+ * avatar menu (the redesign has no avatar in any header). [extra] gets a function that closes the menu.
+ */
 @Composable
-fun AccountMenu(displayName: String, baseUrl: String, updates: UpdateManager, onSettings: () -> Unit, onSignOut: () -> Unit) {
+fun AccountMenu(
+    displayName: String, baseUrl: String, updates: UpdateManager, onSettings: () -> Unit, onSignOut: () -> Unit,
+    extra: @Composable ColumnScope.(close: () -> Unit) -> Unit = {},
+) {
     var menu by remember { mutableStateOf(false) }
     var confirmOut by remember { mutableStateOf(false) }
     var showUpdates by remember { mutableStateOf(false) }
     val updateState by updates.state.collectAsState()
     Box {
-        Avatar(displayName, onClick = { menu = true })
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(
-                text = { Column { Text(displayName); Text(baseUrl, style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg) } },
-                onClick = { menu = false }, enabled = false,
-            )
+        HeaderIcon("more", "More") { menu = true }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Gnotes.colors.popoverBg) {
+            extra { menu = false }
             DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onSettings() })
             DropdownMenuItem(
                 text = { Text(if (updateState is UpdateState.Available) "Update available" else "Check for updates") },

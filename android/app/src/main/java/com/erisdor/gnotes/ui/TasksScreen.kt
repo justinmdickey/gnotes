@@ -132,14 +132,15 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
     }
 }
 
-/** A choice chip: the one that is on is filled blue. */
+/** A choice chip: a 34 dp pill with a hairline outline; the one that is on is filled blue. */
 @Composable
 fun Pill(label: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         onClick = onClick, shape = androidx.compose.foundation.shape.CircleShape, modifier = modifier.heightIn(min = 34.dp),
-        color = if (on) Gnotes.colors.accentBg else Gnotes.colors.buttonBg, contentColor = if (on) Gnotes.colors.accentFg else Gnotes.colors.fg,
+        color = if (on) Gnotes.colors.accentBg else androidx.compose.ui.graphics.Color.Transparent, contentColor = if (on) Gnotes.colors.accentFg else Gnotes.colors.dimFg,
+        border = if (on) null else androidx.compose.foundation.BorderStroke(1.dp, Gnotes.colors.border),
     ) {
-        Box(Modifier.padding(horizontal = 14.dp), Alignment.Center) { Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1) }
+        Box(Modifier.padding(horizontal = 14.dp), Alignment.Center) { Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, maxLines = 1) }
     }
 }
 
