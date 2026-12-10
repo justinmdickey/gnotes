@@ -94,14 +94,14 @@ private fun ResultRow(r: SearchResult, notebook: String, selected: Boolean, onCl
     // A snippet that is just the title again says nothing.
     val repeat = raw.trim().trimStart('#', ' ').equals(title.trim(), ignoreCase = true)
     val fg = Gnotes.colors.fg
+    val prefix = if (notebook.isNotEmpty()) "$notebook  \u00b7  " else ""
     val styled: AnnotatedString = buildAnnotatedString {
+        append(prefix)
         if (!repeat) {
-            append(raw.trim())
-            val lead = raw.length - raw.trimStart().length
-            hits.forEach { h -> val a = (h.first - lead).coerceAtLeast(0); val b = (h.last + 1 - lead).coerceAtMost(raw.trim().length); if (b > a) addStyle(SpanStyle(color = fg.copy(alpha = 0.85f), fontWeight = FontWeight.Medium), a, b) }
-            if (notebook.isNotEmpty()) append("  \u00b7  ")
-        }
-        append(notebook)
+            val body = raw.trim(); val lead = raw.length - raw.trimStart().length
+            append(body)
+            hits.forEach { h -> val x = (h.first - lead).coerceAtLeast(0); val y = (h.last + 1 - lead).coerceAtMost(body.length); if (y > x) addStyle(SpanStyle(color = fg.copy(alpha = 0.85f), fontWeight = FontWeight.Medium), prefix.length + x, prefix.length + y) }
+        } else if (prefix.isNotEmpty()) { /* just the notebook */ }
     }
-    ListRow(title, subtitle = styled.takeIf { it.isNotEmpty() }, trailing = if (r.source == "meaning") "similar" else null, selected = selected, onClick = onClick)
+    ListRow(title, subtitle = AnnotatedString(styled.text.removeSuffix("  \u00b7  "), styled.spanStyles).takeIf { it.isNotEmpty() }, trailing = if (r.source == "meaning") "similar" else null, selected = selected, onClick = onClick)
 }
