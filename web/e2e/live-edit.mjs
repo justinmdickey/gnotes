@@ -3292,6 +3292,118 @@ try {
   check(true, "Delete Type asks first and says the notes keep their values");
   await alice.evaluate(() => [...document.querySelectorAll("dialog button")].filter((b) => b.textContent.trim() === "Cancel").at(-1)?.click());
 
+  // ---- Saved views (a table of one type's notes) ----
+  const recipes = [["Pasta e fagioli", 40, "2026-11-02"], ["Overnight oats", 5, "2026-11-20"], ["Lentil soup", 25, "2026-10-10"], ["Pancakes", 20, "2026-12-01"], ["Braised short ribs", 180, "2026-09-14"]];
+  const seedKey = await alice.evaluate(() => fetch("/api/me/keys", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Seeder", scope: "write" }) }).then((r) => r.json()).then((k) => k.token));
+  for (const [title, time, made] of recipes) {
+    const status = await alice.evaluate((key, title, time, made) => fetch("/api/v1/notes", { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, credentials: "omit", body: JSON.stringify({ text: `# ${title}\n\nGood.`, type: "Recipe", properties: { Time: time, "Last made": made } }) }).then((r) => r.status), seedKey, title, time, made);
+    if (status >= 300) throw new Error(`seeding ${title}: ${status}`);
+  }
+  await alice.evaluate(() => (location.hash = "#/"));
+  await alice.waitForFunction(() => [...document.querySelectorAll(".pane.sidebar .label")].some((l) => l.textContent.trim() === "New View"), { timeout: 8000 });
+  check(true, "the sidebar offers a New View under Views");
+  await alice.evaluate(() => [...document.querySelectorAll(".pane.sidebar .row")].find((r) => r.textContent.includes("New View")).click());
+  await alice.waitForSelector(".filterbar", { timeout: 8000 });
+  const chipText = () => alice.evaluate(() => [...document.querySelectorAll(".filterbar .chip")].map((c) => c.textContent.trim().replace(/\s+/g, " ")));
+  const typeChip = (await chipText())[0];
+  check(typeChip.startsWith("Type is"), `a new view starts with a Type chip (${typeChip})`);
+  // The first type is whatever the account lists first; switch to Recipe.
+  await alice.evaluate(() => [...document.querySelectorAll(".filterbar button.chip")].find((b) => b.getAttribute("aria-label") === "Type")?.click());
+  await alice.waitForSelector("[role=menu] [role=menuitem], [role=menu] [role=menuitemradio], .menu .menu-item", { timeout: 3000 });
+  await alice.evaluate(() => [...document.querySelectorAll("[role=menu] *, .menu .menu-item")].find((e) => e.textContent.trim() === "Recipe" && e.children.length < 3)?.click());
+  await alice.waitForFunction(() => document.querySelector(".hero .count")?.textContent.trim() === "6 recipes", { timeout: 10000 }).catch(() => {});
+  const countAll = await alice.$eval(".hero .count", (e) => e.textContent.trim());
+  check(/^6 recipes$/.test(countAll), `the table counts every Recipe (${countAll})`);
+  const tableTitles = () => alice.evaluate(() => [...document.querySelectorAll(".tablebox tbody tr .title-col")].map((c) => c.textContent.trim()));
+  check((await tableTitles()).length === 6, "six rows, one per recipe");
+  const heads = await alice.evaluate(() => [...document.querySelectorAll(".tablebox thead th")].map((h) => h.textContent.trim()));
+  check(heads.join(",") === "Title,Time,Serves,Source,Last made", `columns are the type's properties, Tags hidden while no recipe has one (${heads})`);
+  check(await alice.evaluate(() => [...document.querySelectorAll(".tablebox tbody tr")].some((r) => r.textContent.includes("Pasta e fagioli") && r.textContent.includes("40 min"))), "a number column shows its unit");
+  // A filter: Time is under 30.
+  await alice.evaluate(() => [...document.querySelectorAll(".filterbar button.chip")].find((b) => b.getAttribute("aria-label") === "Add a filter").click());
+  await alice.waitForSelector("[role=menu]", { timeout: 3000 });
+  await alice.evaluate(() => [...document.querySelectorAll("[role=menu] *")].find((e) => e.textContent.trim() === "Time" && e.children.length < 3)?.click());
+  await alice.waitForSelector("dialog #cond-form select[aria-label=Operator]", { timeout: 3000 });
+  await alice.select("dialog #cond-form select[aria-label=Operator]", "lt");
+  await alice.type("dialog #cond-form input[aria-label=Value]", "30");
+  await alice.click("dialog .actions .suggested");
+  await closed(alice);
+  await alice.waitForFunction(() => document.querySelector(".hero .count")?.textContent.includes("of 6"), { timeout: 8000 });
+  check((await alice.$eval(".hero .count", (e) => e.textContent.trim())) === "4 of 6 recipes", "Time is under 30 narrows the table to 4 of 6");
+  const chips = await chipText();
+  check(chips.some((t) => t.startsWith("Time is under 30")), `the condition shows as a chip in plain words (${JSON.stringify(chips)})`);
+  // Sort.
+  await alice.evaluate(() => [...document.querySelectorAll(".filterbar button.chip")].find((b) => b.getAttribute("aria-label") === "Sort").click());
+  await alice.waitForSelector("[role=menu]", { timeout: 3000 });
+  await alice.evaluate(() => [...document.querySelectorAll("[role=menu] *")].find((e) => e.textContent.trim() === "Time: Lowest first" && e.children.length < 3)?.click());
+  await alice.waitForFunction(() => document.querySelector(".tablebox tbody tr .title-col")?.textContent.trim() === "Overnight oats", { timeout: 8000 });
+  const sorted = await tableTitles();
+  check(sorted[0] === "Overnight oats" && sorted[1] === "Pancakes" && sorted.slice(2).sort().join("|") === "Lentil soup|Shakshuka", `sorted by Time, lowest first (${sorted})`);
+  // Save.
+  check(await alice.evaluate(() => document.querySelector(".statebar")?.textContent.includes("Not saved yet")), "a new view says it isn't saved");
+  await alice.evaluate(() => [...document.querySelectorAll(".statebar button")].find((b) => b.textContent.includes("Save View")).click());
+  await alice.waitForSelector("dialog input", { timeout: 3000 });
+  await alice.type("dialog input", "Quick dinners");
+  await alice.keyboard.press("Enter");
+  await closed(alice);
+  await alice.waitForFunction(() => document.querySelector(".statebar")?.textContent.includes("Saved"), { timeout: 8000 }).catch(async () => {
+    throw new Error(`FAILED: after Save View the bar says ${JSON.stringify(await alice.evaluate(() => [document.querySelector(".statebar")?.textContent, location.hash, document.querySelector(".hero h1")?.textContent]))} ${JSON.stringify(await alice.evaluate(() => fetch("/api/views").then((r) => r.text())))}`);
+  });
+  await alice.waitForFunction(() => [...document.querySelectorAll(".pane.sidebar .row")].some((r) => r.textContent.includes("Quick dinners")), { timeout: 8000 });
+  const sideRow = await alice.evaluate(() => [...document.querySelectorAll(".pane.sidebar .row")].find((r) => r.textContent.includes("Quick dinners")).textContent.trim().replace(/\s+/g, " "));
+  check(/Quick dinners/.test(sideRow), `Save View adds it to the sidebar (${sideRow})`);
+  // Persisted: reload and it's there, the same.
+  await alice.reload();
+  await alice.waitForSelector(".tablebox tbody tr", { timeout: 15000 });
+  check((await alice.$eval(".hero .count", (e) => e.textContent.trim())) === "4 of 6 recipes", "after a reload the saved view runs the same question");
+  // Change it: the bar says Edited, Save as New leaves the original alone.
+  await alice.evaluate(() => [...document.querySelectorAll(".filterbar .chip-x")][0].click());
+  await alice.waitForFunction(() => document.querySelector(".statebar .edited"), { timeout: 5000 });
+  await alice.waitForFunction(() => document.querySelector(".hero .count")?.textContent.trim() === "6 recipes", { timeout: 8000 });
+  check(true, "removing the filter marks the view Edited and shows all six");
+  await alice.evaluate(() => [...document.querySelectorAll(".statebar button")].find((b) => b.textContent.includes("Save as New")).click());
+  await alice.waitForSelector("dialog input", { timeout: 3000 });
+  await alice.evaluate(() => (document.querySelector("dialog input").value = ""));
+  await alice.type("dialog input", "All recipes");
+  await alice.keyboard.press("Enter");
+  await closed(alice);
+  await alice.waitForFunction(() => [...document.querySelectorAll(".pane.sidebar .row")].some((r) => r.textContent.includes("All recipes")), { timeout: 8000 });
+  const savedViews = await alice.evaluate(() => fetch("/api/views").then((r) => r.json()));
+  const names = (savedViews.views ?? savedViews).map((v) => v.name).sort();
+  check(names.join(",") === "All recipes,Quick dinners", `Save as New makes a second view (${names})`);
+  const quick = (savedViews.views ?? savedViews).find((v) => v.name === "Quick dinners");
+  check(quick.query.where.length === 1, "and leaves the first one's filter alone");
+  // Rename and delete.
+  await alice.evaluate(() => [...document.querySelectorAll("[aria-label='View menu']")].at(-1).click());
+  await alice.waitForSelector("[role=menu]", { timeout: 3000 });
+  await alice.evaluate(() => [...document.querySelectorAll("[role=menu] *")].find((e) => e.textContent.trim() === "Rename" && e.children.length < 3).click());
+  await alice.waitForSelector("dialog input", { timeout: 3000 });
+  await alice.evaluate(() => (document.querySelector("dialog input").value = ""));
+  await alice.type("dialog input", "Every recipe");
+  await alice.keyboard.press("Enter");
+  await closed(alice);
+  await alice.waitForFunction(() => document.querySelector(".hero h1")?.textContent.trim() === "Every recipe", { timeout: 8000 });
+  check(true, "Rename changes the view's title");
+  // A row opens its note; New Recipe makes a typed note.
+  await alice.click(".tablebox tbody tr");
+  await alice.waitForSelector(".cm-content[contenteditable=true]", { timeout: 8000 });
+  check(await alice.$eval(".pane.editor .type-chip", (e) => e.textContent.includes("Recipe")), "a row opens its note");
+  await alice.evaluate(() => history.back());
+  await alice.waitForSelector(".hero h1", { timeout: 8000 });
+  await alice.click("header .new");
+  await alice.waitForSelector(".cm-content[contenteditable=true]", { timeout: 8000 });
+  await alice.waitForFunction(() => document.querySelector(".pane.editor .type-chip")?.textContent.includes("Recipe"), { timeout: 8000 });
+  check(true, "New Recipe from a view makes a note already typed Recipe");
+  await alice.evaluate(() => [...document.querySelectorAll(".pane.sidebar .row")].find((r) => r.textContent.includes("Every recipe"))?.click());
+  await alice.waitForSelector(".hero h1", { timeout: 8000 });
+  await alice.evaluate(() => [...document.querySelectorAll("[aria-label='View menu']")].at(-1).click());
+  await alice.waitForSelector("[role=menu]", { timeout: 3000 });
+  await alice.evaluate(() => [...document.querySelectorAll("[role=menu] *")].find((e) => e.textContent.trim() === "Delete View" && e.children.length < 3).click());
+  await alice.waitForSelector("dialog", { timeout: 3000 });
+  await alice.evaluate(() => [...document.querySelectorAll("dialog button")].find((b) => b.textContent.includes("Delete"))?.click());
+  await alice.waitForFunction(() => ![...document.querySelectorAll(".pane.sidebar .row")].some((r) => r.textContent.includes("Every recipe")), { timeout: 8000 });
+  check(true, "Delete View removes it from the sidebar");
+
   console.log("all checks passed");
 } finally {
   await browser?.close();

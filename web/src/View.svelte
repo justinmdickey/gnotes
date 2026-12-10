@@ -20,7 +20,9 @@
   let layout = $state<ViewLayout | null>(null);
   let initFor = "";
   const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
-  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  // The server hands objects back with their keys in another order, so compare with keys sorted.
+  const canon = (v: unknown): string => (Array.isArray(v) ? `[${v.map(canon).join(",")}]` : v && typeof v === "object" ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon((v as Record<string, unknown>)[k])}`).join(",")}}` : JSON.stringify(v));
+  const same = (a: unknown, b: unknown) => canon(a) === canon(b);
   /** The columns a new view over `type` starts with: every property in order, then tags. */
   const defaultLayout = (typeId: string): ViewLayout => ({ kind: "table", columns: [...(typeById(typeId)?.properties.map((p) => p.id) ?? []).slice(0, 11), "tags"] });
 
@@ -393,11 +395,15 @@
     if (!on && layout.columns.length >= 12) return toast("A table has at most 12 columns");
     layout.columns = allColumns.map((c) => c.id).filter((x) => (x === cid ? !on : layout!.columns.includes(x)));
   }
-  const columns = $derived((layout?.columns ?? []).map((cid) => allColumns.find((c) => c.id === cid)).filter((c): c is { id: string; name: string } => !!c));
+  const chosen = $derived((layout?.columns ?? []).map((cid) => allColumns.find((c) => c.id === cid)).filter((c): c is { id: string; name: string } => !!c));
+  // A Tags column with no tags in any row is only a blank strip.
+  const columns = $derived(chosen.filter((c) => c.id !== "tags" || anyTags));
   const propOf = (cid: string) => type?.properties.find((p) => p.id === cid);
 
   // ---- the table ------------------------------------------------------------------------------
-  const count = $derived(result ? (result.total === result.type_total ? `${result.total} ${(type?.name ?? "notes").toLowerCase()}` : `${result.total} of ${result.type_total} ${(type?.name ?? "notes").toLowerCase()}`) : "");
+  const noun = (n: number) => { const w = (type?.name ?? "note").toLowerCase(); return n === 1 ? w : `${w}s`; };
+  const count = $derived(result ? (result.total === result.type_total ? `${result.total} ${noun(result.total)}` : `${result.total} of ${result.type_total} ${noun(result.type_total)}`) : "");
+  const anyTags = $derived(rows.some((r) => r.tags.length > 0));
   const filtered = $derived(!!result && result.type_total > 0 && result.total === 0);
   let compact = $state(false);
 
@@ -431,7 +437,7 @@
     </div>
     <div class="actions">
       {#if type?.mine}
-        <button class="suggested pill new" onclick={makeNote}><Icon name="compose" /><span>New {type.name}</span></button>
+        <button class="suggested icon new" title="New {type.name}" aria-label="New {type.name}" onclick={makeNote}><Icon name="compose" /></button>
       {/if}
       <Menu label="View menu" items={menuItems} class="flat icon circular" />
     </div>
@@ -462,7 +468,7 @@
           {#if f}
             <span class="chip">
               <button class="chip-main flat" onclick={() => openEditor(i, c.field)} aria-label="Change {f.name} condition">
-                <span class="cl">{f.name} {WORDS[c.op] ?? c.op}{#if needsValue(c.op)} <b>{valueText(f, reduceCond(c))}</b>{/if}</span>
+                <span class="cl">{f.name} {WORDS[c.op] ?? c.op}{#if needsValue(c.op)}{" "}<b>{valueText(f, reduceCond(c))}</b>{/if}</span>
               </button>
               <button class="chip-x flat icon" aria-label="Remove {f.name} condition" title="Remove" onclick={() => removeCond(i)}><Icon name="close" size={12} /></button>
             </span>
@@ -690,9 +696,6 @@
     margin-left: auto;
   }
 
-  .new {
-    gap: 6px;
-  }
 
   .scroll {
     flex: 1;
@@ -964,10 +967,6 @@
   @media (max-width: 700px) {
     .scroll {
       padding: 0 16px 96px;
-    }
-
-    .new span {
-      display: none;
     }
 
     .headerbar .title {

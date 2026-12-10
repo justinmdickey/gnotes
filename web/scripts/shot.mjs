@@ -13,6 +13,7 @@
 //            prompt:<title>[|<prompt>] (an AI Prompt block at the end of the note, or writing that, with --ai)
 //            newtask[:<chip>] (Tasks' New Task sheet, with a chip like "In 10 min" picked)
 //            picktype:<title> (a note's type picker; note:<title> shows its property grid; account:Note Types)
+//            view:<name> (a saved view as a table; "Bookshelf" is seeded; view:new is an unsaved one)
 //            remind:<title>|<task> (a note's Reminder sheet for that task) alert (a reminder coming in on Tasks)
 //            (default: home notebook:Kitchen note:Groceries account)
 //   --phone | --desktop   viewport (default: both); --wide: a 1900px window (properties in a side panel)
@@ -288,7 +289,23 @@ async function seed(page) {
     const typed = (body) => fetch("/api/v1/notes", { method: "POST", headers: { ...json, authorization: `Bearer ${coding}` }, body: JSON.stringify(body) });
     await typed({ notebook_id: nb("Personal"), text: "# The Overstory\n\nNine strangers, each summoned by trees.", type: "Book", properties: { Author: "Richard Powers", Status: "Reading", Rating: 4, Started: "2026-11-12" } });
     await typed({ notebook_id: nb("Personal"), text: "# Piranesi\n\nThe House, its halls and its tides.", type: "Book", properties: { Author: "Susanna Clarke", Status: "Reading" } });
+    const shelf = [
+      ["The Count of Monte Cristo", "Alexandre Dumas", "Done", 5, "2026-09-02"],
+      ["Braiding Sweetgrass", "Robin Wall Kimmerer", "Done", 5, "2026-10-08"],
+      ["Piranesi 2: The Halls", "Susanna Clarke", "Reading", null, "2026-12-01"],
+      ["Project Hail Mary", "Andy Weir", "Done", 4, "2026-07-19"],
+      ["The Left Hand of Darkness", "Ursula K. Le Guin", "Want to read", null, null],
+      ["A Gentleman in Moscow", "Amor Towles", "Done", 3, "2026-05-30"],
+    ];
+    for (const [t, a, st, r, d] of shelf) {
+      await typed({ notebook_id: nb("Personal"), text: `# ${t}\n\nNotes.`, type: "Book", properties: { Author: a, Status: st, ...(r ? { Rating: r } : {}), ...(d ? { Started: d } : {}) } });
+    }
     await typed({ notebook_id: nb("Kitchen"), text: "# Shakshuka\n\nSimmer the tomatoes, then the eggs.", type: "Recipe", properties: { Time: 25, Serves: 4, Source: "Grandma", "Last made": "2026-11-30" } });
+    // A saved view of Books, best first, for the view screens.
+    const types = (await (await fetch("/api/types", { headers: json })).json()).types;
+    const book = types.find((t) => t.name === "Book");
+    const pid = (n) => book.properties.find((p) => p.name === n)?.id;
+    await fetch("/api/views", { method: "POST", headers: json, body: JSON.stringify({ name: "Bookshelf", query: { type_id: book.id, where: [], sort: [{ field: pid("Rating"), dir: "desc" }] }, layout: { kind: "table", columns: [pid("Author"), pid("Status"), pid("Rating"), pid("Started"), "tags"] } }) });
     // A car and a service that points at it, for the relationship screens.
     const carRes = await typed({ notebook_id: nb("Personal"), text: "# Audi TT\n\nThe daily." });
     const car = await carRes.json().catch(() => ({}));
@@ -314,12 +331,14 @@ async function seed(page) {
 }
 
 let tree;
+let views;
 
 async function go(page, target) {
   const [kind, ...rest] = target.split(":");
   const arg = rest.join(":");
   // Offline there's no /tree to ask, so the last one fetched online names the screens.
   tree = offline && tree ? tree : await page.evaluate(() => fetch("/api/tree").then((r) => r.json()));
+  views = offline && views ? views : await page.evaluate(() => fetch("/api/views").then((r) => r.json()).then((v) => v.views ?? v));
   const hash = {
     home: "#/",
     recent: "#/all",
@@ -342,6 +361,7 @@ async function go(page, target) {
     newtask: "#/tasks",
     remind: `#/note/${tree.notes.find((n) => n.title === arg.split("|")[0])?.id}`,
     history: `#/note/${tree.notes.find((n) => n.title === arg.split("|")[0])?.id}`,
+    view: `#/view/${views.find((v) => v.name === arg)?.id ?? "new"}`,
     picktype: `#/note/${tree.notes.find((n) => n.title === arg)?.id}`,
     alert: "#/tasks",
   }[kind];
