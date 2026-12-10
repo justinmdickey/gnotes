@@ -103,6 +103,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            if (st.canEdit) DropdownMenuItem(text = { Text("Share…") }, onClick = { menu = false; nav.showDialog(DialogSpec.Share("note", vm.noteId, title)) })
                             DropdownMenuItem(
                                 text = { Text("Move to trash", color = Gnotes.colors.destructive) },
                                 onClick = { menu = false; confirmTrash = true },

@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 
 class NoteViewModel(private val c: AppContainer, private val id: String) : ViewModel() {
     val editor = NoteEditor(c.appScope, id, load = { c.tree.load(it) }, save = { i, t, v -> c.tree.save(i, t, v) })
+    val noteId get() = id
     val state get() = editor.state
     val trashError = MutableStateFlow<String?>(null)
 

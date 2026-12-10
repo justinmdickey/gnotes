@@ -165,6 +165,7 @@ fun sharedRootsOf(notebooks: List<Notebook>, notes: List<NoteSummary>, me: Strin
 private fun notebookActions(nb: Notebook, nav: Navigator, ops: Ops): List<SheetAction> = buildList {
     if (nb.role == "owner") {
         add(SheetAction(GIcon["rename"], "Rename…") { nav.showDialog(DialogSpec.RenameNotebook(nb.id, nb.name)) })
+        add(SheetAction(GIcon["people"], "Share…") { nav.showDialog(DialogSpec.Share("notebook", nb.id, nb.name)) })
         add(SheetAction(GIcon["move"], "Move to…") { nav.showDialog(DialogSpec.Move("notebook", nb.id, nb.name)) })
         add(SheetAction(GIcon["trash"], "Move to Trash", destructive = true) { ops.trashNotebook(nb) })
     }
@@ -201,6 +202,7 @@ private fun NoteRowSwipe(
             onLongClick = {
                 openSheet(TreeLogic.displayTitle(n.title) to buildList {
                     add(SheetAction(GIcon["pin"], if (n.pinned) "Unpin" else "Pin") { ops.pin(n) })
+                    if (n.role == "owner") add(SheetAction(GIcon["people"], "Share…") { nav.showDialog(DialogSpec.Share("note", n.id, n.title)) })
                     if (n.canEdit) add(SheetAction(GIcon["move"], "Move to…") { nav.showDialog(DialogSpec.Move("note", n.id, n.title)) })
                     if (n.canEdit) add(SheetAction(GIcon["people"], "Share…") { nav.showDialog(DialogSpec.Share("note", n.id, n.title)) })
                     if (n.role == "owner") add(SheetAction(GIcon["trash"], "Move to Trash", destructive = true) { ops.trash(n) })

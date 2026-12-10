@@ -106,7 +106,7 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
                 }
             }
         }
-        DialogHost(dialog, tree.notebooks, tree.notes, ops, onDismiss = { dialog = null })
+        DialogHost(container, dialog, tree.notebooks, tree.notes, ops, onDismiss = { dialog = null })
     }
 }
 
@@ -153,7 +153,7 @@ private fun Destination(container: AppContainer, route: String, displayName: Str
 
 @Composable
 private fun DialogHost(
-    spec: DialogSpec?, notebooks: List<com.erisdor.gnotes.model.Notebook>,
+    container: AppContainer, spec: DialogSpec?, notebooks: List<com.erisdor.gnotes.model.Notebook>,
     notes: List<com.erisdor.gnotes.model.NoteSummary>, ops: Ops, onDismiss: () -> Unit,
 ) {
     when (spec) {
@@ -164,6 +164,6 @@ private fun DialogHost(
             val parent = if (spec.kind == "note") notes.firstOrNull { it.id == spec.id }?.notebookId else notebooks.firstOrNull { it.id == spec.id }?.parentId
             MoveSheet(spec, notebooks, parent, onDismiss) { to -> ops.move(spec.kind, spec.id, to) }
         }
-        is DialogSpec.Share -> onDismiss()
+        is DialogSpec.Share -> ShareSheet(container, spec, onDismiss)
     }
 }
