@@ -40,11 +40,10 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
 
 ## Still rough
 
-- (Unchanged in 0.8.0, not looked at.) The toast sits over the floating + button for its few seconds instead of pushing it up.
-- A due label in the reading view is a square-cornered box; the web's is a pill (Compose cannot round a text span).
-- The note menu has no "Hide from Tasks" or "Clear done"; holding + shows no menu; Kanban notes are not drawn as boards;
-  there is no offline line under the header.
-- List previews now drop Markdown marks; written dates in them are still shown as written.
+- Holding + shows no menu with the web's new-item choices; Kanban notes are not drawn as boards; there is no offline line
+  under the header.
+- Invite links create an account (as the web does); accepting an invite into an existing account is not offered.
+- The rating stars are spaced 48 dp apart for touch, so the row looks looser than the web's.
 - The editor still uses the value-based text field with a visual transformation, which the current Compose release marks
   deprecated (about 25 warnings). Moving to the state-based field is its own piece of work; long notes scroll and type
   smoothly on the emulator as they are.

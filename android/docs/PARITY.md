@@ -60,7 +60,7 @@ Findings:
 | Format bar (bold, italic, strike, code, headings, lists, quote, checklist) | Keyboard-top format bar | done (Title, Heading, Subheading, Body, styles, lists, due date, quote, indent) |
 | Checklists (tap to tick, Enter continues the list) | Tap the box; list continuation | done (verified on emulator) |
 | Fenced code blocks | Monospace tinted lines | done |
-| Web links and `[[wiki links]]` | Styled; open from the format bar; `[[` suggests titles | partial (styled; Open chip for links, [[wiki]] and #tag; no [[ suggestions) |
+| Web links and `[[wiki links]]` | Styled; open from the format bar; `[[` suggests titles | done (styled; Open chip; [[ suggests titles) |
 | Embeds (photos, files via `att:`) | Attachment strip under the note | planned |
 | Tables | Drawn as text only (no grid editor) | planned |
 | Kanban boards | Not drawn; cards still show in Tasks | planned |
@@ -113,7 +113,7 @@ Findings:
 | Share dialog (people picker, roles, remove) | Share sheet | done (people list not seen with a second user: the demo has one) |
 | Shared tab | Shared screen | done |
 | Invites (create link, unused list, revoke) | Share sheet, Settings > Pending invites | partial (list and revoke built, on-screen check pending) |
-| Join an invite link | Open `.../join/<token>` in the app | planned |
+| Join an invite link | Open `.../join/<token>` in the app | done |
 
 ## Settings and admin
 
@@ -153,5 +153,10 @@ Findings:
 | 340 dp side panel at 1040 dp and wider | Yes | done |
 | Editors: text, number, choice, date, rating, link | Yes | done |
 | Linked by property | Yes | done (read, opens the note) |
-| Hide from Tasks, Clear done, hold-+ menu, round due label | Yes | not done |
-| Join invite link, [[ suggestions | Yes | not done |
+| Hide from Tasks, Clear done (note menu) | Yes | done |
+| Round due label, written dates in list previews | Yes | done |
+| Toast pushes the + button up | Yes | done |
+| Add property under the grid (own types) | Yes | done |
+| Hold-+ menu | Yes | not done |
+| Join invite link (`/join/<token>` opens the app; creates the account) | Yes | done |
+| [[ suggestions | Yes | done (chips above the format bar) |

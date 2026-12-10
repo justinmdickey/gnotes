@@ -64,8 +64,8 @@ fun TypePickerSheet(
             }
             if (canDefault && notebook != null && chosen != null) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Checkbox) { asDefault = !wantDefault }, verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(wantDefault, null, Modifier.padding(horizontal = 12.dp))
-                    Spacer(Modifier.width(12.dp)); Text("New notes in ${notebook.name} start as a ${chosen.name}", style = MaterialTheme.typography.bodyMedium)
+                    Checkbox(wantDefault, null, Modifier.padding(end = 12.dp))
+                    Spacer(Modifier.width(2.dp)); Text("New notes in ${notebook.name} start as a ${chosen.name}", style = MaterialTheme.typography.bodyMedium)
                 }
             }
             error?.let { Text(it, color = c.destructive, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 4.dp)) }

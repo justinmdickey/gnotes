@@ -20,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -264,11 +265,11 @@ private fun PropValueEditor(host: PropsHost, v: PropertyValue, d: PropDef?, pane
             val r = PropsLogic.rating(v)
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(verticalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.offset(x = (-14).dp).semantics { contentDescription = "${v.name}: ${if (r == 0) "not rated" else "$r of 5"}" }) {
+                Row(Modifier.offset(x = (if (panel) -8 else -14).dp).semantics { contentDescription = "${v.name}: ${if (r == 0) "not rated" else "$r of 5"}" }) {
                     (1..5).forEach { n ->
                         val lit = n <= r
                         Box(
-                            Modifier.size(width = 48.dp, height = 48.dp).then(if (edit) Modifier.clickable(role = Role.RadioButton, onClickLabel = "$n ${if (n == 1) "star" else "stars"}") { PropsLogic.setRating(v, n)?.let(host.onChange) } else Modifier),
+                            Modifier.size(width = if (panel) 34.dp else 48.dp, height = 48.dp).then(if (edit) Modifier.clickable(role = Role.RadioButton, onClickLabel = "$n ${if (n == 1) "star" else "stars"}") { PropsLogic.setRating(v, n)?.let(host.onChange) } else Modifier),
                             contentAlignment = Alignment.Center,
                         ) { GIconView(if (lit) "star_filled" else "star", tint = if (lit) c.fg else c.active, size = 20) }
                     }
@@ -342,7 +343,8 @@ private fun LinkEditor(host: PropsHost, v: PropertyValue, d: PropDef?) {
     val multi = d?.multi ?: v.multi
     FlowRow(horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.sm), verticalArrangement = Arrangement.spacedBy(GnotesTokens.Space.xs), itemVerticalAlignment = Alignment.CenterVertically) {
         links.forEach { l ->
-            Row(Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(GnotesTokens.Radius.md)).background(c.buttonBg), verticalAlignment = Alignment.CenterVertically) {
+            val pillR = with(androidx.compose.ui.platform.LocalDensity.current) { GnotesTokens.Radius.md.toPx() }
+            Row(Modifier.heightIn(min = 48.dp).drawBehind { drawRoundRect(c.buttonBg, androidx.compose.ui.geometry.Offset(0f, (size.height - 32.dp.toPx()) / 2), androidx.compose.ui.geometry.Size(size.width, 32.dp.toPx()), androidx.compose.ui.geometry.CornerRadius(pillR)) }, verticalAlignment = Alignment.CenterVertically) {
                 Row(
                     Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Open") { host.onOpenNote(l.id) }.padding(start = 10.dp, end = if (host.canEdit) 4.dp else 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
