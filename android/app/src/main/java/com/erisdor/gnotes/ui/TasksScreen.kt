@@ -44,6 +44,7 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
     var query by rememberSaveable { mutableStateOf("") }
     var picked by rememberSaveable { mutableStateOf(container.ui.tasksScope) }
     var showDone by rememberSaveable { mutableStateOf(false) }
+    val pulling = rememberPulling()
     var adding by remember { mutableStateOf(false) }
     // The clock, for Up Next: once a minute is as fine as its labels get.
     var now by remember { mutableStateOf(LocalDateTime.now()) }
@@ -72,17 +73,8 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
         containerColor = MaterialTheme.colorScheme.background, contentWindowInsets = WindowInsets(0),
         topBar = {
             Column(Modifier.background(Gnotes.colors.headerbarBg)) {
-                TopAppBar(
-                    windowInsets = WindowInsets(0), colors = TopAppBarDefaults.topAppBarColors(containerColor = Gnotes.colors.headerbarBg),
-                    title = {
-                        Column {
-                            Text("Tasks", style = MaterialTheme.typography.titleLarge)
-                            val line = TasksLogic.counts(st.items, today)
-                            if (line.isNotEmpty()) Text(line, color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall)
-                        }
-                    },
-                    actions = { AccountMenu(displayName, baseUrl, container.updates, { nav.go(com.erisdor.gnotes.ui.nav.Routes.SETTINGS) }, onSignOut); Spacer(Modifier.width(GnotesTokens.Space.lg)) },
-                )
+                AppHeader("Tasks", actions = { AccountMenu(displayName, baseUrl, container.updates, { nav.go(com.erisdor.gnotes.ui.nav.Routes.SETTINGS) }, onSignOut) })
+                TasksLogic.counts(st.items, today).takeIf { it.isNotEmpty() }?.let { Text(it, Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp), color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall) }
                 SearchField(query, { query = it }, "Search tasks", Modifier.padding(horizontal = GnotesTokens.Space.xl).padding(bottom = GnotesTokens.Space.md))
                 if (board.scopes.isNotEmpty()) LazyRow(
                     contentPadding = PaddingValues(horizontal = GnotesTokens.Space.xl), horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.md),
@@ -90,14 +82,13 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
                 ) {
                     items(board.scopes, key = { it.id }) { s -> Pill(s.label, board.showing == s.id) { picked = s.id; container.ui.tasksScope = s.id } }
                 }
-                HorizontalDivider(color = Gnotes.colors.border)
             }
         },
         floatingActionButton = {
             FloatingActionButton(onClick = { adding = true }, modifier = Modifier.liftForToast(), containerColor = Gnotes.colors.accentBg, contentColor = Gnotes.colors.accentFg) { GIconView("plus", desc = "New task") }
         },
     ) { pad ->
-        PullToRefreshBox(isRefreshing = st.refreshing, onRefresh = { scope.launch { container.tasks.refresh() } }, modifier = Modifier.padding(pad).fillMaxSize()) {
+        PullToRefreshBox(isRefreshing = pulling.active, onRefresh = { scope.launch { pulling.run { container.tasks.refresh() } } }, modifier = Modifier.padding(pad).fillMaxSize()) {
             when {
                 !st.loaded -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp) }
                 board.isEmpty && query.isNotBlank() -> EmptyState("No results", "No open task has “${query.trim()}”.", GIcon["search"])
@@ -131,14 +122,15 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
     }
 }
 
-/** A choice chip: the one that is on is filled blue. */
+/** A choice chip: a 34 dp pill with a hairline outline; the one that is on is filled blue. */
 @Composable
 fun Pill(label: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         onClick = onClick, shape = androidx.compose.foundation.shape.CircleShape, modifier = modifier.heightIn(min = 34.dp),
-        color = if (on) Gnotes.colors.accentBg else Gnotes.colors.buttonBg, contentColor = if (on) Gnotes.colors.accentFg else Gnotes.colors.fg,
+        color = if (on) Gnotes.colors.accentBg else androidx.compose.ui.graphics.Color.Transparent, contentColor = if (on) Gnotes.colors.accentFg else Gnotes.colors.dimFg,
+        border = if (on) null else androidx.compose.foundation.BorderStroke(1.dp, Gnotes.colors.border),
     ) {
-        Box(Modifier.padding(horizontal = 14.dp), Alignment.Center) { Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1) }
+        Box(Modifier.padding(horizontal = 14.dp), Alignment.Center) { Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, maxLines = 1) }
     }
 }
 

@@ -137,7 +137,10 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
 
     val dim = Gnotes.colors.dimFg
     val accent = Gnotes.colors.accent
+    var mdMode by remember(vm.noteId) { mutableStateOf(vm.container.ui.openInMarkdown.value) }
+    val rich = remember(dim, accent) { RichStyle(dim, accent) }
     val style = remember(dim, accent) { MarkdownStyle(dim, accent) }
+    var linkDialog by remember { mutableStateOf(false) }
     val title = TreeLogic.displayTitle(st.text.lineSequence().firstOrNull().orEmpty().trimStart('#', ' '))
 
     Scaffold(
@@ -150,25 +153,28 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Gnotes.colors.headerbarBg),
                 navigationIcon = { if (showBack) IconButton(onClick = { vm.editor.flush(); onBack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 title = {
-                    Column {
-                        Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        val status = com.erisdor.gnotes.data.EditorStatus.text(st)
-                        if (status != null) Text(status, style = MaterialTheme.typography.bodySmall, color = if (com.erisdor.gnotes.data.EditorStatus.isError(st)) MaterialTheme.colorScheme.error else Gnotes.colors.dimFg, maxLines = 2)
-                        else notebookName(summary?.notebookId).takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg, maxLines = 1) }
+                    // Saving is automatic: a quiet ring while it saves, a tick when saved, the reason when it can't.
+                    val status = com.erisdor.gnotes.data.EditorStatus.text(st)
+                    when {
+                        com.erisdor.gnotes.data.EditorStatus.isError(st) -> Text(status.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 2)
+                        st.dirty -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Gnotes.colors.dimFg)
+                        !st.loading && st.error == null && st.canEdit && editing -> GIconView("check", tint = Gnotes.colors.dimFg, size = 16, desc = "Saved")
+                        !st.canEdit && !st.loading -> Text("View only", style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg)
                     }
                 },
                 actions = {
-                    if (editing && st.canEdit && !st.loading && st.error == null) IconButton(onClick = { doneEditing() }) { GIconView("check", tint = Gnotes.colors.accent, desc = "Done") }
                     Box {
                         IconButton(onClick = { menu = true }) { GIconView("more", desc = "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             // The same list in the same order as the web and the Linux app (6.3).
                             @Composable fun item(icon: String, label: String, onClick: () -> Unit) =
                                 DropdownMenuItem(text = { Text(label) }, leadingIcon = { GIconView(icon, tint = Gnotes.colors.dimFg, size = 20) }, onClick = { menu = false; onClick() })
+                            if (st.canEdit) item("code", if (mdMode) "Edit as rich text" else "Edit as Markdown") { mdMode = !mdMode }
                             if (st.canEdit) {
                                 item("camera", "Photo…") { pickPhoto.launch("image/*") }
                                 item("mic", "Voice memo…") { recording = true }
                                 item("file", "File…") { pickFile.launch("*/*") }
+                                item("calendar", "Due date…") { pickDue = true }
                                 HorizontalDivider(color = Gnotes.colors.border)
                             }
                             if (features.summaries) item("sparkle", "Summary") { sheet = "summary" }
@@ -178,6 +184,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                                 item("broom", "Tidy up") { sheet = "tidy" }
                             }
                             if (features.summaries) HorizontalDivider(color = Gnotes.colors.border)
+                            if (st.canEdit) item("note", if (st.type == null) "Type…" else "Change type…") { sheet = "type" }
                             item("link", "Linked from…") { sheet = "links" }
                             if (st.canEdit && summary != null && (summary.hideTasks || com.erisdor.gnotes.data.TasksLogic.hasChecklist(st.text)))
                                 item("checklist", if (summary.hideTasks) "Show in Tasks" else "Hide from Tasks") { ops.hideTasks(summary, !summary.hideTasks) }
@@ -208,6 +215,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
           val wide = maxWidth >= PANEL_MIN_WIDTH && !st.loading && st.error == null && (host.hasGrid() || relations.isNotEmpty())
           val head: @Composable () -> Unit = {
               if (!st.loading && st.error == null && (st.canEdit || st.type != null)) Column(Modifier.fillMaxWidth().padding(top = GnotesTokens.Space.md)) {
+                  notebookName(summary?.notebookId).takeIf { it.isNotBlank() }?.let { Text(it, Modifier.clickable(enabled = st.canEdit) { nav.showDialog(DialogSpec.Move("note", vm.noteId, title)) }.padding(vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg, maxLines = 1) }
                   if (!(wide && host.hasGrid())) PropsHead(host, propsOpen) { propsOpen = !propsOpen; vm.container.ui.propsOpen = propsOpen }
                   if (!wide && host.hasGrid() && propsOpen) { PropGrid(host); HorizontalDivider(color = Gnotes.colors.border, modifier = Modifier.padding(top = GnotesTokens.Space.sm, bottom = GnotesTokens.Space.lg)) }
               }
@@ -242,23 +250,31 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                         // The keyboard's Enter continues a list; everything else is taken as typed.
                         val g = com.erisdor.gnotes.data.EmbedGuard.apply(value.text, nv.text, nv.selection.start, nv.selection.end)
                         val guarded = if (g.text == nv.text && g.start == nv.selection.start && g.end == nv.selection.end) nv else TextFieldValue(g.text, TextRange(g.start, g.end))
-                        val fixed = MarkdownEdit.afterEnter(Edit(value.text, value.selection.start), Edit(guarded.text, guarded.selection.start))
-                        value = if (fixed.text == guarded.text) guarded else TextFieldValue(fixed.text, TextRange(fixed.start, fixed.end))
+                        val prior = Edit(value.text, value.selection.start, value.selection.end)
+                        val r = if (mdMode) null else com.erisdor.gnotes.data.RichEdit.afterChange(prior, Edit(guarded.text, guarded.selection.start, guarded.selection.end))
+                        if (r?.blocked != null) { toast.show(r.blocked!!, null, null); return@BasicTextField }
+                        if (r != null && r.edit.text != guarded.text) value = value.apply(r.edit)
+                        else {
+                            val fixed = MarkdownEdit.afterEnter(Edit(value.text, value.selection.start), Edit(guarded.text, guarded.selection.start))
+                            value = if (fixed.text == guarded.text) guarded else TextFieldValue(fixed.text, TextRange(fixed.start, fixed.end))
+                        }
                         vm.editor.edit(value.text)
                     },
                     onTextLayout = { layout = it },
                     readOnly = !st.canEdit,
                     textStyle = MdType.body.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(Gnotes.colors.accentBg),
-                    visualTransformation = style,
+                    visualTransformation = if (mdMode) style else rich,
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 240.dp).padding(horizontal = GUTTER, vertical = 12.dp).focusRequester(focus)
-                        .pointerInput(st.canEdit) {
+                        .pointerInput(st.canEdit, mdMode) {
                             // A tap on a checkbox ticks it. Watched without consuming, so the cursor and the keyboard behave as usual.
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                                 val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
                                 if (!st.canEdit || (up.position - down.position).getDistance() > 12f) return@awaitEachGesture
-                                val off = layout?.getOffsetForPosition(up.position)?.let { com.erisdor.gnotes.data.CollapseMap.of(value.text).toOriginal(it) } ?: return@awaitEachGesture
+                                val at = layout?.getOffsetForPosition(up.position) ?: return@awaitEachGesture
+                                val off = if (mdMode) com.erisdor.gnotes.data.CollapseMap.of(value.text).toOriginal(at)
+                                    else com.erisdor.gnotes.data.RichText.build(value.text).let { m -> m.boxAt(at)?.let { it.box + 1 } ?: m.toOriginal(at) }
                                 val e = MarkdownEdit.toggleCheckboxAt(value.text, off) ?: return@awaitEachGesture
                                 value = TextFieldValue(e.text, value.selection)
                                 vm.editor.edit(e.text)
@@ -291,11 +307,25 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                                 }
                             }
                         }
-                        FormatBar(
+                        if (mdMode) FormatBar(
                             onInline = { m -> value = value.apply(MarkdownEdit.toggleInline(value.edit(), m)); vm.editor.edit(value.text) },
                             onBlock = { p -> value = value.apply(MarkdownEdit.setBlock(value.edit(), p)); vm.editor.edit(value.text) },
                             onIndent = { d -> value = value.apply(MarkdownEdit.indent(value.edit(), d)); vm.editor.edit(value.text) },
                             onDue = { pickDue = true },
+                        ) else RichBar(
+                            inList = com.erisdor.gnotes.data.RichEdit.inList(value.text, value.selection.start),
+                            onBlock = { p -> value = value.apply(MarkdownEdit.setBlock(value.edit(), p)); vm.editor.edit(value.text) },
+                            onInline = { m -> value = value.apply(com.erisdor.gnotes.data.RichEdit.toggleInline(value.edit(), m)); vm.editor.edit(value.text) },
+                            onIndent = { d -> value = value.apply(MarkdownEdit.indent(value.edit(), d)); vm.editor.edit(value.text) },
+                            onList = {
+                                val cur = com.erisdor.gnotes.data.RichEdit.blockAt(value.text, value.selection.start)
+                                val next = when (cur) { null -> "- "; "- " -> "- [ ] "; else -> "" }
+                                value = value.apply(MarkdownEdit.setBlock(value.edit(), next)); vm.editor.edit(value.text)
+                            },
+                            heading = com.erisdor.gnotes.data.RichEdit.headingAt(value.text, value.selection.start),
+                            onLink = { linkDialog = true },
+                            onPhoto = { pickPhoto.launch("image/*") }, onVoice = { recording = true }, onFile = { pickFile.launch("*/*") }, onDue = { pickDue = true },
+                            onHide = { focusManager.clearFocus(); keyboard?.hide() },
                         )
                     }
                 }
@@ -304,6 +334,15 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
           if (wide) PropsPanel(host, notebookName)
           }
         }
+    }
+    if (linkDialog) {
+        var url by remember { mutableStateOf("https://") }
+        AlertDialog(
+            onDismissRequest = { linkDialog = false }, title = { Text("Add a link") },
+            text = { OutlinedTextField(url, { url = it }, singleLine = true, label = { Text("Address") }) },
+            confirmButton = { TextButton(onClick = { if (url.isNotBlank() && url != "https://") { value = value.apply(com.erisdor.gnotes.data.RichEdit.link(value.edit(), url.trim())); vm.editor.edit(value.text) }; linkDialog = false }) { Text("Add") } },
+            dismissButton = { TextButton(onClick = { linkDialog = false }) { Text("Cancel") } },
+        )
     }
     if (pickDue) {
         val ds = rememberDatePickerState()
@@ -376,3 +415,25 @@ private fun Modifier.imePadding0() = this
 
 @Composable
 private fun FBtn(icon: String, desc: String, onClick: () -> Unit) { IconButton(onClick = onClick) { GIconView(icon, desc = desc, size = 22) } }
+
+/** The rich editor's bar above the keyboard: text style, bold, italic, list, attach and link, and a chevron that puts the keyboard away. Indent and outdent appear only inside a list. */
+@Composable
+private fun RichBar(
+    inList: Boolean, heading: Int, onBlock: (String) -> Unit, onInline: (String) -> Unit, onIndent: (Int) -> Unit, onList: () -> Unit,
+    onLink: () -> Unit, onPhoto: () -> Unit, onVoice: () -> Unit, onFile: () -> Unit, onDue: () -> Unit, onHide: () -> Unit,
+) {
+    Surface(color = Gnotes.colors.headerbarBg) {
+        Column {
+            HorizontalDivider(color = Gnotes.colors.hairline)
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { onBlock(when (heading) { 0 -> "# "; 1 -> "## "; 2 -> "### "; else -> "" }) }, modifier = Modifier.semantics { contentDescription = "Text style" }) {
+                    Text("Aa", color = if (heading > 0) Gnotes.colors.accent else Gnotes.colors.fg, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                }
+                FBtn("bold", "Bold") { onInline("**") }
+                FBtn("italic", "Italic") { onInline("*") }
+                FBtn("checklist", "List") { onList() }
+                FBtn("link", "Link") { onLink() }
+            }
+        }
+    }
+}

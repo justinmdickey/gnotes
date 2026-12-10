@@ -7,14 +7,24 @@ import kotlinx.coroutines.flow.StateFlow
 /** Looks the person picks on this phone only. */
 class UiPrefs(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("ui", Context.MODE_PRIVATE)
-    private val _dynamic = MutableStateFlow(prefs.getBoolean(DYNAMIC, false))
+    private val _theme = MutableStateFlow(AppTheme.of(prefs.getString(THEME, null)))
 
-    /** Use the wallpaper's colour (Material You) for the blue. Off unless the person turns it on. */
-    val dynamicColor: StateFlow<Boolean> = _dynamic
+    /** Adwaita (the libadwaita dark surfaces) or OLED (pure black). Dark either way; Adwaita unless chosen. */
+    val theme: StateFlow<AppTheme> = _theme
 
-    fun setDynamicColor(on: Boolean) {
-        prefs.edit().putBoolean(DYNAMIC, on).apply()
-        _dynamic.value = on
+    fun setTheme(t: AppTheme) {
+        prefs.edit().putString(THEME, t.name).apply()
+        _theme.value = t
+    }
+
+    private val _markdown = MutableStateFlow(prefs.getBoolean(MARKDOWN, false))
+
+    /** Open every note as raw Markdown instead of the rich editor. Off unless chosen. */
+    val openInMarkdown: StateFlow<Boolean> = _markdown
+
+    fun setOpenInMarkdown(on: Boolean) {
+        prefs.edit().putBoolean(MARKDOWN, on).apply()
+        _markdown.value = on
     }
 
     /** The chip last picked in Tasks: a top notebook's id, `shared`, `notes` or `all`. */
@@ -34,8 +44,7 @@ class UiPrefs(context: Context) {
 
     companion object {
         private const val TASKS_SCOPE = "tasks_scope"
-        private const val DYNAMIC = "dynamic_color"
-        /** Wallpaper colours exist from Android 12. */
-        fun dynamicSupported(sdk: Int) = sdk >= 31
+        private const val THEME = "theme"
+        private const val MARKDOWN = "open_in_markdown"
     }
 }

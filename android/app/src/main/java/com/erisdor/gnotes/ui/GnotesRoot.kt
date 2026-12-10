@@ -1,7 +1,13 @@
 package com.erisdor.gnotes.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -124,6 +130,8 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
     SideEffect { shownDepth = stack.items.size; shownTab = stack.tab }
 
     val toastShowing = remember { derivedStateOf { snackbar.currentSnackbarData != null } }
+    // One tap, a new note in the notebook you are in; it opens at once.
+    fun newNote() = ops.newNote(Routes.folderId(top)) { set(stack.openNote(it)) }
     CompositionLocalProvider(LocalNavigator provides nav, LocalToast provides toaster, LocalOps provides ops, LocalToastShowing provides toastShowing) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 840.dp
@@ -137,7 +145,7 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
                 containerColor = MaterialTheme.colorScheme.background,
                 contentWindowInsets = WindowInsets(0),
                 snackbarHost = { SnackbarHost(snackbar) },
-                bottomBar = { if (!wide && showBar) TabBar(tabs, activeTab, onTab = { set(stack.switchTo(it)) }) },
+                bottomBar = { if (!wide && showBar) TabBar(tabs, activeTab, onTab = { set(stack.switchTo(it)) }, onNew = { newNote() }) },
             ) { pad ->
                 Row(Modifier.padding(pad).fillMaxSize()) {
                     // A view takes the whole width (a table needs it); a note opened from it replaces it, and Back returns.
@@ -145,17 +153,18 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
                     if (wide) {
                         NavigationRail(containerColor = Gnotes.colors.headerbarBg, windowInsets = WindowInsets(0)) {
                             Spacer(Modifier.height(8.dp))
+                            NewNoteButton(onClick = { newNote() }); Spacer(Modifier.height(8.dp))
                             tabs.forEach { t ->
                                 NavigationRailItem(
                                     selected = activeTab == t, onClick = { set(stack.switchTo(t)) },
                                     icon = { GIconView(tabIcon(t)) }, label = { Text(t.label) }, alwaysShowLabel = true, colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = Gnotes.colors.accent, selectedTextColor = Gnotes.colors.accent, indicatorColor = Gnotes.colors.accentSoft,
+                                        selectedIconColor = Gnotes.colors.accent, selectedTextColor = Gnotes.colors.accent, indicatorColor = androidx.compose.ui.graphics.Color.Transparent,
                                         unselectedIconColor = Gnotes.colors.dimFg, unselectedTextColor = Gnotes.colors.dimFg,
                                     ),
                                 )
                             }
                         }
-                        VerticalDivider(color = Gnotes.colors.border)
+                        VerticalDivider(color = Gnotes.colors.hairline)
                         if (viewWide) {
                             Box(Modifier.weight(1f).fillMaxHeight()) {
                                 if (Routes.isNote(top)) key(top) { NoteHost(container, top) }
@@ -167,10 +176,10 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
                                 Destination(container, listRoute, displayName, baseUrl, selectedNote = if (Routes.isNote(top)) Routes.noteId(top) else null)
                             }
                         }
-                        VerticalDivider(color = Gnotes.colors.border)
+                        VerticalDivider(color = Gnotes.colors.hairline)
                         Box(Modifier.weight(1f).fillMaxHeight()) {
                             if (Routes.isNote(top)) key(top) { NoteHost(container, top, showBack = false) }
-                            else EmptyState("No note selected", "Pick a note from the list, or start a new one.")
+                            else EmptyState("No note selected")
                         }
                         }
                     } else {
@@ -190,20 +199,37 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
     }
 }
 
+/** The bottom bar, as the web's: Notes, Tasks, a raised blue + in the middle, then the rest. 64 dp, a hairline on top, the selected icon and label in the accent. */
 @Composable
-private fun TabBar(tabs: List<Tab>, active: Tab?, onTab: (Tab) -> Unit) {
-    NavigationBar(containerColor = Gnotes.colors.headerbarBg, windowInsets = WindowInsets(0)) {
-        tabs.forEach { t ->
-            NavigationBarItem(
-                selected = active == t, onClick = { onTab(t) },
-                icon = { GIconView(tabIcon(t)) }, label = { Text(t.label) }, alwaysShowLabel = true,
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = Gnotes.colors.accent, selectedTextColor = Gnotes.colors.accent,
-                    indicatorColor = Gnotes.colors.accentSoft, unselectedIconColor = Gnotes.colors.dimFg, unselectedTextColor = Gnotes.colors.dimFg,
-                ),
-            )
+private fun TabBar(tabs: List<Tab>, active: Tab?, onTab: (Tab) -> Unit, onNew: () -> Unit) {
+    val c = Gnotes.colors
+    Column(Modifier.background(c.headerbarBg)) {
+        HorizontalDivider(color = c.hairline)
+        Row(Modifier.fillMaxWidth().height(64.dp)) {
+            tabs.forEachIndexed { i, t ->
+                if (i == tabs.size / 2) Box(Modifier.weight(1f).fillMaxHeight(), Alignment.Center) { NewNoteButton(onClick = onNew) }
+                val on = active == t
+                val tint = if (on) c.accent else c.dimFg
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().selectable(selected = on, onClick = { onTab(t) }, role = androidx.compose.ui.semantics.Role.Tab),
+                    Arrangement.Center, Alignment.CenterHorizontally,
+                ) {
+                    GIconView(tabIcon(t), tint = tint, size = 24)
+                    Text(t.label, color = tint, style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, modifier = Modifier.padding(top = 4.dp))
+                }
+            }
         }
     }
+}
+
+/** The New note button: a blue rounded plate with a white plus, the web's centre tab. */
+@Composable
+private fun NewNoteButton(onClick: () -> Unit) {
+    Box(
+        Modifier.size(width = 56.dp, height = 40.dp).clip(RoundedCornerShape(12.dp)).background(Gnotes.colors.accentBg)
+            .clickable(onClickLabel = "New note", role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+        Alignment.Center,
+    ) { GIconView("plus", tint = Gnotes.colors.accentFg, size = 26, desc = "New note") }
 }
 
 @Composable

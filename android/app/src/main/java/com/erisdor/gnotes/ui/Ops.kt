@@ -65,9 +65,18 @@ class Ops(private val c: AppContainer, private val toast: Toaster) {
         toast.show("Moved to $name", "Undo") { run("Couldn't move that back") { c.tree.change { api, s -> if (kind == "note") api.moveNote(s, id, from) else api.moveNotebook(s, id, from) } } }
     }
 
-    fun newNote(folder: String?, typeId: String? = null, onCreated: (String) -> Unit) = run("Couldn't make the note") {
-        val id = c.tree.createNote(folder, typeId = typeId).id
-        withContext(Dispatchers.Main) { onCreated(id) }
+    /**
+     * Opens the editor on the tap. The note is made on the server in the background by the editor ([com.erisdor.gnotes.data.NoteEditor]'s
+     * `create`), and the lists refresh behind it; nothing here waits for the network.
+     */
+    fun newNote(folder: String?, typeId: String? = null, onCreated: (String) -> Unit) {
+        val draft = com.erisdor.gnotes.data.DraftNotes.newId()
+        c.drafts[draft] = {
+            val n = c.tree.createNoteNow(folder, typeId)
+            c.appScope.launch { runCatching { c.tree.refresh() } }
+            n
+        }
+        onCreated(draft)
     }
 
     /** A file shared in from another app, already read. */

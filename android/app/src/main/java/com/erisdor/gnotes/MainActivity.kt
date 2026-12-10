@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        enableEdgeToEdge(statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         val container = (application as App).container
         if (savedInstanceState == null) take(intent)
@@ -65,12 +65,12 @@ class MainActivity : ComponentActivity() {
             checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) askLocalNetwork.launch("android.permission.ACCESS_LOCAL_NETWORK")
         setContent {
-            val dynamic by container.ui.dynamicColor.collectAsState()
-            GnotesTheme(dynamic = dynamic) {
+            val theme by container.ui.theme.collectAsState()
+            GnotesTheme(theme) {
                 // One root background and ONE safeDrawing padding; nothing below adds insets of its own.
                 val tint = androidx.compose.runtime.remember { com.erisdor.gnotes.ui.BarTint() }
                 val density = androidx.compose.ui.platform.LocalDensity.current
-                val statusBar = WindowInsets.statusBars.getTop(density)
+                val statusBar = WindowInsets.safeDrawing.getTop(density)
                 val gestureBar = WindowInsets.navigationBars.getBottom(density)
                 Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
                     Box(

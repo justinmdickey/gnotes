@@ -283,3 +283,47 @@ class NoteEditorPropsTest {
         assertEquals("Someone", PropsLogic.text(e.state.value.properties[0]))
     }
 }
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class NoteEditorDraftTest {
+    private val saves = mutableListOf<Triple<String, String, String>>()
+
+
+    private fun TestScope.draft(creates: MutableList<String>, failFirst: Boolean = false): NoteEditor {
+        var tried = 0
+        return NoteEditor(
+            this, "draft-1", load = { error("a draft is never loaded") },
+            save = { id, text, version -> saves += Triple(id, text, version); Note(id, text = text, version = "v2") },
+            create = { tried++; if (failFirst && tried == 1) throw GnotesException("offline"); creates += "made"; Note("real-id", text = "", version = "v1") },
+        )
+    }
+
+    @Test fun aNewNoteIsEditableBeforeTheServerAnswers() = runTest {
+        val creates = mutableListOf<String>()
+        val e = draft(creates)
+        e.open()
+        assertFalse(e.state.value.loading); assertTrue(e.state.value.canEdit); assertEquals("draft-1", e.state.value.id)
+        e.edit("# Typed first")
+        advanceUntilIdle()
+        assertEquals(1, creates.size)
+        assertEquals("real-id", e.state.value.id)
+        assertEquals(listOf(Triple("real-id", "# Typed first", "v1")), saves)
+    }
+
+    @Test fun anUntouchedNewNoteIsStillMadeOnce() = runTest {
+        val creates = mutableListOf<String>()
+        val e = draft(creates); e.open(); advanceUntilIdle(); e.flush(); advanceUntilIdle()
+        assertEquals(1, creates.size); assertTrue(saves.isEmpty())
+    }
+
+    @Test fun aFailedCreateIsRetriedAndTheTypingIsKept() = runTest {
+        val creates = mutableListOf<String>()
+        val e = draft(creates, failFirst = true)
+        e.open(); e.edit("kept")
+        advanceTimeBy(1000)
+        assertTrue(e.state.value.saveFailed); assertEquals("draft-1", e.state.value.id)
+        advanceUntilIdle()
+        assertFalse(e.state.value.saveFailed); assertEquals("real-id", e.state.value.id)
+        assertEquals("kept", saves.last().second)
+    }
+}

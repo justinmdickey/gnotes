@@ -119,7 +119,7 @@ fun PropsHead(host: PropsHost, open: Boolean, onToggle: () -> Unit) {
 @Composable
 fun TypeChip(type: TypeRef?, canEdit: Boolean, onClick: () -> Unit) {
     val c = Gnotes.colors
-    if (!canEdit && type == null) return
+    if (type == null) return
     val label = type?.name ?: "No type"
     val base = Modifier.heightIn(min = 48.dp).clip(CircleShape)
     Row(

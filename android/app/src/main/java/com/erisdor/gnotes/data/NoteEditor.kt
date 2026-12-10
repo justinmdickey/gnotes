@@ -17,6 +17,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class EditorState(
+    /** The note's id; for a note being made it is the local draft id until the server has answered (see [DraftNotes]). */
+    val id: String = "",
     val loading: Boolean = true,
     val error: String? = null,
     val canEdit: Boolean = true,
@@ -60,21 +62,53 @@ object EditorStatus {
  */
 class NoteEditor(
     private val scope: CoroutineScope,
-    private val noteId: String,
+    noteId: String,
     private val load: suspend (String) -> Note,
     private val save: suspend (id: String, text: String, version: String) -> Note,
     private val debounceMs: Long = 700,
     private val retryMs: Long = 4000,
     private val saveType: suspend (id: String, typeId: String?) -> Note = { _, _ -> throw GnotesException("Types aren't available here") },
     private val saveProps: suspend (id: String, props: Map<String, JsonElement>) -> Note = { _, _ -> throw GnotesException("Properties aren't available here") },
+    /** Set for a note that doesn't exist on the server yet: the editor opens empty at once and this runs in the background. */
+    private val create: (suspend () -> Note)? = null,
 ) {
-    private val _state = MutableStateFlow(EditorState())
+    private val _state = MutableStateFlow(EditorState(id = noteId))
+    private var noteId = noteId
+    private var created = create == null
     val state: StateFlow<EditorState> = _state
     private var version = ""
     private var pending: Job? = null
     private val lock = Mutex()
 
+    /** Makes the note on the server (once), keeping its id and version for the saves that follow. */
+    private suspend fun ensureCreated() {
+        if (created) return
+        lock.withLock {
+            if (created) return
+            val n = create!!()
+            noteId = n.id; version = n.version; created = true
+            _state.update { it.copy(id = n.id, canEdit = n.canEdit, type = n.type ?: it.type) }
+        }
+    }
+
     suspend fun open() {
+        if (create != null) {
+            // A new note: no wait for the server. Typing is kept and saved once the note exists.
+            _state.update { it.copy(loading = false, error = null, canEdit = true, revision = it.revision + 1) }
+            scope.launch {
+                withContext(NonCancellable) {
+                    while (!created) {
+                        try { ensureCreated() } catch (e: GnotesException) {
+                            if (e.unauthorized || e.status == 401) { _state.update { it.copy(saveBlocked = SaveBlock.SignedOut) }; return@withContext }
+                            _state.update { it.copy(saveFailed = true) }; delay(retryMs)
+                        }
+                    }
+                    _state.update { it.copy(saveFailed = false) }
+                    if (_state.value.dirty) schedule(0)
+                }
+            }
+            return
+        }
         _state.update { it.copy(loading = true, error = null) }
         try {
             val n = load(noteId)
@@ -104,7 +138,7 @@ class NoteEditor(
      */
     suspend fun poll() = lock.withLock {
         val cur = _state.value
-        if (cur.loading || cur.error != null || cur.dirty || pending?.isActive == true) return
+        if (!created || cur.loading || cur.error != null || cur.dirty || pending?.isActive == true) return
         try {
             val n = load(noteId)
             // Type and properties are separate from the text: pick up changes from elsewhere unless one of ours is on its way.
@@ -169,7 +203,7 @@ class NoteEditor(
 
     private suspend fun saveNow() = lock.withLock {
         val sent = _state.value
-        if (!sent.dirty) return
+        if (!sent.dirty || !created) return
         try {
             val n = save(noteId, sent.text, version)
             version = n.version

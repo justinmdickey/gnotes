@@ -1,6 +1,5 @@
 package com.erisdor.gnotes.ui
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
@@ -32,22 +31,48 @@ data class GnotesColors(
     /** The shared badge and nothing else. */
     val shared: Color,
     val highlightBg: Color, val highlightFg: Color, val toastBg: Color, val toastFg: Color, val toastAction: Color, val codeBg: Color,
+    /** The plate under a row, the compose bar and a menu: one step above the page. */
+    val raised: Color = cardBg,
+    /** A 1 dp line: the tab bar's top edge and an outline. */
+    val hairline: Color = border,
+    /** Third text grey, under [dimFg]: values, captions, placeholders. */
+    val mutedFg: Color = dimFg,
 )
 
-private val Light = GnotesTokens.Light.run {
-    GnotesColors(
-        windowBg, viewBg, sidebarBg, headerbarBg, dialogBg, popoverBg, cardBg, fg, dimFg, border, hover, active, buttonBg, entryBg, scrim,
-        accent, accentBg, accentFg, accentSoft, destructive, destructiveBg, success, warning, shared, highlightBg, highlightFg, toastBg, toastFg, toastAction, codeBg,
-    )
+/** The two themes (Justin, 2026-12-10). Both dark, both libadwaita blue; only the surfaces change. */
+enum class AppTheme(val label: String) { Adwaita("Adwaita"), Oled("OLED");
+    companion object { fun of(name: String?) = entries.firstOrNull { it.name == name } ?: Adwaita }
 }
-private val Dark = GnotesTokens.Dark.run {
+
+internal val ADWAITA_ACCENT_TEXT = Color(0xFF78AEED)
+
+/**
+ * Adwaita: the libadwaita 1.6+ dark palette (window #222226, view #1d1d20, header bar #2e2e32, dialogs and popovers #36363a,
+ * accent text #78aeed on dark, accent fill #3584e4 under white; named-colors.scss of libadwaita 1.6, which `tokens.json`
+ * already carries for the surfaces). Only the accent text differs from the shared dark tokens (they hold GNOME 46's #81d0ff).
+ */
+private val Adwaita = GnotesTokens.Dark.run {
     GnotesColors(
         windowBg, viewBg, sidebarBg, headerbarBg, dialogBg, popoverBg, cardBg, fg, dimFg, border, hover, active, buttonBg, entryBg, scrim,
-        accent, accentBg, accentFg, accentSoft, destructive, destructiveBg, success, warning, shared, highlightBg, highlightFg, toastBg, toastFg, toastAction, codeBg,
+        ADWAITA_ACCENT_TEXT, accentBg, accentFg, accentSoft, destructive, destructiveBg, success, warning, shared, highlightBg, highlightFg, toastBg, toastFg, toastAction, codeBg,
+        raised = headerbarBg, hairline = Color(0xFF3A3A3F), mutedFg = Color(0xA6FFFFFF),
     )
 }
 
-val LocalGnotes = staticCompositionLocalOf { Light }
+/** OLED: pure black with the design system's dark neutrals (surface #0e0e0e, raised #141414, hairline #1a1a1a, track #262626, text #f2f2f2 / #a6a6a6 / #8c8c8c). */
+private val Oled = GnotesTokens.Dark.run {
+    GnotesColors(
+        windowBg = Color.Black, viewBg = Color.Black, sidebarBg = Color(0xFF0E0E0E), headerbarBg = Color.Black, dialogBg = Color(0xFF141414), popoverBg = Color(0xFF141414),
+        cardBg = Color(0xFF141414), fg = Color(0xFFF2F2F2), dimFg = Color(0xFFA6A6A6), border = Color(0xFF262626), hover = hover, active = active,
+        buttonBg = Color(0xFF141414), entryBg = Color(0xFF141414), scrim = scrim,
+        accent = ADWAITA_ACCENT_TEXT, accentBg = accentBg, accentFg = accentFg, accentSoft = accentSoft, destructive = Color(0xFFCF6679), destructiveBg = destructiveBg,
+        success = success, warning = warning, shared = shared, highlightBg = highlightBg, highlightFg = highlightFg, toastBg = Color(0xFF1F1F1F), toastFg = Color(0xFFF2F2F2),
+        toastAction = toastAction, codeBg = Color(0xFF141414),
+        raised = Color(0xFF141414), hairline = Color(0xFF1A1A1A), mutedFg = Color(0xFF8C8C8C),
+    )
+}
+
+val LocalGnotes = staticCompositionLocalOf { Adwaita }
 
 object Gnotes {
     val colors: GnotesColors @Composable get() = LocalGnotes.current
@@ -83,23 +108,15 @@ private val AdwShapes = GnotesTokens.Radius.run {
     Shapes(extraSmall = RoundedCornerShape(sm), small = RoundedCornerShape(base), medium = RoundedCornerShape(md), large = RoundedCornerShape(lg), extraLarge = RoundedCornerShape(lg))
 }
 
-/** The wallpaper's blue in place of ours; every surface, the red, the yellow and the toast stay gnotes (3.4). */
-internal fun withAccent(base: GnotesColors, dark: Boolean, wallpaper: ColorScheme) = base.copy(
-    accent = wallpaper.primary, accentBg = wallpaper.primary, accentFg = wallpaper.onPrimary,
-    accentSoft = wallpaper.primary.copy(alpha = if (dark) 0.26f else 0.14f),
-)
-
 @Composable
-fun GnotesTheme(dark: Boolean = isSystemInDarkTheme(), dynamic: Boolean = false, content: @Composable () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val base = if (dark) Dark else Light
-    val c = if (dynamic && UiPrefs.dynamicSupported(android.os.Build.VERSION.SDK_INT))
-        withAccent(base, dark, if (dark) androidx.compose.material3.dynamicDarkColorScheme(context) else androidx.compose.material3.dynamicLightColorScheme(context))
-    else base
+fun GnotesTheme(theme: AppTheme = AppTheme.Adwaita, content: @Composable () -> Unit) {
+    val c = if (theme == AppTheme.Oled) Oled else Adwaita
     CompositionLocalProvider(LocalGnotes provides c) {
         MaterialTheme(colorScheme = schemeOf(c), typography = Type, shapes = AdwShapes, content = content)
     }
 }
+
+internal fun themeColors(theme: AppTheme) = if (theme == AppTheme.Oled) Oled else Adwaita
 
 /** How a note's text is set, for the reading view and the editor alike (6.3). */
 object MdType {

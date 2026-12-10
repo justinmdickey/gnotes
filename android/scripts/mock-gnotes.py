@@ -56,12 +56,33 @@ def note_json():
             "updated_at": "2026-12-10T00:00:00Z", "pinned": False, "version": f"v{len(HISTORY) - 1}", "text": text, "type": None, "properties": []}
 
 
+# A few extra notebooks and notes (made-up) so the list screens have something to show; the first note stays the editable one.
+EXTRA_BOOKS = [("33333333-0000-0000-0000-000000000001", "Home"), ("33333333-0000-0000-0000-000000000002", "Garden"), ("33333333-0000-0000-0000-000000000003", "Reading")]
+EXTRA_NOTES = [
+    ("44444444-0000-0000-0000-000000000001", EXTRA_BOOKS[0][0], "Shelf plans", "# Shelf plans\nMeasure the alcove.\n- [ ] buy brackets\n- [x] sand the boards\n"),
+    ("44444444-0000-0000-0000-000000000002", EXTRA_BOOKS[0][0], "Weekend jobs", "# Weekend jobs\n- [ ] gutters\n- [ ] shelf\n"),
+    ("44444444-0000-0000-0000-000000000003", EXTRA_BOOKS[1][0], "Tomatoes", "# Tomatoes\nStart seeds in March.\n"),
+    ("44444444-0000-0000-0000-000000000004", EXTRA_BOOKS[2][0], "Book list", "# Book list\nThe Overstory\nPiranesi\n"),
+]
+
+
 def tree_json():
     text = HISTORY[-1]
-    return {"notebooks": [{"id": BOOK_ID, "parent_id": None, "name": "Lists", "owner": "demo", "role": "owner", "updated_at": 1}],
-            "notes": [{"id": NOTE_ID, "notebook_id": BOOK_ID, "title": note_json()["title"], "preview": "milk", "owner": "demo", "role": "owner",
+    books = [{"id": i, "parent_id": None, "name": n, "owner": "demo", "role": "owner", "updated_at": 1} for i, n in EXTRA_BOOKS]
+    notes = [{"id": i, "notebook_id": b, "title": t, "preview": x.splitlines()[1] if len(x.splitlines()) > 1 else "", "owner": "demo", "role": "owner",
+              "updated_at": int(time.time() * 1000) - k * 3600000, "shared": False, "shared_with": [], "hide_tasks": False, "pinned": k == 0}
+             for k, (i, b, t, x) in enumerate(EXTRA_NOTES)]
+    return {"notebooks": [{"id": BOOK_ID, "parent_id": None, "name": "Lists", "owner": "demo", "role": "owner", "updated_at": 1}] + books,
+            "notes": notes + [{"id": NOTE_ID, "notebook_id": BOOK_ID, "title": note_json()["title"], "preview": "milk", "owner": "demo", "role": "owner",
                        "updated_at": int(time.time() * 1000), "shared": False, "shared_with": [], "hide_tasks": False, "pinned": False}],
             "shared": []}
+
+
+def snip(text, q):
+    body = " ".join(l for l in text.splitlines()[1:] if l.strip()) or text
+    k = body.lower().find(q)
+    if k < 0: return [{"text": body[:80], "hit": False}]
+    return [{"text": body[:k], "hit": False}, {"text": body[k:k + len(q)], "hit": True}, {"text": body[k + len(q):][:60], "hit": False}]
 
 
 class H(BaseHTTPRequestHandler):
@@ -81,12 +102,19 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         p = self.path.split("?")[0]
         with LOCK:
+            if p.startswith("/api/search"):
+                q = self.path.split("q=")[-1].replace("%20", " ").lower()
+                hits = [(i, t, x) for i, b, t, x in EXTRA_NOTES if q and (q in t.lower() or q in x.lower())]
+                kind = "meaning" if "meaning" in p else "text"
+                return self.send(200, {"results": [{"note": i, "title": t, "snippet": snip(x, q), "source": kind} for i, t, x in hits]})
             if p == "/api/health": return self.send(200, {"ok": True})
             if p == "/_mock/note": return self.send(200, {"text": HISTORY[-1], "version": f"v{len(HISTORY) - 1}"})
             if p == "/api/tree": return self.send(200, tree_json())
+            for i, b, t, x in EXTRA_NOTES:
+                if p == f"/api/v1/notes/{i}": return self.send(200, {"id": i, "notebook_id": b, "title": t, "owner": "demo", "role": "owner", "updated_at": "2026-12-10T00:00:00Z", "pinned": False, "version": "v0", "text": x, "type": None, "properties": []})
             if p == f"/api/v1/notes/{NOTE_ID}": return self.send(200, note_json())
-            if p == "/api/me": return self.send(200, {"id": "u1", "username": "demo", "display_name": "Demo"})
-            if p == "/api/features": return self.send(200, {"version": "mock"})
+            if p == "/api/me": return self.send(200, {"id": "u1", "username": "demo", "display_name": "demo"})
+            if p == "/api/features": return self.send(200, {"version": "mock", "semantic_search": True})
             if p in ("/api/tasks",): return self.send(200, {"tasks": []})
             if p in ("/api/types",): return self.send(200, {"types": []})
             if p in ("/api/views",): return self.send(200, {"views": []})
@@ -97,7 +125,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         p, b = self.path, self.body()
         with LOCK:
-            if p == "/api/auth/login": return self.send(200, {"id": "u1", "username": b.get("username", "demo"), "display_name": "Demo"}, {"Set-Cookie": "gnotes_session=mock; Path=/"})
+            if p == "/api/auth/login": return self.send(200, {"id": "u1", "username": b.get("username", "demo"), "display_name": "demo"}, {"Set-Cookie": "gnotes_session=mock; Path=/"})
             if p == "/api/me/keys": return self.send(200, {"token": "mock-token", "key": {"id": "k1"}})
             if p == "/_mock/remote":
                 t = HISTORY[-1]; at = t.find(b["find"]) + len(b["find"])

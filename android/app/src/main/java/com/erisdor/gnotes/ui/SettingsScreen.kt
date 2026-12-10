@@ -97,14 +97,7 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background, contentWindowInsets = WindowInsets(0),
         topBar = {
-            Column {
-                TopAppBar(
-                    windowInsets = WindowInsets(0), colors = TopAppBarDefaults.topAppBarColors(containerColor = Gnotes.colors.headerbarBg),
-                    navigationIcon = { IconButton(onClick = nav.back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                    title = { Text("Settings", style = MaterialTheme.typography.titleLarge) },
-                )
-                HorizontalDivider(color = Gnotes.colors.border)
-            }
+            AppHeader("Settings", onBack = nav.back)
         },
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp)) {
@@ -148,10 +141,14 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
                     }
                 }
             }
-            if (UiPrefs.dynamicSupported(android.os.Build.VERSION.SDK_INT)) item(key = "look") {
+            item(key = "look") {
                 Group("Appearance") {
-                    val dynamic by container.ui.dynamicColor.collectAsState()
-                    Line("Use wallpaper colors", "Takes the blue from your wallpaper. Everything else stays Gnotes.", trailing = { Switch(dynamic, null) }) { container.ui.setDynamicColor(!dynamic) }
+                    val theme by container.ui.theme.collectAsState()
+                    Line("Theme", "Both are dark. OLED is pure black.", trailing = { Hint(theme.label) }) {
+                        container.ui.setTheme(if (theme == AppTheme.Adwaita) AppTheme.Oled else AppTheme.Adwaita)
+                    }
+                    val md by container.ui.openInMarkdown.collectAsState()
+                    Line("Open notes in Markdown", "Show the raw text instead of the rich editor.", trailing = { Switch(md, null) }) { container.ui.setOpenInMarkdown(!md) }
                 }
             }
             item(key = "devices") {
@@ -278,9 +275,9 @@ private fun importFiles(ctx: android.content.Context, container: AppContainer, s
 private fun Group(title: String?, hint: String? = null, rows: @Composable ColumnScope.() -> Unit) {
     val S = GnotesTokens.Space
     Column(Modifier.fillMaxWidth()) {
-        if (title != null) Text(title, Modifier.padding(start = S.xs, top = S.xl2, bottom = if (hint == null) S.md else S.xs2), color = Gnotes.colors.dimFg, style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold)
+        if (title != null) Text(title, Modifier.padding(start = S.xs, top = S.xl2, bottom = if (hint == null) S.md else S.xs2), color = Gnotes.colors.dimFg, style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
         if (hint != null) Text(hint, Modifier.padding(start = S.xs, end = S.xs, bottom = S.md), color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall)
-        Surface(shape = MaterialTheme.shapes.large, color = Gnotes.colors.cardBg, border = androidx.compose.foundation.BorderStroke(1.dp, Gnotes.colors.border), modifier = Modifier.fillMaxWidth()) {
+        Surface(shape = MaterialTheme.shapes.large, color = Gnotes.colors.cardBg, modifier = Modifier.fillMaxWidth()) {
             // Every row draws a hairline under itself; the last one is cut off so it doesn't double the card's edge.
             Column(Modifier.layout { m, c -> val p = m.measure(c); layout(p.width, (p.height - 1.dp.roundToPx()).coerceAtLeast(0)) { p.place(0, 0) } }, content = rows)
         }
@@ -306,7 +303,7 @@ private fun Line(title: String, sub: String?, accent: Boolean = false, icon: Str
             }
             trailing?.invoke()
         }
-        HorizontalDivider(color = Gnotes.colors.border)
+        HorizontalDivider(color = Gnotes.colors.hairline)
     }
 }
 
