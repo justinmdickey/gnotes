@@ -76,12 +76,11 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
 
 ## 0.10.0 notes (board layout)
 
-- Looked at on the emulator against a throwaway server with demo data (7 Books): phone light and dark, tablet light, the card
-  Move to menu, New Book from a column (opens typed as Book with Status preset), and a viewer's board with no card menus.
-  The Table/Board switch sits in the top bar beside New and the view menu, as on the web.
-- Phone columns are 85% of the width and scroll sideways, with the hint ("Use ⋮ › Move to to change a book's status.") above
-  them; wide screens put the columns side by side with the drag sentence below. There is no drag on Android: Move to is the
-  only way to move a card, on a tablet too.
+- **Not yet looked at on an emulator.** Ghost's disk filled up during the work, so only unit tests, the debug build and the minified
+  release build (plus the dex check) ran. The emulator pass (phone light and dark, tablet, Move to menu, New Book from a column, a
+  viewer's board) is still to do before shipping.
+- The Table/Board switch sits in the top bar beside New and the view menu, as on the web. Phone columns are 85% of the width and
+  scroll sideways with the hint ("Use ⋮ › Move to to change a book's status.") above them; wide screens put the columns side by
+  side with the drag sentence below. There is no drag on Android: Move to is the only way to move a card.
 - A board asks for 500 rows (a table 200). Moving a card writes the property over REST and refetches; a failed write puts the card
-  back with a toast. Offline, the menus say "Needs a connection".
-- Not looked at: the "Nothing to Group By" state (unit-tested logic only), TalkBack on the card menu, a very long column.
+  back with a toast. Offline, the menus say "Needs a connection". Viewers get no card menu (role from the notes tree).
