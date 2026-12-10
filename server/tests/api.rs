@@ -3703,3 +3703,41 @@ async fn note_history_survives_snapshots_and_reloads() {
     assert_eq!(alice2.get(&format!("/notes/{note}/history/{oldest}")).await["text"], "first");
     assert_eq!(alice2.get(&format!("/notes/{note}/history")).await.as_array().unwrap().len(), 3);
 }
+
+#[tokio::test]
+async fn limited_keys_get_no_titles_links_or_citations_from_outside() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let writer = Agent::new(&alice, "write").await;
+    use reqwest::Method as M;
+    let make = async |path: &str, body: Value| writer.ok(M::POST, path, Some(body)).await["id"].as_str().unwrap().to_owned();
+    let car = make("/notebooks", json!({ "name": "Car" })).await;
+    let home = make("/notebooks", json!({ "name": "Home" })).await;
+    let secret = make("/notes", json!({ "notebook_id": home, "text": "# Zebra vault\nbody about zebra vault, links to [[Oil]]" })).await;
+    let oil = make("/notes", json!({ "notebook_id": car, "text": "# Oil\nsee [[Zebra vault]] for more" })).await;
+
+    for scope in ["read", "add", "write"] {
+        let key = Agent::limited(&alice, scope, &format!("car {scope}"), Some(&car)).await;
+        // A note body carries only its own fields: no backlinks, linked-from or link targets.
+        let note = key.ok(M::GET, &format!("/notes/{oil}"), None).await;
+        let mut fields: Vec<&str> = note.as_object().unwrap().keys().map(String::as_str).collect();
+        fields.sort();
+        assert_eq!(fields, ["id", "notebook_id", "owner", "pinned", "role", "text", "title", "updated_at", "version"], "{scope}");
+        // Nothing from the outside note, by title or by words, in search hits or their snippets.
+        for q in ["zebra", "vault", "Zebra%20vault"] {
+            let hits = key.ok(M::GET, &format!("/search?q={q}"), None).await;
+            let found = hits.as_array().unwrap();
+            assert!(found.iter().all(|h| h["id"] != json!(secret) && !h.to_string().contains("body about zebra")), "{scope} {q}: {hits}");
+        }
+        // The routes that list linked-from notes or cite notes for Ask are the app's: a key gets 401, not data.
+        for (method, path) in [
+            (M::GET, format!("/notes/{secret}/backlinks")),
+            (M::GET, format!("/notes/{oil}/backlinks")),
+            (M::POST, "/ask".to_owned()),
+        ] {
+            let res = reqwest::Client::new().request(method.clone(), format!("http://{}/api{path}", server.base)).bearer_auth(&key.key).send().await.unwrap();
+            assert_eq!(res.status(), 401, "{scope}: {method} {path} must not take a key");
+        }
+    }
+}
