@@ -100,11 +100,11 @@ Findings:
 
 | Web feature | Android | Status |
 | --- | --- | --- |
-| Photo attach | System photo picker / camera | planned |
-| Photo text (OCR) | Note menu on a photo | planned |
-| Voice memo with transcript | Recorder sheet, uploaded then transcribed | planned |
+| Photo attach | System photo picker (no in-app camera) | done (seen live; scaled to JPEG like the web) |
+| Photo text (OCR) | Tap the tile in the attachment strip | done (seen live against a mock) |
+| Voice memo with transcript | Recorder sheet, uploaded then transcribed | done (seen live; transcribed after recording) |
 | Live transcript while recording | Needs the server's realtime websocket; transcribed after recording instead | planned |
-| Files (PDF etc.) as chips | Attachment strip | planned |
+| Files (PDF etc.) as chips | Attachment strip | partial (attach and show; unit-tested, not seen live; no open/download yet) |
 
 ## Sharing
 

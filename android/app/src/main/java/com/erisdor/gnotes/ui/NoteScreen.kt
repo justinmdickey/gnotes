@@ -55,6 +55,17 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     val toast = LocalToast.current
     val uri = LocalUriHandler.current
     val snackbar = remember { SnackbarHostState() }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val attach = remember(vm.noteId) {
+        AttachController(vm.container, vm.noteId, scope, context, { value.text }, { value.selection.start },
+            { t, c -> value = TextFieldValue(t, TextRange(c.coerceIn(0, t.length))); vm.editor.edit(t) },
+            { toast.show(it, null, null) }, { features.maxUpload })
+    }
+    var openAtt by remember { mutableStateOf<Pair<com.erisdor.gnotes.data.AttachLogic.Embed, com.erisdor.gnotes.data.AttachLogic.Kind>?>(null) }
+    var recording by remember { mutableStateOf(false) }
+    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u -> u?.let(attach::addPhoto) }
+    val pickFile = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { u -> u?.let(attach::addFile) }
 
     // Text replaced from outside the keyboard (first load, a server merge): take it, keep the cursor if we can.
     LaunchedEffect(st.revision) {
@@ -111,6 +122,11 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                                 DropdownMenuItem(text = { Text("Edit with AI…") }, onClick = { menu = false; sheet = "edit" })
                                 DropdownMenuItem(text = { Text("Write with AI…") }, onClick = { menu = false; sheet = "write" })
                             }
+                            if (st.canEdit) {
+                                DropdownMenuItem(text = { Text("Add photo…") }, onClick = { menu = false; pickPhoto.launch("image/*") })
+                                DropdownMenuItem(text = { Text("Attach file…") }, onClick = { menu = false; pickFile.launch("*/*") })
+                                DropdownMenuItem(text = { Text("Record voice memo…") }, onClick = { menu = false; recording = true })
+                            }
                             DropdownMenuItem(text = { Text("Linked from…") }, onClick = { menu = false; sheet = "links" })
                             DropdownMenuItem(text = { Text("History…") }, onClick = { menu = false; sheet = "history" })
                             if (st.canEdit) DropdownMenuItem(text = { Text("Share…") }, onClick = { menu = false; nav.showDialog(DialogSpec.Share("note", vm.noteId, title)) })
@@ -161,6 +177,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                             }
                         },
                 ) }
+                    AttachmentStrip(value.text, attach) { e, k -> openAtt = e to k }
                     if (st.canEdit) {
                         val target = MarkdownEdit.targetAt(value.text, value.selection.start)
                         if (target != null) OpenChip(target) {
@@ -199,6 +216,8 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
         )
         "history" -> HistorySheet(vm.container, vm.noteId, st.canEdit, onRestored = vm::retry, onDismiss = { sheet = null })
     }
+    openAtt?.let { (e, k) -> AttachmentSheet(e, k, attach, st.canEdit, features.photoText, features.transcription, onDismiss = { openAtt = null }) }
+    if (recording) RecorderSheet(onDone = { f -> recording = false; attach.addRecording(f, features.transcription) }, onDismiss = { recording = false })
     if (confirmTrash) AlertDialog(
         onDismissRequest = { confirmTrash = false },
         title = { Text("Move to trash?") }, text = { Text("You can restore it from the trash on the web for 30 days.") },
