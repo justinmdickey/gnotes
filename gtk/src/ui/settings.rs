@@ -273,8 +273,17 @@ fn show_keys(main: &Rc<Main>, dialog: &adw::PreferencesDialog, list: &gtk::ListB
     }
     for key in keys {
         let used = key.last_used_at.map_or("Never used".to_owned(), |t| format!("Used {}", when(t).to_lowercase()));
-        let scope = if key.scope == "write" { "Read and write" } else { "Read only" };
-        let row = adw::ActionRow::builder().title(glib::markup_escape_text(&key.name)).subtitle(format!("{scope} · {used}")).build();
+        let scope = match key.scope.as_str() {
+            "write" => "Read and write",
+            "add" => "Add only",
+            _ => "Read only",
+        };
+        let place = match (&key.notebook_id, &key.notebook_name) {
+            (None, _) => "All notes".to_owned(),
+            (Some(_), Some(name)) => glib::markup_escape_text(name).to_string(),
+            (Some(_), None) => "Notebook removed".to_owned(),
+        };
+        let row = adw::ActionRow::builder().title(glib::markup_escape_text(&key.name)).subtitle(format!("{scope} · {place} · {used}")).build();
         let revoke = button("Revoke");
         revoke.add_css_class("destructive-action");
         let (m, d, list2) = (main.clone(), dialog.clone(), list.clone());
@@ -306,9 +315,33 @@ fn show_keys(main: &Rc<Main>, dialog: &adw::PreferencesDialog, list: &gtk::ListB
 }
 
 /// Makes an API key; its token, shown only now.
-pub async fn make_key(main: &Main, name: &str, scope: &str) -> Option<String> {
-    let (api, n, s) = (main.store.api.clone(), name.to_owned(), scope.to_owned());
-    call(main, async move { api.create_api_key(&n, &s).await }).await
+pub async fn make_key(main: &Main, name: &str, scope: &str, notebook: Option<&str>) -> Option<String> {
+    let (api, n, s, nb) = (main.store.api.clone(), name.to_owned(), scope.to_owned(), notebook.map(str::to_owned));
+    call(main, async move { api.create_api_key(&n, &s, nb.as_deref()).await }).await
+}
+
+/// Every notebook you can see as (id, name with its depth shown as indent), in tree order.
+fn notebook_choices(main: &Main) -> Vec<(String, String)> {
+    let tree = main.store.tree.borrow();
+    let ids: std::collections::HashSet<&str> = tree.notebooks.iter().map(|n| n.id.as_str()).collect();
+    let mut out = Vec::new();
+    fn walk(tree: &crate::api::Tree, ids: &std::collections::HashSet<&str>, parent: Option<&str>, depth: usize, out: &mut Vec<(String, String)>) {
+        let mut kids: Vec<_> = tree
+            .notebooks
+            .iter()
+            .filter(|n| match n.parent_id.as_deref() {
+                Some(p) if ids.contains(p) => Some(p) == parent,
+                _ => parent.is_none(),
+            })
+            .collect();
+        kids.sort_by_key(|n| n.name.to_lowercase());
+        for nb in kids {
+            out.push((nb.id.clone(), format!("{}{}", "    ".repeat(depth), nb.name)));
+            walk(tree, ids, Some(&nb.id), depth + 1, out);
+        }
+    }
+    walk(&tree, &ids, None, 0, &mut out);
+    out
 }
 
 pub async fn revoke_key(main: &Main, id: &str) -> bool {
@@ -325,16 +358,49 @@ fn new_key_dialog(main: &Rc<Main>, parent: &adw::PreferencesDialog, reload: Rc<d
     let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
     let name = adw::EntryRow::builder().title("Name, e.g. Claude agent").build();
     let read = gtk::CheckButton::new();
+    let add = gtk::CheckButton::builder().group(&read).build();
     let write = gtk::CheckButton::builder().group(&read).build();
     read.set_active(true);
-    let read_row = adw::ActionRow::builder().title("Read only").subtitle("Can look at your notes").activatable_widget(&read).build();
+    let read_row = adw::ActionRow::builder().title("Read only").subtitle("Search and read notes").activatable_widget(&read).build();
     read_row.add_prefix(&read);
-    let write_row = adw::ActionRow::builder().title("Read and write").subtitle("Can also make and change notes").activatable_widget(&write).build();
+    let add_row = adw::ActionRow::builder()
+        .title("Add only")
+        .subtitle("Also make notes and add to the end of a note. Never edits or deletes")
+        .activatable_widget(&add)
+        .build();
+    add_row.add_prefix(&add);
+    let write_row = adw::ActionRow::builder().title("Read and write").subtitle("Also make, change, move and trash notes").activatable_widget(&write).build();
     write_row.add_prefix(&write);
+    // Where it works: everything, or one notebook and the ones inside it.
+    let all = gtk::CheckButton::new();
+    let one = gtk::CheckButton::builder().group(&all).build();
+    all.set_active(true);
+    let all_row = adw::ActionRow::builder().title("All notes").subtitle("Everything you can see").activatable_widget(&all).build();
+    all_row.add_prefix(&all);
+    let choices = notebook_choices(main);
+    let one_row = adw::ActionRow::builder().title("One notebook").subtitle("And the notebooks inside it").activatable_widget(&one).build();
+    one_row.add_prefix(&one);
+    one_row.set_sensitive(!choices.is_empty());
+    let names: Vec<&str> = choices.iter().map(|(_, n)| n.as_str()).collect();
+    let picker = adw::ComboRow::builder().title("Notebook").model(&gtk::StringList::new(&names)).visible(false).build();
+    {
+        let picker = picker.clone();
+        one.connect_toggled(move |b| picker.set_visible(b.is_active()));
+    }
+    let where_list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
+    where_list.append(&all_row);
+    where_list.append(&one_row);
+    where_list.append(&picker);
+    let heading = gtk::Label::builder().label("Where").xalign(0.0).css_classes(["heading"]).build();
     list.append(&name);
     list.append(&read_row);
+    list.append(&add_row);
     list.append(&write_row);
-    dialog.set_extra_child(Some(&list));
+    let stack = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(12).build();
+    stack.append(&list);
+    stack.append(&heading);
+    stack.append(&where_list);
+    dialog.set_extra_child(Some(&stack));
     dialog.add_responses(&[("cancel", "Cancel"), ("create", "Create")]);
     dialog.set_response_appearance("create", adw::ResponseAppearance::Suggested);
     dialog.set_close_response("cancel");
@@ -349,9 +415,17 @@ fn new_key_dialog(main: &Rc<Main>, parent: &adw::PreferencesDialog, reload: Rc<d
             return;
         }
         let (m, p, reload) = (m.clone(), p.clone(), reload.clone());
-        let (n, scope) = (name.text().trim().to_owned(), if write.is_active() { "write" } else { "read" });
+        let scope = if write.is_active() {
+            "write"
+        } else if add.is_active() {
+            "add"
+        } else {
+            "read"
+        };
+        let n = name.text().trim().to_owned();
+        let notebook = one.is_active().then(|| choices.get(picker.selected() as usize).map(|(id, _)| id.clone())).flatten();
         glib::spawn_future_local(async move {
-            let Some(token) = make_key(&m, &n, scope).await else { return };
+            let Some(token) = make_key(&m, &n, scope, notebook.as_deref()).await else { return };
             reload();
             let show = adw::AlertDialog::new(
                 Some("Copy Your Key"),

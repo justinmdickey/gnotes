@@ -483,6 +483,7 @@ writeFileSync(f("Imported.md"), "# Imported note\n\nFrom a Markdown file.");
       "set-name Annie",
       `make-key Agent|read|${f("key.txt")}`,
       "make-key Spare|write|/dev/null",
+      "make-key Hermes|add|/dev/null|Kitchen",
       "revoke-key Spare",
       `invite ${f("invite.txt")}`,
       "save-service summary|http://127.0.0.1:9/v1|stand-in",
@@ -501,7 +502,9 @@ const keyToken = existsSync(f("key.txt")) ? readFileSync(f("key.txt"), "utf8") :
 const keyRes = await fetch(`${demo.base}/api/v1/me`, { headers: { authorization: `Bearer ${keyToken}` } });
 check("an API key made in Settings works", keyRes.ok, keyRes.status);
 const keys = await ann.call("GET", "/me/keys");
-check("revoking a key removes it", keys.length === 1 && keys[0].name === "Agent", keys.map((k) => k.name));
+check("revoking a key removes it", keys.length === 2 && keys.some((k) => k.name === "Agent") && !keys.some((k) => k.name === "Spare"), keys.map((k) => k.name));
+const hermes = keys.find((k) => k.name === "Hermes");
+check("an Add only key limited to a notebook is made in Settings", hermes?.scope === "add" && hermes.notebook_name === "Kitchen", hermes);
 check("saving AI Summaries turns summaries on", settingsDump.features?.summaries === true, settingsDump.features);
 check("Import brings in Markdown files", (await ann.tree()).notes.some((n) => n.title === "Imported note"));
 await ann.call("PUT", "/admin/settings/summary", { url: "", model: "" });

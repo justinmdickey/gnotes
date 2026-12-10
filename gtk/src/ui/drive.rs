@@ -538,9 +538,11 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
             super::settings::set_name(main, arg).await;
         }
         "make-key" => {
+            // name|scope|file, and optionally |notebook name to limit the key to.
             let parts: Vec<&str> = arg.split('|').collect();
-            if let [name, scope, file] = parts[..]
-                && let Some(token) = super::settings::make_key(main, name, scope).await
+            let notebook = parts.get(3).and_then(|n| main.store.tree.borrow().notebooks.iter().find(|nb| nb.name == *n).map(|nb| nb.id.clone()));
+            if let [name, scope, file, ..] = parts[..]
+                && let Some(token) = super::settings::make_key(main, name, scope, notebook.as_deref()).await
             {
                 let _ = std::fs::write(file, token);
             }

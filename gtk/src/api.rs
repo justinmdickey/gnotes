@@ -191,10 +191,16 @@ pub struct Features {
 pub struct ApiKey {
     pub id: String,
     pub name: String,
-    /// "read" or "write".
+    /// "read", "add" (also makes notes and adds to the end of one, never edits) or "write".
     pub scope: String,
     pub created_at: i64,
     pub last_used_at: Option<i64>,
+    /// The notebook (and the ones inside it) the key is limited to; none for all notes.
+    #[serde(default)]
+    pub notebook_id: Option<String>,
+    /// That notebook's name; none with no limit, or when the notebook is gone.
+    #[serde(default)]
+    pub notebook_name: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -743,8 +749,8 @@ impl Api {
     }
 
     /// The new key's token, shown only this once.
-    pub async fn create_api_key(&self, name: &str, scope: &str) -> Result<String> {
-        let v: Value = self.post("/me/keys", json!({ "name": name, "scope": scope })).await?;
+    pub async fn create_api_key(&self, name: &str, scope: &str, notebook_id: Option<&str>) -> Result<String> {
+        let v: Value = self.post("/me/keys", json!({ "name": name, "scope": scope, "notebook_id": notebook_id })).await?;
         Ok(v["token"].as_str().unwrap_or_default().to_owned())
     }
 
