@@ -200,7 +200,7 @@ private fun NoteRowSwipe(
         backgroundContent = {
             val toStart = state.dismissDirection == SwipeToDismissBoxValue.EndToStart
             Box(
-                Modifier.fillMaxSize().background(if (toStart) Gnotes.colors.destructiveBg else Gnotes.colors.raised).padding(horizontal = 24.dp),
+                Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 3.dp).clip(RoundedCornerShape(12.dp)).background(if (toStart) Gnotes.colors.destructiveBg else Gnotes.colors.cardBg).padding(horizontal = 24.dp),
                 contentAlignment = if (toStart) Alignment.CenterEnd else Alignment.CenterStart,
             ) { GIconView(if (toStart) "trash" else "pin", tint = if (toStart) Color.White else Gnotes.colors.accent) }
         },
@@ -208,7 +208,6 @@ private fun NoteRowSwipe(
         val shared = n.shared || n.owner != me
         ListRow(
             TreeLogic.displayTitle(n.title),
-            Modifier.background(MaterialTheme.colorScheme.background),
             subtitle = AnnotatedString(
                 if (showOwner && n.owner != me && n.owner.isNotBlank()) n.owner else com.erisdor.gnotes.data.TreeRepository.stripMarks(n.preview),
             ),

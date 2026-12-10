@@ -68,7 +68,7 @@ fun HeaderIcon(icon: String, desc: String, tint: androidx.compose.ui.graphics.Co
     IconButton(onClick = onClick, Modifier.size(48.dp)) { GIconView(icon, tint = tint, desc = desc) }
 
 /**
- * The one row of every list: an optional 48 dp raised plate with an icon, a title, an optional second line and one trailing value.
+ * The one row of every list: a 12 dp card on the raised colour with an optional 48 dp icon, a title, an optional second line and one trailing value.
  * No chevrons. [selected] takes the accent wash (the open note in a tablet's list).
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -78,12 +78,14 @@ fun ListRow(
     trailingIcon: String? = null, selected: Boolean = false, dimTitle: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) {
     val c = Gnotes.colors
+    val shape = RoundedCornerShape(12.dp)
+    val card = if (selected) c.accentSoft.compositeOver(c.cardBg) else c.cardBg
     Row(
-        modifier.fillMaxWidth().background(if (selected) c.accentSoft.compositeOver(MaterialTheme.colorScheme.background) else androidx.compose.ui.graphics.Color.Transparent)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp).clip(shape).background(card)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick).heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (leadingIcon != null) Box(Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)).background(c.raised), Alignment.Center) { GIconView(leadingIcon, tint = c.dimFg, size = 24) }
+        if (leadingIcon != null) Box(Modifier.size(48.dp), Alignment.Center) { GIconView(leadingIcon, tint = c.dimFg, size = 24) }
         Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp), color = if (dimTitle) c.dimFg else c.fg, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             if (subtitle != null && subtitle.isNotEmpty()) Text(subtitle, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp), color = c.dimFg, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
