@@ -109,6 +109,113 @@ class NoteEditorTest {
     }
 }
 
+/** A fake server that merges like the real one: a save names the version it was based on and is diffed against that text. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class NoteEditorConcurrencyTest {
+    private val history = mutableListOf("one\ntwo\nthree")   // history[i] = text at version v<i>
+    private val sentBases = mutableListOf<String>()
+    private var status = 0
+    private var beforeReply: () -> Unit = {}
+    private fun ver() = "v${history.size - 1}"
+
+    private fun TestScope.editor() = NoteEditor(
+        this, "n1",
+        load = { Note("n1", text = history.last(), version = ver()) },
+        save = { id, text, version ->
+            if (status != 0) throw GnotesException("nope", unauthorized = status == 401, status = status)
+            val base = history[version.drop(1).toInt()]
+            sentBases += base
+            // The server diffs against the base and merges with whatever was written since, like the real write path.
+            val merged = TextMerge.merge(base, text, history.last())
+            history += merged
+            beforeReply()
+            Note(id, text = merged, version = ver())
+        },
+    )
+
+    @Test fun remoteEditAndTypingDuringTheSaveBothSurvive() = runTest {
+        val e = editor(); e.open()
+        e.edit("one!\ntwo\nthree")
+        // Another writer lands a change, then more typing arrives while our save is in flight.
+        history += "one\ntwo\nthree\nremote line"
+        beforeReply = { e.edit("one!\ntwo?\nthree"); beforeReply = {} }
+        advanceUntilIdle()
+        assertEquals("one!\ntwo?\nthree\nremote line", history.last())
+        assertEquals("one!\ntwo?\nthree\nremote line", e.state.value.text)
+        assertFalse(e.state.value.dirty)
+    }
+
+    @Test fun theNextSaveDoesNotDeleteTheRemoteEdit() = runTest {
+        val e = editor(); e.open()
+        history += "one\ntwo\nthree\nremote line"
+        e.edit("one!\ntwo\nthree")
+        beforeReply = { e.edit("one!\ntwo more\nthree"); beforeReply = {} }
+        advanceUntilIdle()
+        assertTrue(history.last(), history.last().contains("remote line"))
+        assertTrue(history.last(), history.last().contains("two more"))
+        assertTrue(history.last().startsWith("one!"))
+    }
+
+    @Test fun rebasedTextBumpsTheRevisionSoTheScreenMapsItsCaret() = runTest {
+        val e = editor(); e.open(); val rev = e.state.value.revision
+        history += "remote\none\ntwo\nthree"
+        e.edit("one\ntwo\nthree x")
+        beforeReply = { e.edit("one\ntwo\nthree xy"); beforeReply = {} }
+        advanceTimeBy(2000)
+        assertTrue(e.state.value.revision > rev)
+        assertTrue(e.state.value.text.startsWith("remote\n"))
+    }
+
+    @Test fun refusedSaveSaysSoAndKeepsTheText() = runTest {
+        for ((code, expect) in listOf(403 to SaveBlock.Gone, 404 to SaveBlock.Gone, 401 to SaveBlock.SignedOut)) {
+            status = code
+            val e = editor(); e.open()
+            e.edit("my words"); advanceUntilIdle()
+            assertEquals(expect, e.state.value.saveBlocked); assertFalse(e.state.value.saveFailed)
+            assertEquals("my words", e.state.value.text); assertTrue(e.state.value.dirty)
+            assertEquals(if (expect == SaveBlock.Gone) EditorStatus.CANT_SAVE_GONE else EditorStatus.CANT_SAVE_SIGNED_OUT, EditorStatus.text(e.state.value))
+            assertTrue(EditorStatus.isError(e.state.value))
+        }
+    }
+
+    @Test fun refusedSaveIsNotRetriedOnItsOwn() = runTest {
+        var calls = 0
+        val e = NoteEditor(this, "n1", load = { Note("n1", text = "a", version = "v0") },
+            save = { _, _, _ -> calls++; throw GnotesException("gone", status = 404) })
+        e.open(); e.edit("b"); advanceTimeBy(60_000)
+        assertEquals(1, calls)
+    }
+
+    @Test fun typingAfterARefusalTriesAgainAndClearsItOnSuccess() = runTest {
+        val e = editor(); e.open()
+        status = 404; e.edit("x"); advanceUntilIdle()
+        assertEquals(SaveBlock.Gone, e.state.value.saveBlocked)
+        status = 0; e.edit("xy"); advanceUntilIdle()
+        assertNull(e.state.value.saveBlocked); assertFalse(e.state.value.dirty)
+    }
+
+    @Test fun ordinaryFailureStillSaysTryingAgain() = runTest {
+        val e = NoteEditor(this, "n1", load = { Note("n1", text = "a", version = "v0") }, save = { _, _, _ -> throw GnotesException("offline") })
+        e.open(); e.edit("b"); advanceTimeBy(1000)
+        assertEquals("Couldn't save, trying again…", EditorStatus.text(e.state.value))
+        coroutineContext[kotlinx.coroutines.Job]!!.children.forEach { it.cancel() }   // it would keep retrying forever
+    }
+}
+
+class RefreshGateTest {
+    @Test fun letsOneThroughPerWindow() {
+        var t = 1_000L
+        val g = RefreshGate(30_000) { t }
+        assertTrue(g.tryAcquire()); t += 29_999; assertFalse(g.tryAcquire())
+        t += 1; assertTrue(g.tryAcquire())
+    }
+    @Test fun aMarkedRefreshCountsAsOne() {
+        var t = 0L
+        val g = RefreshGate(30_000) { t }
+        g.mark(); t = 10_000; assertFalse(g.tryAcquire())
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class NoteEditorPropsTest {
     private val book = com.erisdor.gnotes.model.TypeRef("t1", "Book", "book")
