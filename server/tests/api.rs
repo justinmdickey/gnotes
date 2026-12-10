@@ -5105,3 +5105,108 @@ async fn scribe_makes_a_type_and_sets_it_as_a_notebook_default() {
     let names: Vec<_> = restored.as_array().unwrap().iter().find(|t| t["name"] == "Recipe").unwrap()["properties"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_owned()).collect();
     assert_eq!(names, vec!["Time", "Mood"], "the update is undone");
 }
+
+#[tokio::test]
+async fn a_board_layout_checks_its_group_and_cards() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let b = book(&alice).await;
+    let (tid, status, author, rating) = (idv(&b), idv(prop(&b, "Status")), idv(prop(&b, "Author")), idv(prop(&b, "Rating")));
+    let ok = alice.post("/views", json!({ "name": "Shelf", "query": { "type_id": tid }, "layout": { "kind": "board", "group_by": status, "card": [author, rating] } })).await;
+    assert_eq!(ok["layout"], json!({ "kind": "board", "columns": [], "group_by": status, "card": [author, rating] }));
+    let vid = idv(&ok);
+    for layout in [
+        json!({ "kind": "board" }),
+        json!({ "kind": "board", "group_by": author }),
+        json!({ "kind": "board", "group_by": Uuid::now_v7().to_string() }),
+        json!({ "kind": "board", "group_by": status, "card": [status] }),
+        json!({ "kind": "board", "group_by": status, "card": [author, rating, idv(prop(&b, "Started")), idv(prop(&b, "Status"))] }),
+        json!({ "kind": "board", "group_by": status, "columns": ["tags"] }),
+        json!({ "kind": "table", "columns": [], "group_by": status }),
+        json!({ "kind": "list" }),
+    ] {
+        let res = alice.send(M::PATCH, &format!("/views/{vid}"), json!({ "layout": layout })).await;
+        assert_eq!(res.status(), 400, "{layout}");
+    }
+    // A table keeps working, and a board's default card is empty (the client picks the first two).
+    let t = alice.send(M::PATCH, &format!("/views/{vid}"), json!({ "layout": { "kind": "table", "columns": ["tags"] } })).await.json::<Value>().await.unwrap();
+    assert_eq!(t["layout"], json!({ "kind": "table", "columns": ["tags"] }));
+    let plain = alice.send(M::PATCH, &format!("/views/{vid}"), json!({ "layout": { "kind": "board", "group_by": status } })).await.json::<Value>().await.unwrap();
+    assert_eq!(plain["layout"], json!({ "kind": "board", "columns": [], "group_by": status }));
+}
+
+#[tokio::test]
+async fn import_reads_typed_headers_and_drops_what_it_cannot_use() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let b = book(&alice).await;
+    alice.post("/types/starter", json!({})).await;
+    let zip = zip_of(&[
+        ("Shelf/Overstory.md", b"---\ntype: \"book\"\nAuthor: \"Richard Powers\"\nStatus: \"Reading\"\nRating: 4\nStarted: 2026-11-12\nColor: \"green\"\n---\n# The Overstory\n\nTrees.\n"),
+        ("Shelf/Bad values.md", b"---\ntype: Book\nRating: 9\nStarted: tomorrow\nStatus: Nonsense\nAuthor: 'Someone'\n---\n# Bad values\n"),
+        ("Shelf/Mystery.md", b"---\ntype: Gadget\nAuthor: Nobody\n---\n# Mystery\n"),
+        ("Shelf/Plain.md", b"---\ntitle: Plain old\ntags: [x]\n---\nhello\n"),
+        ("Shelf/Audi TT.md", b"# Audi TT\n\nthe car\n"),
+        ("Shelf/Oil change.md", b"---\ntype: Car service\nBelongs to: \"[[Audi TT]]\"\nOdometer: 90210\nDate: soon\n---\n# Oil change\n"),
+    ]);
+    let res = import(&alice, None, vec![("shelf.zip", zip)]).await;
+    assert!(res.status().is_success(), "{}", res.status());
+    let tree = alice.get("/tree").await;
+    let notes = tree["notes"].as_array().unwrap();
+    let find = |title: &str| notes.iter().find(|n| n["title"] == title).unwrap_or_else(|| panic!("no note {title}")).clone();
+    let state = |id: String| {
+        let alice = &alice;
+        async move { alice.send(M::PATCH, &format!("/notes/{id}/props"), json!({ "properties": {} })).await.json::<Value>().await.unwrap() }
+    };
+
+    let s = state(idv(&find("The Overstory"))).await;
+    assert_eq!(s["type_id"], idv(&b));
+    let status = prop(&b, "Status");
+    let reading = status["options"].as_array().unwrap().iter().find(|o| o["label"] == "Reading").unwrap()["id"].clone();
+    assert_eq!(s["props"][idv(prop(&b, "Author"))], "Richard Powers");
+    assert_eq!(s["props"][idv(status)], reading, "a choice is read by label");
+    assert_eq!(s["props"][idv(prop(&b, "Rating"))], 4);
+    assert_eq!(s["props"][idv(prop(&b, "Started"))], "2026-11-12");
+    assert_eq!(s["props"].as_object().unwrap().len(), 4, "the unknown Color key is dropped");
+    // The index sees it: the view over Book finds it by value.
+    let run = alice.post("/query", json!({ "query": { "type_id": idv(&b), "where": [ { "field": idv(status), "op": "is", "value": reading } ] } })).await;
+    assert_eq!(run["total"], 1);
+
+    let bad = state(idv(&find("Bad values"))).await;
+    assert_eq!(bad["type_id"], idv(&b));
+    assert_eq!(bad["props"].as_object().unwrap().len(), 1, "only the Author parses: {bad}");
+
+    let mystery = state(idv(&find("Mystery"))).await;
+    assert!(mystery["type_id"].is_null() && mystery["props"].as_object().unwrap().is_empty());
+    assert_eq!(find("Plain old")["type_id"], Value::Null);
+    assert_eq!(find("Plain old")["preview"], "hello");
+
+    // A link to a note in the same zip resolves to its id; one that matches nothing is dropped.
+    let car = state(idv(&find("Oil change"))).await;
+    let cs = car["type_id"].as_str().unwrap().to_owned();
+    assert!(!cs.is_empty());
+    let audi = idv(&find("Audi TT"));
+    assert!(car["props"].as_object().unwrap().values().any(|v| *v == json!(audi) || *v == json!([audi])), "{car}");
+    assert!(car["props"].as_object().unwrap().values().any(|v| *v == json!(90210)), "{car}");
+    assert_eq!(car["props"].as_object().unwrap().len(), 2);
+
+    // The same person importing an export of their own notebook keeps types and values.
+    let nb = find("The Overstory")["notebook_id"].as_str().unwrap().to_owned();
+    let exp = alice.http.get(alice.url(&format!("/notebooks/{nb}/export"))).send().await.unwrap().bytes().await.unwrap().to_vec();
+    let again = import(&alice, None, vec![("again.zip", exp)]).await;
+    assert!(again.status().is_success());
+    let tree = alice.get("/tree").await;
+    let copies: Vec<&Value> = tree["notes"].as_array().unwrap().iter().filter(|n| n["title"] == "The Overstory").collect();
+    assert_eq!(copies.len(), 2);
+    let copy = copies.iter().find(|n| n["id"] != find("The Overstory")["id"]).unwrap();
+    let cp = state(idv(copy)).await;
+    assert_eq!(cp["props"], s["props"]);
+    assert_eq!(cp["type_id"], s["type_id"]);
+    // Overstory and Bad values came twice: four Books.
+    let run = alice.post("/query", json!({ "query": { "type_id": idv(&b) } })).await;
+    assert_eq!(run["total"], 4);
+}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
-  import { api, ApiError, type PropDef, type ViewCond, type ViewLayout, type ViewQuery, type ViewRun } from "./lib/api";
+  import { api, ApiError, type PropDef, type ViewCond, type ViewLayout, type ViewQuery, type ViewRow, type ViewRun } from "./lib/api";
+  import Board from "./Board.svelte";
   import Dialog from "./lib/Dialog.svelte";
   import Icon from "./lib/Icon.svelte";
   import Menu, { type MenuItem } from "./lib/Menu.svelte";
@@ -61,6 +62,29 @@
   const missing = $derived(id !== "new" && viewsState.loaded && !saved);
   const name = $derived(id === "new" ? "New View" : (saved?.name ?? ""));
 
+  // Table and Board: the other half is kept while you look at the first.
+  let lastColumns: string[] | null = null;
+  const choiceProps = $derived((type?.properties ?? []).filter((p) => p.kind === "choice"));
+  const board = $derived(layout?.kind === "board");
+  const groupProp = $derived(board ? choiceProps.find((p) => p.id === layout?.group_by) : undefined);
+  /** The properties on each card: what the view says, else the first two that aren't the group. */
+  const cardProps = $derived(
+    !groupProp || !type ? [] : layout?.card?.length ? layout.card.map((c) => type.properties.find((p) => p.id === c)).filter((p): p is PropDef => !!p) : type.properties.filter((p) => p.id !== groupProp.id).slice(0, 2),
+  );
+  function setKind(kind: "table" | "board") {
+    if (!layout || !query || layout.kind === kind) return;
+    if (kind === "board") {
+      const g = choiceProps[0];
+      if (!g) return;
+      lastColumns = layout.columns;
+      layout = { kind: "board", columns: [], group_by: g.id };
+    } else {
+      layout = { kind: "table", columns: lastColumns ?? defaultLayout(query.type_id).columns };
+    }
+  }
+  const groupItems = $derived<MenuItem[]>(choiceProps.map((p) => ({ label: p.name, checked: p.id === layout?.group_by, onselect: () => layout && (layout = { ...layout, group_by: p.id }) })));
+
+
   // The result: a page of rows at a time.
   let result = $state<ViewRun | null>(null);
   let rows = $state<ViewRun["rows"]>([]);
@@ -75,7 +99,7 @@
     loading = true;
     try {
       const offset = more ? rows.length : 0;
-      const limit = more ? 200 : Math.min(500, Math.max(200, rows.length));
+      const limit = more ? 200 : Math.min(500, Math.max(layout?.kind === "board" ? 500 : 200, rows.length));
       const r = await api.runQuery(clone(q), limit, offset);
       if (mine !== ticket) return;
       result = r;
@@ -98,6 +122,8 @@
   // Every change to the question runs it at once.
   $effect(() => {
     const key = JSON.stringify(query);
+    // A board shows up to 500 rows at once, a table 200.
+    void layout?.kind;
     untrack(() => {
       if (key !== "null") void load();
     });
@@ -249,6 +275,7 @@
     const ok = (f: string) => BUILTIN.some((b) => b.id === f) || props.has(f);
     query = { type_id: tid, where: query.where.filter((c) => ok(c.field)), sort: query.sort.filter((s) => ok(s.field)) };
     layout = defaultLayout(tid);
+    lastColumns = null;
   }
 
   const addItems = $derived<MenuItem[]>(fields.map((f) => ({ label: f.name, icon: f.prop ? KIND_ICON[f.prop.kind] : undefined, onselect: () => openEditor(null, f.id) })));
@@ -412,12 +439,56 @@
   }
 
   /** New <type> goes where the view says: its notebook condition, else the one notebook that starts notes with this type, else the top. */
-  function makeNote() {
+  function makeNote(option?: string | null) {
     if (!type?.mine || !query) return;
     const cond = query.where.find((c) => c.field === "notebook" && typeof c.value === "string");
     const own = app.tree.notebooks.filter((n) => n.role === "owner" && n.default_type_id === type.id);
     const notebook = cond ? (cond.value as string) : own.length === 1 ? own[0].id : null;
+    if (option && groupProp) return void makeIn(notebook, type.id, groupProp.id, option);
     void composeNote(app.view, null, { notebook, type: type.id });
+  }
+
+  /** A note made from a board column: typed, with the column's option set, over REST (boards need a connection). */
+  async function makeIn(notebook: string | null, typeId: string, prop: string, option: string) {
+    if (app.status !== "online") return toast("Needs a connection");
+    const noteId = crypto.randomUUID();
+    try {
+      await api.createNote(notebook, noteId);
+      await api.patchProps(noteId, { type: typeId, properties: { [prop]: option } });
+    } catch (e) {
+      return toast(e instanceof Error ? e.message : "Couldn't make the note");
+    }
+    app.freshNote = noteId;
+    navigate(app.view, noteId);
+  }
+
+  /** You can move a card when you can edit its note: one you own or can edit. */
+  function canMove(r: ViewRow) {
+    if (app.status !== "online") return false;
+    // The tree knows your role on every note you can see, whether it sits in a notebook or was shared on its own.
+    const role = app.tree.notes.find((n) => n.id === r.id)?.role ?? (r.notebook_id ? app.tree.notebooks.find((n) => n.id === r.notebook_id)?.role : undefined);
+    return role === "owner" || role === "editor";
+  }
+
+  /** Sets the group property; the card moves at once and snaps back if the write fails. */
+  async function moveCard(r: ViewRow, option: string | null) {
+    const g = groupProp?.id;
+    if (!g) return;
+    const before = rows;
+    rows = rows.map((x) => {
+      if (x.id !== r.id) return x;
+      const props = { ...x.props };
+      if (option === null) delete props[g];
+      else props[g] = option;
+      return { ...x, props };
+    });
+    try {
+      await api.patchProps(r.id, { properties: { [g]: option } });
+      void load();
+    } catch (e) {
+      rows = before;
+      toast(e instanceof ApiError && e.status !== 0 ? e.message : "Couldn't move the card");
+    }
   }
 
   function open(noteId: string) {
@@ -436,8 +507,14 @@
       <strong>{name}</strong>
     </div>
     <div class="actions">
+      {#if query}
+        <div class="seg" role="group" aria-label="Layout">
+          <button class:on={!board} aria-pressed={!board} onclick={() => setKind("table")}>Table</button>
+          <button class:on={board} aria-pressed={board} disabled={!choiceProps.length} title={choiceProps.length ? undefined : "Add a Choice property to use a board"} onclick={() => setKind("board")}>Board</button>
+        </div>
+      {/if}
       {#if type?.mine}
-        <button class="suggested icon new" title="New {type.name}" aria-label="New {type.name}" onclick={makeNote}><Icon name="compose" /></button>
+        <button class="suggested icon new" title="New {type.name}" aria-label="New {type.name}" onclick={() => makeNote()}><Icon name="compose" /></button>
       {/if}
       <Menu label="View menu" items={menuItems} class="flat icon circular" />
     </div>
@@ -478,6 +555,11 @@
           {#snippet trigger()}<Icon name="plus" size={12} /><span class="cl">Filter</span>{/snippet}
         </Menu>
         <span class="spacer"></span>
+        {#if board && groupProp}
+          <Menu label="Group by" items={groupItems} class="chip">
+            {#snippet trigger()}<span class="cl">Group by: <b>{groupProp.name}</b></span>{/snippet}
+          </Menu>
+        {/if}
         <Menu label="Sort" items={sortItems} class="chip">
           {#snippet trigger()}<span class="cl">Sort: <b>{sortLabel}</b></span>{/snippet}
         </Menu>
@@ -503,6 +585,17 @@
       {:else if filtered || (result.total === 0 && result.type_total === 0)}
         <StatusPage icon="table" title="No Notes Match" description={result.type_total === 0 ? `You have no ${type?.name.toLowerCase() ?? ""} notes yet.` : undefined} tone="neutral">
           {#if query.where.length}<button class="pill" onclick={() => query && (query.where = [])}>Clear Filters</button>{/if}
+        </StatusPage>
+      {:else if board && groupProp && type}
+        <div class:loading>
+          <Board {type} group={groupProp} {cardProps} {rows} links={result.links} {canMove} onmove={moveCard} onnew={type.mine ? (o) => makeNote(o) : undefined} onopen={open} />
+          {#if result.total > rows.length}
+            <button class="flat more" onclick={() => load(true)}>Load More</button>
+          {/if}
+        </div>
+      {:else if board}
+        <StatusPage icon="table" title="Nothing to Group By" description="The property this board grouped by was removed." tone="neutral">
+          <button class="pill" onclick={() => setKind("table")}>Show as a Table</button>
         </StatusPage>
       {:else}
         <div class="tablebox" class:loading>
@@ -1057,7 +1150,36 @@
     }
   }
 
+  .seg {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: var(--radius-pill);
+    background: var(--button-bg);
+  }
+
+  .seg button {
+    min-height: 28px;
+    padding: 0 12px;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+
+  .seg button.on {
+    background: var(--view-bg);
+    box-shadow: 0 0 0 1px var(--border);
+  }
+
+  .seg button:disabled {
+    opacity: 0.45;
+  }
+
   @media (max-width: 700px) {
+    .seg button {
+      min-height: 36px;
+    }
+
     .scroll {
       padding: 0 16px 96px;
     }

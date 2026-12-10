@@ -68,6 +68,12 @@ pub struct Layout {
     pub kind: String,
     #[serde(default)]
     pub columns: Vec<String>,
+    /// A board's columns are this choice property's options.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_by: Option<String>,
+    /// The properties a board card shows under its title.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub card: Vec<String>,
 }
 
 fn bad<T>(msg: impl Into<String>) -> ApiResult<T> {
@@ -603,8 +609,33 @@ fn clean_name(s: &str) -> ApiResult<String> {
 
 /// Checks a layout against the type: columns are its property ids or `tags`, `notebook`, `updated`.
 fn check_layout(l: &Layout, t: &TypeRow) -> ApiResult<()> {
+    if l.kind == "board" {
+        let Some(g) = &l.group_by else { return bad("A board needs group_by") };
+        if !t.live().any(|p| &p.id == g && p.kind == "choice") {
+            return bad(format!("{g} is not a choice property of {}", t.name));
+        }
+        if !l.columns.is_empty() {
+            return bad("A board has no columns");
+        }
+        if l.card.len() > 3 {
+            return bad("A card shows at most 3 properties");
+        }
+        let mut seen = HashSet::new();
+        for c in &l.card {
+            if c == g || !t.live().any(|p| &p.id == c) {
+                return bad(format!("{c} cannot be shown on a card of {}", t.name));
+            }
+            if !seen.insert(c) {
+                return bad("A card property is listed once");
+            }
+        }
+        return Ok(());
+    }
     if l.kind != "table" {
-        return bad("A layout is a table");
+        return bad("A layout is a table or a board");
+    }
+    if l.group_by.is_some() || !l.card.is_empty() {
+        return bad("Only a board groups or has cards");
     }
     if l.columns.len() > MAX_COLUMNS {
         return bad(format!("A table has at most {MAX_COLUMNS} columns"));
@@ -625,7 +656,7 @@ fn check_layout(l: &Layout, t: &TypeRow) -> ApiResult<()> {
 fn default_layout(t: &TypeRow) -> Layout {
     let mut columns: Vec<String> = t.live().take(MAX_COLUMNS - 1).map(|p| p.id.clone()).collect();
     columns.push("tags".into());
-    Layout { kind: "table".into(), columns }
+    Layout { kind: "table".into(), columns, group_by: None, card: Vec::new() }
 }
 
 /// A query that runs: the type exists and every field, operator and value fits.

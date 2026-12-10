@@ -9,6 +9,8 @@ use adw::prelude::*;
 use gtk::{gio, glib};
 use serde_json::{Value, json};
 
+mod board;
+
 use super::{
     props::{parse_date, show_date, show_number, type_icon},
     window::{Main, Place},
@@ -137,13 +139,23 @@ pub struct ViewPage {
     table_scroll: gtk::ScrolledWindow,
     cards: gtk::ListBox,
     bar: gtk::Box,
+    /// The board layout: its columns, the page around them, and the Table/Board switch.
+    board: gtk::Box,
+    board_page: gtk::Box,
+    board_more: gtk::Button,
+    kind_table: gtk::ToggleButton,
+    kind_board: gtk::ToggleButton,
+    /// The table's columns, kept while the view is shown as a board.
+    last_columns: RefCell<Option<Vec<String>>>,
+    /// The pane is under 560px wide: cards instead of a table, and nobody drags.
+    narrow: Cell<bool>,
 }
 
 /// The columns a new view over `ty` starts with: its properties in order, then tags.
 fn default_layout(ty: &NoteType) -> ViewLayout {
     let mut columns: Vec<String> = ty.properties.iter().take(11).map(|p| p.id.clone()).collect();
     columns.push("tags".into());
-    ViewLayout { kind: "table".into(), columns }
+    ViewLayout { kind: "table".into(), columns, group_by: None, card: Vec::new() }
 }
 
 pub fn page(main: &Rc<Main>, id: &str) -> adw::NavigationPage {
@@ -194,7 +206,15 @@ pub fn page(main: &Rc<Main>, id: &str) -> adw::NavigationPage {
         table_scroll: gtk::ScrolledWindow::new(),
         cards: cards.clone(),
         bar: gtk::Box::builder().spacing(8).build(),
+        board: gtk::Box::builder().spacing(12).valign(gtk::Align::Start).build(),
+        board_page: gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).build(),
+        board_more: gtk::Button::builder().label("Load More").css_classes(["flat"]).visible(false).halign(gtk::Align::Center).build(),
+        kind_table: gtk::ToggleButton::builder().label("Table").build(),
+        kind_board: gtk::ToggleButton::builder().label("Board").build(),
+        last_columns: RefCell::new(None),
+        narrow: Cell::new(false),
     });
+    board::build(&me);
 
     // The table scrolls sideways when it's wider than the pane; the page scrolls down.
     let table_scroll = me.table_scroll.clone();
@@ -203,7 +223,12 @@ pub fn page(main: &Rc<Main>, id: &str) -> adw::NavigationPage {
     table_scroll.set_propagate_natural_height(true);
     table_scroll.set_child(Some(&table));
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(10).margin_top(12).margin_bottom(24).margin_start(12).margin_end(12).build();
-    body.append(&count);
+    // The count, with the Table/Board switch at its end (a headerbar this crowded would cut the title on a phone).
+    let top = gtk::Box::builder().spacing(8).build();
+    count.set_hexpand(true);
+    top.append(&count);
+    top.append(&board::switch(&me));
+    body.append(&top);
     body.append(&chips);
     let bar = me.bar.clone();
     bar.append(&state);
@@ -216,6 +241,7 @@ pub fn page(main: &Rc<Main>, id: &str) -> adw::NavigationPage {
     tbl.append(&more);
     stack.add_named(&adw::Spinner::new(), Some("loading"));
     stack.add_named(&tbl, Some("table"));
+    stack.add_named(&me.board_page, Some("board"));
     stack.add_named(&empty, Some("empty"));
     body.append(&stack);
     me.scroller.set_vexpand(true);
@@ -240,6 +266,8 @@ pub fn page(main: &Rc<Main>, id: &str) -> adw::NavigationPage {
             let w = sc.width();
             if w > 0 && (w < 560) != narrow.get() {
                 narrow.set(w < 560);
+                p.narrow.set(w < 560);
+                p.update_hint();
                 p.table_scroll.set_visible(w >= 560);
                 p.cards.set_visible(w < 560);
             }
@@ -397,7 +425,8 @@ impl ViewPage {
         let Some(main) = self.main() else { return };
         let ticket = self.ticket.get() + 1;
         self.ticket.set(ticket);
-        let (offset, limit) = if more { (self.rows.borrow().len() as i64, 200) } else { (0, (self.rows.borrow().len() as i64).clamp(200, 500)) };
+        let floor = if self.is_board() { 500 } else { 200 };
+        let (offset, limit) = if more { (self.rows.borrow().len() as i64, 200) } else { (0, (self.rows.borrow().len() as i64).clamp(floor, 500)) };
         let me = self.clone();
         glib::spawn_future_local(async move {
             let api = main.store.api.clone();
@@ -434,6 +463,7 @@ impl ViewPage {
         let id = self.id.borrow().clone();
         let name = if id == "new" { "New View".to_owned() } else { self.saved().map(|v| v.name).unwrap_or_default() };
         self.title.set_title(&name);
+        self.sync_kind();
         if let Some(pg) = self.page.upgrade() {
             pg.set_title(&name);
         }
@@ -520,6 +550,10 @@ impl ViewPage {
         let add = menu_chip("Filter", None, Some("list-add-symbolic"), add_items);
         add.add_css_class("add-chip");
         self.chips.append(&add);
+
+        if let Some(chip) = self.group_chip() {
+            self.chips.append(&chip);
+        }
 
         // Sort
         let cur = q.sort.first();
@@ -893,6 +927,10 @@ impl ViewPage {
                 c.set_visible(!hidden);
             }
         }
+        if self.is_board() {
+            self.fill_board();
+            return;
+        }
         self.cards.remove_all();
         for r in self.rows.borrow().iter() {
             self.model.append(&glib::BoxedAnyObject::new(r.clone()));
@@ -912,14 +950,14 @@ impl ViewPage {
         col.append(&gtk::Label::builder().label(&title).xalign(0.0).wrap(true).css_classes(["heading"]).build());
         let mut meta: Vec<String> = Vec::new();
         let pills = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).column_spacing(6).row_spacing(6).max_children_per_line(30).halign(gtk::Align::Start).build();
-        let mut pill_count = 0;
-        let mut add_pill = |text: &str, class: &str| {
+        let pill_count = Cell::new(0);
+        let add_pill = |text: &str, class: &str| {
             let l = gtk::Label::builder().label(text).css_classes(["status-pill", class]).halign(gtk::Align::Start).build();
             pills.append(&l);
             if let Some(p) = l.parent() {
                 p.set_halign(gtk::Align::Start);
             }
-            pill_count += 1;
+            pill_count.set(pill_count.get() + 1);
         };
         let layout = self.layout.borrow().clone();
         for cid in layout.map(|l| l.columns).unwrap_or_default() {
@@ -939,7 +977,15 @@ impl ViewPage {
             let kind = ty.as_ref().and_then(|t| t.properties.iter().find(|p| p.id == cid)).map(|p| p.kind.as_str());
             match (kind, class) {
                 (_, Some(c)) if c.starts_with("pill-") => add_pill(&text, c),
-                (Some("rating"), _) => add_pill(&text, "pill-plain"),
+                (Some("rating"), _) => {
+                    // Bare stars, like the web.
+                    let l = gtk::Label::builder().label(&text).css_classes(["stars-cell"]).halign(gtk::Align::Start).build();
+                    pills.append(&l);
+                    if let Some(p) = l.parent() {
+                        p.set_halign(gtk::Align::Start);
+                    }
+                    pill_count.set(pill_count.get() + 1);
+                }
                 (Some("number"), _) => {
                     let name = self.all_columns().into_iter().find(|(i, _)| *i == cid).map(|(_, n)| n).unwrap_or_default();
                     meta.push(format!("\u{1}{name} {text}"));
@@ -953,7 +999,7 @@ impl ViewPage {
         if !line.is_empty() {
             col.append(&gtk::Label::builder().label(line.join(" · ")).xalign(0.0).wrap(true).css_classes(["dim-label"]).build());
         }
-        if pill_count > 0 {
+        if pill_count.get() > 0 {
             col.append(&pills);
         }
         let row = gtk::ListBoxRow::builder().activatable(true).child(&col).build();
@@ -1070,12 +1116,17 @@ impl ViewPage {
         dialog.present(Some(&main.window));
     }
 
+    /// Where a note made from this view goes: its notebook condition, else the one notebook that starts notes with this type.
+    fn home_notebook(&self, q: &ViewQuery, main: &Main) -> Option<String> {
+        let cond = q.conds.iter().find(|c| c.field == "notebook").and_then(|c| c.value.as_ref().and_then(Value::as_str).map(str::to_owned));
+        let own: Vec<String> = main.store.tree.borrow().notebooks.iter().filter(|n| n.role == crate::api::Role::Owner && n.default_type_id.as_deref() == Some(q.type_id.as_str())).map(|n| n.id.clone()).collect();
+        cond.or_else(|| (own.len() == 1).then(|| own[0].clone()))
+    }
+
     /// "New Book": a note of this type, in the view's notebook condition, else the one notebook that starts notes with this type, else the top.
     fn make_note(self: &Rc<Self>) {
         let (Some(main), Some(q)) = (self.main(), self.query.borrow().clone()) else { return };
-        let cond = q.conds.iter().find(|c| c.field == "notebook").and_then(|c| c.value.as_ref().and_then(Value::as_str).map(str::to_owned));
-        let own: Vec<String> = main.store.tree.borrow().notebooks.iter().filter(|n| n.role == crate::api::Role::Owner && n.default_type_id.as_deref() == Some(q.type_id.as_str())).map(|n| n.id.clone()).collect();
-        let notebook = cond.or_else(|| (own.len() == 1).then(|| own[0].clone()));
+        let notebook = self.home_notebook(&q, &main);
         glib::spawn_future_local(async move {
             if let Some(id) = main.store.create_note(notebook).await {
                 main.store.start_typed(&id, &q.type_id);
@@ -1123,6 +1174,8 @@ impl ViewPage {
             "heads": heads,
             "rows": rows,
             "shown": self.stack.visible_child_name().map(|s| s.to_string()),
+            "kind": self.layout.borrow().as_ref().map(|l| l.kind.clone()),
+            "board": self.dump_board(),
             "new_label": self.new_note.is_visible().then(|| self.new_note.tooltip_text().map(|l| l.to_string())),
         })
     }
@@ -1333,6 +1386,13 @@ pub fn act(cmd: &str, arg: &str) -> Result<(), String> {
             });
         }
         "view-new-note" => p.make_note(),
+        "view-kind" => p.set_kind(arg),
+        "view-group" => p.set_group(arg)?,
+        "view-move" => {
+            let (title, option) = arg.rsplit_once('|').ok_or("view-move <title>|<option or none>")?;
+            p.move_by_name(title, option)?;
+        }
+        "view-new-in" => p.new_in_named(arg)?,
         "view-row" => {
             let id = p.rows.borrow().iter().find(|r| r.title == arg).map(|r| r.id.clone()).ok_or("no such row")?;
             main.open_note(&id, true);

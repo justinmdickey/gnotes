@@ -181,9 +181,16 @@ pub struct ViewQuery {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ViewLayout {
+    /// "table" or "board".
     pub kind: String,
     #[serde(default)]
     pub columns: Vec<String>,
+    /// A board's columns are the options of this choice property.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_by: Option<String>,
+    /// Properties shown on a board card under its title.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub card: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -795,6 +802,11 @@ impl Api {
     /// Runs a question without saving it.
     pub async fn run_query(&self, query: &ViewQuery, limit: i64, offset: i64) -> Result<ViewRun> {
         self.post("/query", json!({ "query": query, "limit": limit, "offset": offset })).await
+    }
+
+    /// Sets a note's type and values over REST; a moved board card is one of these. A `null` clears a value.
+    pub async fn patch_props(&self, id: &str, body: Value) -> Result<Value> {
+        self.send(Method::PATCH, &format!("/notes/{id}/props"), Some(body)).await
     }
 
     pub async fn create_view(&self, name: &str, query: &ViewQuery, layout: &ViewLayout) -> Result<SavedView> {

@@ -73,6 +73,16 @@ for (const [t, a, st, r, d] of [
   const bookType = (await demo.ann.call("GET", "/types")).types.find((t) => t.name === "Book");
   const pid = (n) => bookType.properties.find((p) => p.name === n).id;
   await demo.ann.call("POST", "/views", { name: "Bookshelf", query: { type_id: bookType.id, where: [], sort: [{ field: pid("Rating"), dir: "desc" }] }, layout: { kind: "table", columns: [pid("Author"), pid("Status"), pid("Rating"), pid("Started"), "tags"] } });
+  await demo.ann.call("POST", "/views", { name: "All books", query: { type_id: bookType.id, where: [], sort: [{ field: pid("Rating"), dir: "desc" }] }, layout: { kind: "board", columns: [], group_by: bookType.properties.find((p) => p.name === "Status").id } });
+  // A tall column for "view:Tall books": nine Done books, so the board has to grow past the window.
+  if (targets.includes("view:Tall books")) {
+    for (const [t, a] of [["Dune", "Frank Herbert"], ["Emma", "Jane Austen"], ["Ulysses", "James Joyce"], ["Walden", "Henry David Thoreau"], ["Middlemarch", "George Eliot"]]) {
+      const id = await demo.ann.note(demo.ids.home);
+      await demo.write(demo.ann, id, `# ${t}\n\nNotes.`);
+      await demo.ann.call("PATCH", `/notes/${id}/props`, { type: "Book", properties: { Author: a, Status: "Done", Rating: 4, Started: "2026-06-01" } });
+    }
+    await demo.ann.call("POST", "/views", { name: "Tall books", query: { type_id: bookType.id, where: [], sort: [{ field: pid("Rating"), dir: "desc" }] }, layout: { kind: "board", columns: [], group_by: bookType.properties.find((p) => p.name === "Status").id } });
+  }
 }
 
 // A car and a service pointing at it, for the relationship screens.

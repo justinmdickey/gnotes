@@ -125,8 +125,13 @@ export interface ViewQuery {
   sort: ViewSort[];
 }
 export interface ViewLayout {
-  kind: "table";
+  kind: "table" | "board";
+  /** A table's columns; empty for a board. */
   columns: string[];
+  /** A board's columns are the options of this choice property. */
+  group_by?: string;
+  /** Properties shown on a board card under its title, at most 3. */
+  card?: string[];
 }
 export interface SavedView {
   id: string;
@@ -557,6 +562,8 @@ export const api = {
   views: () => request<{ views: SavedView[] }>("GET", "/views").then((r) => r.views),
   createView: (v: { name: string; query: ViewQuery; layout: ViewLayout }) => request<SavedView>("POST", "/views", v),
   updateView: (id: string, patch: { name?: string; query?: ViewQuery; layout?: ViewLayout; position?: number }) => request<SavedView>("PATCH", `/views/${id}`, patch),
+  /** Sets a note's type and values over REST; a moved board card is one of these. `null` clears a value. */
+  patchProps: (id: string, body: { type?: string | null; properties?: Record<string, string | number | null> }) => request("PATCH", `/notes/${id}/props`, body),
   deleteView: (id: string) => request("DELETE", `/views/${id}`),
   /** Runs a query without saving it. */
   runQuery: (query: ViewQuery, limit = 200, offset = 0) => request<ViewRun>("POST", "/query", { query, limit, offset }),

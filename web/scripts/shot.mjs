@@ -306,6 +306,8 @@ async function seed(page) {
     const book = types.find((t) => t.name === "Book");
     const pid = (n) => book.properties.find((p) => p.name === n)?.id;
     await fetch("/api/views", { method: "POST", headers: json, body: JSON.stringify({ name: "Bookshelf", query: { type_id: book.id, where: [], sort: [{ field: pid("Rating"), dir: "desc" }] }, layout: { kind: "table", columns: [pid("Author"), pid("Status"), pid("Rating"), pid("Started"), "tags"] } }) });
+    // The same books as a board by Status, for the board screens.
+    await fetch("/api/views", { method: "POST", headers: json, body: JSON.stringify({ name: "All books", query: { type_id: book.id, where: [], sort: [{ field: pid("Rating"), dir: "desc" }] }, layout: { kind: "board", columns: [], group_by: pid("Status") } }) });
     // A car and a service that points at it, for the relationship screens.
     const carRes = await typed({ notebook_id: nb("Personal"), text: "# Audi TT\n\nThe daily." });
     const car = await carRes.json().catch(() => ({}));

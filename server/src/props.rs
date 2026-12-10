@@ -149,6 +149,12 @@ fn same_value(a: &Value, b: &Value) -> bool {
 /// Rewrites a note's rows in `note_props`, and `notes.type_id`, from its props.
 pub async fn index(db: &SqlitePool, note: &str, props: &Props) -> sqlx::Result<()> {
     let mut tx = db.begin().await?;
+    index_in(&mut tx, note, props).await?;
+    tx.commit().await
+}
+
+/// `index`, inside a transaction the caller owns (an import indexes as it writes).
+pub async fn index_in(tx: &mut sqlx::SqliteConnection, note: &str, props: &Props) -> sqlx::Result<()> {
     sqlx::query("DELETE FROM note_props WHERE note_id = ?").bind(note).execute(&mut *tx).await?;
     for (id, v) in &props.values {
         let rows: Vec<(i64, Option<String>, Option<f64>)> = match v {
@@ -171,7 +177,7 @@ pub async fn index(db: &SqlitePool, note: &str, props: &Props) -> sqlx::Result<(
         }
     }
     sqlx::query("UPDATE notes SET type_id = ? WHERE id = ?").bind(&props.type_id).bind(note).execute(&mut *tx).await?;
-    tx.commit().await
+    Ok(())
 }
 
 /// Indexes the properties of every note written before `note_props` existed. Runs at startup, once.

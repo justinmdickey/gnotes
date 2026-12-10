@@ -191,6 +191,22 @@ fn front_matter(text: &str) -> (Option<String>, &str) {
     (title.filter(|t| !t.is_empty()), rest[end.1..].trim_start_matches('\n'))
 }
 
+/// The `key: value` lines of a note's front matter, in order (nested or list-item lines are skipped).
+fn front_entries(text: &str) -> Vec<(String, String)> {
+    let Some(rest) = text.strip_prefix("---\n") else { return Vec::new() };
+    let Some(end) = rest.find("\n---\n").or_else(|| rest.strip_suffix("\n---").map(str::len)) else { return Vec::new() };
+    rest[..end]
+        .lines()
+        .filter(|l| !l.starts_with([' ', '\t', '-', '#']))
+        .filter_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            // A quoted key (`"Last made": …`) is as `front_matter` writes a name with spaces.
+            let k = k.trim().trim_matches(['"', '\'']);
+            (!k.is_empty()).then(|| (k.to_owned(), v.trim().to_owned()))
+        })
+        .collect()
+}
+
 fn percent_decode(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -357,11 +373,37 @@ pub async fn import(
     // Search text is indexed after the commit, since it reads the note's linked PDFs (a second query).
     let mut to_index: Vec<(String, String)> = Vec::new();
     let mut to_extract: Vec<(String, Vec<u8>)> = Vec::new();
-    for mut batch in batches {
+    // Typed headers: the importer's own live types, and which note a `[[Title]]` means.
+    let types: Vec<crate::types::TypeRow> = if owner == me.id {
+        crate::types::all_live(&state.db).await?.into_values().filter(|t| t.owner_id == me.id).collect()
+    } else {
+        Vec::new()
+    };
+    let mut by_title: HashMap<String, Vec<String>> = HashMap::new();
+    if !types.is_empty() {
+        let own: Vec<(String, String)> = sqlx::query_as("SELECT id, title FROM notes WHERE owner_id = ? AND deleted_at IS NULL").bind(&me.id).fetch_all(&mut *tx).await?;
+        for (id, title) in own {
+            by_title.entry(title).or_default().push(id);
+        }
+    }
+    // Every imported note gets its id first, so a link may point at a note later in the zip.
+    for batch in &mut batches {
         batch.docs.sort_by(|a, b| (&a.dir, &a.stem).cmp(&(&b.dir, &b.stem)));
+    }
+    let mut ids: Vec<Vec<String>> = batches.iter().map(|b| b.docs.iter().map(|_| new_id()).collect()).collect();
+    if !types.is_empty() {
+        for (b, batch) in batches.iter().enumerate() {
+            for (i, doc) in batch.docs.iter().enumerate() {
+                let title = summarize(&note_body(doc, &mut |_| None)).0;
+                by_title.entry(title).or_default().push(ids[b][i].clone());
+            }
+        }
+    }
+    for (b, mut batch) in batches.into_iter().enumerate() {
         let mut notebooks: HashMap<Vec<String>, String> = HashMap::new();
         let mut used = std::collections::HashSet::new();
-        for doc in &batch.docs {
+        let batch_ids = std::mem::take(&mut ids[b]);
+        for (doc, note_id) in batch.docs.iter().zip(batch_ids) {
             // Each folder on the way down becomes a notebook, once.
             let mut parent = target.clone();
             for depth in 1..=doc.dir.len() {
@@ -391,7 +433,6 @@ pub async fn import(
                 parent = Some(id);
             }
 
-            let note_id = new_id();
             let mut linked: HashMap<String, String> = HashMap::new();
             let body = note_body(doc, &mut |target| {
                 let path = batch.resolve(&doc.dir, target)?;
@@ -413,7 +454,31 @@ pub async fn import(
             .bind(when)
             .execute(&mut *tx)
             .await?;
-            seed(&mut *tx, &note_id, &body).await?;
+            // A `type:` in the front matter that names one of the importer's types types the note.
+            let entries = front_entries(&doc.text);
+            let typed = entries
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("type"))
+                .and_then(|(_, v)| match serde_json::from_str::<serde_json::Value>(v.trim()) {
+                    Ok(serde_json::Value::String(s)) => Some(s),
+                    _ => Some(v.trim().trim_matches(['"', '\'']).to_owned()),
+                })
+                .and_then(|name| types.iter().find(|t| t.name.to_lowercase() == name.trim().to_lowercase()));
+            let props = match typed {
+                Some(t) => {
+                    let rest: Vec<(String, String)> = entries.iter().filter(|(k, _)| !k.eq_ignore_ascii_case("type") && !k.eq_ignore_ascii_case("title")).cloned().collect();
+                    crate::types::import_props(t, &rest, &mut |title| match by_title.get(title) {
+                        Some(v) if v.len() == 1 && v[0] != note_id => Some(v[0].clone()),
+                        _ => None,
+                    })
+                }
+                None => Vec::new(),
+            };
+            seed(&mut *tx, &note_id, &body, &props).await?;
+            if !props.is_empty() {
+                let map: serde_json::Map<String, serde_json::Value> = props.iter().cloned().collect();
+                crate::props::index_in(&mut tx, &note_id, &crate::props::Props::from_raw(&map)).await?;
+            }
             to_index.push((note_id.clone(), body.clone()));
             crate::tasks::index_in(&mut tx, &note_id, &crate::tasks::parse(&body)).await?;
             crate::links::index_in(&mut tx, &note_id, &crate::links::parse(&body)).await?;
