@@ -228,3 +228,7 @@ Done for **web and GTK**; Android is the Android agent's and is untouched here.
 | 11 Empty states | GTK's empty-state texts end in a full stop, as spec 7.5. |
 | 13 Typed notes | Done in the previous phase (type chip, grid, pills on tokens). |
 | 14 Literals | Web: `app.css` no longer holds the token blocks (`tokens.css` is imported first); `--text-secondary` is `--dim-fg`. GTK loads `tokens.css` and `tokens-dark.css`. |
+
+## Saved views: Table/Board switch (keep)
+
+The web puts the Table/Board switch in the top bar; GTK puts it beside the count in the page body, because a header bar holding the switch, New and the menu cut the view's name to "Boo…" at phone width. The design system leaves where a container sits to the platform ("Where the container sits (floating button, header, top bar) is the platform's choice: **keep**"), so the two stay different. The board hint also differs by width on both clients: the drag sentence on a wide pane, "Use ⋮ › Move to to change a book's status." above the board on a narrow one.

@@ -385,7 +385,13 @@ button.props-header {
   border-radius: 999px;
   background-color: alpha(currentColor, 0.1);
   font-size: 0.9em;
-  font-weight: 500;
+  font-weight: 400;
+}
+
+.view-chip label,
+.view-chip button,
+.view-chip button label {
+  font-weight: 400;
 }
 
 .view-chip.linked-chip {
@@ -430,7 +436,6 @@ button.props-header {
 
 /* Saved view board: a column per option, cards that drag between them. */
 .board-col {
-  min-width: 250px;
   padding: 10px;
   border-radius: 14px;
   background: alpha(@window_fg_color, 0.06);

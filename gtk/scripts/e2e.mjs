@@ -824,6 +824,9 @@ check("a new server's first account is made from sign-in", code === 0 && setupDu
         "view-move Walden|Done",
         "sleep 1500",
         `dump ${f("board-2.json")}`,
+        "view-move Dune|Reading",
+        "sleep 1200",
+        `dump ${f("board-3.json")}`,
         "view-kind table",
         "sleep 800",
         `dump ${f("board-table.json")}`,
@@ -844,6 +847,8 @@ check("a new server's first account is made from sign-in", code === 0 && setupDu
     check("a Book board has a column per Status option, in order", one.columns.map((c) => c.name).join(",") === "To read,Reading,Done", one.columns.map((c) => c.name));
     check("its cards sit in their columns", one.columns[0].cards.includes("Dune") && one.columns[1].cards.includes("Piranesi Board") && one.columns[2].cards.includes("Ulysses"), one.columns);
     check("moving Walden to Done shows it there at once", two.columns[2].cards.includes("Walden") && !two.columns[0].cards.includes("Walden"), two.columns);
+    const three = dump("board-3.json").view.board;
+    check("the view-move command moves Dune to Reading", three.columns[1].cards.includes("Dune"), three.columns);
     const done = (await ann.call("POST", "/query", { query: { type_id: bookType.id, where: [{ field: status.id, op: "is", value: opt("Done") }], sort: [] } })).rows.map((r) => r.title);
     check("and the server holds Walden's new Status", done.includes("Walden"), done);
     check("Table switches back to the table, with its columns", tbl.kind === "table" && tbl.heads.includes("Author") && tbl.board === null, tbl);

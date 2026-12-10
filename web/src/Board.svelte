@@ -91,6 +91,12 @@
     columns.filter((c) => c.id !== null).map((c) => ({ label: `Move to ${c.label}`, checked: valueOf(r) === c.id, onselect: () => valueOf(r) !== c.id && onmove(r, c.id) }));
 </script>
 
+{#snippet note()}
+<p class="hint dim">
+  {#if wide}Dragging a card to another column changes that {type.name.toLowerCase()}'s {group.name.toLowerCase()}. Nothing else in the note changes.{:else}Use ⋮ › Move to to change a {type.name.toLowerCase()}'s {group.name.toLowerCase()}.{/if}
+</p>
+{/snippet}
+{#if !wide}{@render note()}{/if}
 <div class="board" role="group" aria-label="{group.name} board">
   {#each columns as c (c.id ?? "none")}
     <section class="col" class:over={over === c.id && dragging !== null} aria-label="{c.label}, {c.rows.length}"
@@ -131,11 +137,12 @@
     </section>
   {/each}
 </div>
+{#if wide}{@render note()}{/if}
 {#if context}
   <Menu label="Card menu" items={moveItems(context.row)} point={{ x: context.x, y: context.y }} onclose={() => (context = null)} />
 {/if}
 
-<p class="hint dim">Dragging a card to another column changes that {type.name.toLowerCase()}'s {group.name.toLowerCase()}. Nothing else in the note changes.</p>
+
 
 <style>
   .board {
@@ -273,7 +280,7 @@
   }
 
   .hint {
-    margin: 6px 0 0;
+    margin: 6px 0;
     font-size: var(--text-xs);
   }
 

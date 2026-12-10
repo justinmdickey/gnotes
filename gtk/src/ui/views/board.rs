@@ -30,6 +30,7 @@ pub(super) fn build(me: &Rc<ViewPage>) {
     let scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Automatic).vscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).child(&me.board).build();
     let hint = gtk::Label::builder().xalign(0.0).wrap(true).css_classes(["dim-label", "caption", "board-hint"]).build();
     hint.set_widget_name("board-hint");
+    me.board_page.set_valign(gtk::Align::Start);
     me.board_page.append(&scroll);
     me.board_page.append(&me.board_more);
     me.board_page.append(&hint);
@@ -47,6 +48,8 @@ pub(super) fn switch(me: &Rc<ViewPage>) -> gtk::Box {
     b.append(&me.kind_board);
     b
 }
+
+const COL_WIDTH: i32 = 270;
 
 struct Col {
     id: Option<String>,
@@ -182,15 +185,50 @@ impl ViewPage {
             self.board.append(&self.column(&group, &c, make));
         }
         self.board_more.set_visible(self.run.borrow().as_ref().is_some_and(|r| r.total > self.rows.borrow().len() as i64));
-        if let (Some(t), Some(hint)) = (ty, self.board_page.last_child().and_downcast::<gtk::Label>()) {
-            hint.set_label(&format!("Dragging a card to another column changes that {}'s {}. Nothing else in the note changes.", t.name.to_lowercase(), group.name.to_lowercase()));
-        }
+        self.update_hint();
         self.stack.set_visible_child_name("board");
+        // A row of wrapped cards is taller than the scroller measures at its natural width, so give it the height
+        // the tallest column really needs at its fixed width, and the page grows with it instead of clipping.
+        let board = self.board.clone();
+        glib::idle_add_local_once(move || {
+            let Some(scroll) = board.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>() else { return };
+            let mut tallest = 0;
+            let mut c = board.first_child();
+            while let Some(col) = c {
+                tallest = tallest.max(col.measure(gtk::Orientation::Vertical, COL_WIDTH).1);
+                c = col.next_sibling();
+            }
+            scroll.set_min_content_height(tallest + 40);
+        });
+    }
+
+    /// The line with the board: under it on a wide pane (dragging), above it on a narrow one (the card menu), where a
+    /// short column would otherwise leave a gap before it.
+    pub(super) fn update_hint(&self) {
+        let (Some(group), Some(ty)) = (self.group_prop(), self.ty()) else { return };
+        let mut c = self.board_page.first_child();
+        let hint = loop {
+            match c {
+                Some(w) if w.widget_name() == "board-hint" => break w,
+                Some(w) => c = w.next_sibling(),
+                None => return,
+            }
+        };
+        let Some(label) = hint.downcast_ref::<gtk::Label>() else { return };
+        let (thing, what) = (ty.name.to_lowercase(), group.name.to_lowercase());
+        if self.narrow.get() {
+            label.set_label(&format!("Use \u{22ee} \u{203a} Move to to change a {thing}'s {what}."));
+            self.board_page.reorder_child_after(&hint, None::<&gtk::Widget>);
+        } else {
+            label.set_label(&format!("Dragging a card to another column changes that {thing}'s {what}. Nothing else in the note changes."));
+            self.board_page.reorder_child_after(&hint, self.board_page.last_child().as_ref());
+        }
     }
 
     fn column(self: &Rc<Self>, group: &PropDef, c: &Col, make: bool) -> gtk::Widget {
         let col = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).css_classes(["board-col"]).valign(gtk::Align::Start).build();
-        col.set_width_request(250);
+        col.set_widget_name(&format!("col:{}", c.label));
+        col.set_width_request(COL_WIDTH);
         let head = gtk::Box::builder().spacing(8).margin_start(4).build();
         head.append(&gtk::Label::builder().label(&c.label).css_classes(["status-pill", c.class]).halign(gtk::Align::Start).build());
         head.append(&gtk::Label::builder().label(c.rows.len().to_string()).css_classes(["dim-label", "caption"]).build());
@@ -240,19 +278,20 @@ impl ViewPage {
         let movable = self.can_move(r);
         let title = if r.title.trim().is_empty() { "New Note".to_owned() } else { r.title.clone() };
         let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).css_classes(["board-card"]).focusable(true).build();
-        body.append(&gtk::Label::builder().label(&title).xalign(0.0).wrap(true).css_classes(["heading"]).margin_end(34).build());
+        body.append(&gtk::Label::builder().label(&title).xalign(0.0).wrap(true).css_classes(["heading"]).max_width_chars(18).margin_end(34).build());
         let shown = |p: &PropDef| {
             let (text, _) = cell(r, &p.id, ty.as_ref(), &links, "");
             (!text.is_empty()).then_some(if p.kind == "date" { format!("{} {text}", p.name) } else { text })
         };
         if let Some(first) = props.first().and_then(|p| cell(r, &p.id, ty.as_ref(), &links, "").0.into()).filter(|t: &String| !t.is_empty()) {
-            body.append(&gtk::Label::builder().label(first).xalign(0.0).wrap(true).css_classes(["dim-label", "caption"]).build());
+            body.append(&gtk::Label::builder().label(first).xalign(0.0).wrap(true).max_width_chars(24).css_classes(["dim-label", "caption"]).build());
         }
         let foot: Vec<String> = props.iter().skip(1).filter_map(shown).collect();
         if !foot.is_empty() {
-            body.append(&gtk::Label::builder().label(foot.join("   ")).xalign(0.0).wrap(true).css_classes(["dim-label", "caption", "board-foot"]).margin_top(4).build());
+            body.append(&gtk::Label::builder().label(foot.join("   ")).xalign(0.0).wrap(true).max_width_chars(24).css_classes(["dim-label", "caption", "board-foot"]).margin_top(4).build());
         }
         let overlay = gtk::Overlay::builder().child(&body).build();
+        overlay.set_widget_name(&format!("card:{title}"));
         overlay.update_property(&[gtk::accessible::Property::Label(&title)]);
 
         // Opening: a click, or Enter on the focused card.
@@ -405,6 +444,24 @@ impl ViewPage {
     pub(super) fn dump_board(&self) -> Value {
         let Some(g) = self.group_prop().filter(|_| self.is_board()) else { return Value::Null };
         let cols: Vec<Value> = self.columns(&g).iter().map(|c| json!({ "name": c.label, "cards": c.rows.iter().map(|r| r.title.clone()).collect::<Vec<_>>(), "movable": c.rows.iter().all(|r| self.can_move(r)) })).collect();
-        json!({ "group": g.name, "columns": cols, "shown_cards": self.board.observe_children().n_items() })
+        // Where each column and card sits in the window, so a test can aim a real pointer at them.
+        let mut rects = serde_json::Map::new();
+        if let Some(root) = self.board.root().map(|r| r.upcast::<gtk::Widget>()) {
+            rects.insert("window".into(), json!([root.width(), root.height()]));
+            let mut stack: Vec<gtk::Widget> = self.board.first_child().into_iter().collect();
+            while let Some(w) = stack.pop() {
+                if let Some(n) = w.next_sibling() {
+                    stack.push(n);
+                }
+                let name = w.widget_name();
+                if (name.starts_with("col:") || name.starts_with("card:")) && let Some(b) = w.compute_bounds(&root) {
+                    rects.insert(name.to_string(), json!([b.x(), b.y(), b.width(), b.height()]));
+                }
+                if let Some(ch) = w.first_child() {
+                    stack.push(ch);
+                }
+            }
+        }
+        json!({ "group": g.name, "columns": cols, "rects": rects })
     }
 }

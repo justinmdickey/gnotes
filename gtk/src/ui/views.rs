@@ -147,6 +147,8 @@ pub struct ViewPage {
     kind_board: gtk::ToggleButton,
     /// The table's columns, kept while the view is shown as a board.
     last_columns: RefCell<Option<Vec<String>>>,
+    /// The pane is under 560px wide: cards instead of a table, and nobody drags.
+    narrow: Cell<bool>,
 }
 
 /// The columns a new view over `ty` starts with: its properties in order, then tags.
@@ -210,6 +212,7 @@ pub fn page(main: &Rc<Main>, id: &str) -> adw::NavigationPage {
         kind_table: gtk::ToggleButton::builder().label("Table").build(),
         kind_board: gtk::ToggleButton::builder().label("Board").build(),
         last_columns: RefCell::new(None),
+        narrow: Cell::new(false),
     });
     board::build(&me);
 
@@ -263,6 +266,8 @@ pub fn page(main: &Rc<Main>, id: &str) -> adw::NavigationPage {
             let w = sc.width();
             if w > 0 && (w < 560) != narrow.get() {
                 narrow.set(w < 560);
+                p.narrow.set(w < 560);
+                p.update_hint();
                 p.table_scroll.set_visible(w >= 560);
                 p.cards.set_visible(w < 560);
             }
