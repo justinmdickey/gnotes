@@ -16,6 +16,7 @@ pub mod links;
 pub mod live;
 pub mod pdftext;
 pub mod perms;
+pub mod props;
 pub mod push;
 pub mod reminders;
 pub mod rooms;
@@ -29,6 +30,7 @@ pub mod tasks;
 pub mod throttle;
 pub mod tidy;
 pub mod tree;
+pub mod types;
 pub mod util;
 pub mod v1;
 pub mod ws;
@@ -249,6 +251,10 @@ pub fn router(state: AppState) -> Router {
         .route("/notes/{id}/history/{vid}", get(history::get_version))
         .route("/notes/{id}/history/{vid}/restore", post(history::restore))
         .route("/search", get(search::search))
+        .route("/types", get(types::list).post(types::create))
+        .route("/types/starter", post(types::starter))
+        .route("/types/{id}", patch(types::update).delete(types::delete))
+        .route("/notes/{id}/props", patch(types::patch_note))
         .route("/tags", get(tags::list))
         // Tags can hold "/" (like #home/garden), so the tag's page is a catch-all that splits itself.
         .route("/tags/{*tail}", get(tags::tag_notes))
@@ -315,6 +321,7 @@ pub async fn build(config: Config) -> anyhow::Result<AppState> {
     tasks::backfill(&state).await?;
     links::backfill(&state).await?;
     tags::backfill(&state).await?;
+    props::backfill(&state).await?;
     // Reading old PDFs can take a while; it doesn't hold up the server starting.
     let pdfs = state.clone();
     tokio::spawn(async move {

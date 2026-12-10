@@ -15,7 +15,7 @@ use base64::{
     Engine,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
-use loro::{ExportMode, Frontiers, LoroDoc, UpdateOptions, VersionVector, awareness::EphemeralStore};
+use loro::{ExportMode, Frontiers, LoroDoc, LoroMap, UpdateOptions, VersionVector, awareness::EphemeralStore};
 use serde_json::json;
 use tokio::sync::{Mutex, mpsc};
 use uuid::Uuid;
@@ -99,6 +99,22 @@ impl Hub {
         }
     }
 
+    /// Tells every client that some note's properties changed, so lists built from them refetch.
+    pub fn props_changed(&self) {
+        let msg = control(json!({ "t": "props_changed" }));
+        for (_, tx) in self.conns.lock().unwrap().values() {
+            let _ = tx.send(msg.clone());
+        }
+    }
+
+    /// Tells every client to refetch /types after a type was made, changed or deleted.
+    pub fn types_changed(&self) {
+        let msg = control(json!({ "t": "types_changed" }));
+        for (_, tx) in self.conns.lock().unwrap().values() {
+            let _ = tx.send(msg.clone());
+        }
+    }
+
     /// Tells every client to refetch /tree. It carries no content, so it goes to everyone.
     pub fn tree_changed(&self) {
         let msg = control(json!({ "t": "tree_changed" }));
@@ -129,6 +145,8 @@ struct RoomState {
     links: Vec<String>,
     /// The note's tags as last indexed, for the same reason.
     tags: Vec<String>,
+    /// The note's properties as last indexed, for the same reason.
+    props: crate::props::Props,
     /// The note's latest history checkpoint as (id, user, created_at), so a new edit can extend
     /// the session's entry with one write instead of reading the row back.
     version_row: Option<(i64, Option<String>, i64, Option<String>)>,
@@ -318,6 +336,7 @@ pub(crate) async fn load(db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Room
     let tasks = crate::tasks::parse(&body);
     let links = crate::links::parse(&body);
     let tags = crate::tags::parse(&body);
+    let props = crate::props::Props::from_doc(&doc);
     Ok(Room {
         id,
         state: Mutex::new(RoomState {
@@ -331,6 +350,7 @@ pub(crate) async fn load(db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Room
             tasks,
             links,
             tags,
+            props,
             version_row,
             generation: 0,
             closed: false,
@@ -388,6 +408,18 @@ impl Room {
         }
         let fork = st.doc.fork_at(frontiers).ok()?;
         Some(fork.get_text("body").to_string())
+    }
+
+    /// The note's text and raw `props` map as of a saved version's frontiers, or None if the doc
+    /// doesn't hold that version.
+    pub async fn version_at(&self, frontiers: &Frontiers) -> Option<(String, serde_json::Map<String, serde_json::Value>)> {
+        let st = self.state.lock().await;
+        let known = st.doc.oplog_vv();
+        if !frontiers.iter().all(|id| known.includes_id(id)) {
+            return None;
+        }
+        let fork = st.doc.fork_at(frontiers).ok()?;
+        Some((fork.get_text("body").to_string(), crate::props::raw_map(&fork)))
     }
 
     /// The whole note as a snapshot, and its current version.
@@ -489,6 +521,9 @@ impl Room {
         let links_changed = links != st.links;
         let tags = crate::tags::parse(&body);
         let tags_changed = tags != st.tags;
+        let props = crate::props::Props::from_doc(&st.doc);
+        let props_changed = props != st.props;
+        let type_changed = props.type_id != st.props.type_id;
         let persisted = async {
             sqlx::query("INSERT INTO note_updates (note_id, seq, data, user_id, created_at) VALUES (?, ?, ?, ?, ?)")
                 .bind(&key)
@@ -522,6 +557,9 @@ impl Room {
                     .bind(&key)
                     .execute(&state.db)
                     .await?;
+            }
+            if props_changed {
+                crate::props::index(&state.db, &key, &props).await?;
             }
             crate::search::index(&state, &key, &body).await?;
             if tasks_changed {
@@ -584,12 +622,17 @@ impl Room {
         if tags_changed {
             st.tags = tags;
         }
+        if props_changed {
+            st.props = props;
+            state.hub.props_changed();
+        }
         if summary_changed {
             st.title = title;
             st.preview = preview;
         }
-        // Linked From lists and the Tags pages refetch on tree changes, so a new link or tag counts as one.
-        if summary_changed || links_changed || tags_changed {
+        // Linked From lists and the Tags pages refetch on tree changes, so a new link or tag counts as one,
+        // and so does a new type, which the tree carries.
+        if summary_changed || links_changed || tags_changed || type_changed {
             state.hub.tree_changed();
         }
         if st.unsnapshotted >= SNAPSHOT_EVERY
@@ -689,6 +732,21 @@ pub async fn write_text_by(
     base: Option<&str>,
     change: impl FnOnce(&str) -> String,
 ) -> ApiResult<NoteText> {
+    write_doc_by(state, note, user_id, by, base, |text, _| Ok(Some(change(text)))).await
+}
+
+/// `write_text_by` that may also change the note's `props` map. `change` gets the text as of
+/// `base` and the map of the fork the change is made on; it returns the new text (`None` leaves it
+/// alone) and sets or deletes keys on the map itself. Both land in one update and one history
+/// entry. A map key resolves last-writer-wins when it merges, so `base` doesn't matter to it.
+pub async fn write_doc_by(
+    state: &AppState,
+    note: Uuid,
+    user_id: &str,
+    by: Option<&ByKey<'_>>,
+    base: Option<&str>,
+    change: impl FnOnce(&str, &LoroMap) -> ApiResult<Option<String>>,
+) -> ApiResult<NoteText> {
     let base = match base {
         Some(v) => Some(
             URL_SAFE_NO_PAD
@@ -720,14 +778,21 @@ pub async fn write_text_by(
         fork.set_peer_id(getrandom::u64().map_err(|e| anyhow::anyhow!("getrandom: {e}"))?)?;
         let from = fork.oplog_vv();
         let body = fork.get_text("body");
-        let new = change.take().expect("runs once")(&body.to_string());
-        if by.is_some_and(|b| b.add_only) {
+        // Merging a keyed value needs no base; only touching the map creates it, so a text-only
+        // change leaves a doc without one alone.
+        let props = fork.get_map("props");
+        let new = change.take().expect("runs once")(&body.to_string(), &props)?;
+        if let Some(new) = &new
+            && by.is_some_and(|b| b.add_only)
+        {
             let latest = st.doc.get_text("body").to_string();
             if base.is_some() || !new.starts_with(&latest) {
                 return Err(AppError::NotAllowed("This key can only add to the end of a note".into()));
             }
         }
-        body.update(&new, UpdateOptions::default()).map_err(|e| anyhow::anyhow!("diffing text: {e:?}"))?;
+        if let Some(new) = &new {
+            body.update(new, UpdateOptions::default()).map_err(|e| anyhow::anyhow!("diffing text: {e:?}"))?;
+        }
         fork.commit();
         if fork.oplog_vv() != from {
             let data = fork.export(ExportMode::updates(&from))?;
@@ -742,6 +807,30 @@ pub async fn write_text_by(
         }
         return Ok(written);
     }
+}
+
+/// The note's text and its properties as indexed, from its open room or from storage.
+pub async fn note_content(state: &AppState, note: Uuid) -> anyhow::Result<(String, crate::props::Props)> {
+    let room = match state.rooms.get(&note).await {
+        Some(room) => room,
+        None => Arc::new(load(&state.db, note).await?),
+    };
+    let st = room.state.lock().await;
+    Ok((st.doc.get_text("body").to_string(), crate::props::Props::from_doc(&st.doc)))
+}
+
+/// The note's properties as indexed, and the version they were read at.
+pub async fn read_props(state: &AppState, note: Uuid) -> anyhow::Result<(crate::props::Props, String)> {
+    let room = match state.rooms.get(&note).await {
+        Some(room) => room,
+        None => Arc::new(load(&state.db, note).await?),
+    };
+    let st = room.state.lock().await;
+    Ok((crate::props::Props::from_doc(&st.doc), version_of(&st.doc)))
+}
+
+pub async fn note_doc_props(state: &AppState, note: Uuid) -> anyhow::Result<crate::props::Props> {
+    Ok(read_props(state, note).await?.0)
 }
 
 /// Gives a note that has never been opened its first content, e.g. from an import.

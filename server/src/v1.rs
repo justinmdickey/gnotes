@@ -21,7 +21,7 @@ use crate::{
     attachments::{clean_filename, store_file},
     error::{ApiResult, AppError},
     perms::{Role, note_role},
-    rooms::{ByKey, read_text, write_text_by},
+    rooms::{ByKey, read_text, write_doc_by, write_text_by},
     search::{SearchResult, by_words},
     semantic::by_meaning,
     tasks,
@@ -42,6 +42,7 @@ pub fn router() -> Router<AppState> {
         .route("/me", get(me))
         .route("/notebooks", get(list_notebooks).post(create_notebook))
         .route("/notebooks/{id}", patch(update_notebook))
+        .route("/types", get(list_types))
         .route("/notes", get(list_notes).post(create_note))
         .route("/notes/{id}", get(get_note).patch(update_note).delete(delete_note))
         .route("/notes/{id}/append", post(append))
@@ -244,6 +245,8 @@ struct NoteSummary {
     updated_at: String,
     /// Pinned to the top of every list it appears in.
     pinned: bool,
+    /// The note's type, when it has one (see `GET /v1/types`); else `null`.
+    type_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -251,7 +254,51 @@ struct NoteSummary {
 struct NotesQuery {
     /// Only the notes directly in this notebook.
     notebook_id: Option<String>,
+    /// Only the notes of this type.
+    type_id: Option<String>,
     limit: Option<usize>,
+}
+
+/// A type as the agent API lists it.
+#[derive(Serialize)]
+struct TypeInfo {
+    id: String,
+    owner: String,
+    name: String,
+    icon: String,
+    updated_at: String,
+    deleted: bool,
+    note_count: i64,
+    properties: Vec<crate::types::Property>,
+    removed_properties: Vec<serde_json::Value>,
+}
+
+/// `GET /v1/types`: the note types you can see, with their properties. A key limited to a notebook
+/// sees only the types in use on notes inside it.
+async fn list_types(State(state): State<AppState>, key: KeyUser) -> ApiResult<Json<Vec<TypeInfo>>> {
+    let seen = crate::types::visible_types(&state, &key.user).await?;
+    let in_use: Option<std::collections::HashSet<String>> = if key.notebooks.is_some() {
+        let tree = load_tree(&state, &key.user).await?;
+        Some(tree.notes.iter().filter(|n| key.allows_notebook(n.notebook_id.as_deref())).filter_map(|n| n.type_id.clone()).collect())
+    } else {
+        None
+    };
+    Ok(Json(
+        seen.into_iter()
+            .filter(|s| in_use.as_ref().is_none_or(|ids| ids.contains(&s.row.id)))
+            .map(|s| TypeInfo {
+                id: s.row.id.clone(),
+                owner: s.owner,
+                name: s.row.name.clone(),
+                icon: s.row.icon.clone(),
+                updated_at: timestamp(s.row.updated_at),
+                deleted: s.row.deleted_at.is_some(),
+                note_count: s.count,
+                properties: s.row.live().cloned().collect(),
+                removed_properties: s.row.properties.iter().filter(|p| p.removed).map(|p| serde_json::json!({ "id": p.id, "name": p.name, "kind": p.kind })).collect(),
+            })
+            .collect(),
+    ))
 }
 
 /// `GET /v1/notes`: notes you can see, most recently changed first.
@@ -266,6 +313,7 @@ async fn list_notes(State(state): State<AppState>, key: KeyUser, Query(q): Query
         .iter()
         .filter(|n| key.allows_notebook(n.notebook_id.as_deref()))
         .filter(|n| q.notebook_id.is_none() || n.notebook_id == q.notebook_id)
+        .filter(|n| q.type_id.is_none() || n.type_id == q.type_id)
         .take(limit)
         .map(|n| NoteSummary {
             id: n.id.clone(),
@@ -276,6 +324,7 @@ async fn list_notes(State(state): State<AppState>, key: KeyUser, Query(q): Query
             role: n.role,
             updated_at: timestamp(n.updated_at),
             pinned: n.pinned,
+            type_id: n.type_id.clone(),
         })
         .collect();
     Ok(Json(notes))
@@ -292,6 +341,11 @@ struct Note {
     updated_at: String,
     /// Pinned to the top of every list it appears in.
     pinned: bool,
+    /// The note's type as `{ id, name, icon }`, or `null` for a plain note.
+    r#type: serde_json::Value,
+    /// Every property of that type, in order, as `{ id, name, kind, value }` (a choice's value is
+    /// its label, with `option_id`); `value` is `null` when empty. `[]` for a plain note.
+    properties: Vec<serde_json::Value>,
     /// The text as of this read. Send it back with a change to merge with edits made since.
     version: String,
     text: String,
@@ -312,7 +366,8 @@ async fn load_note(state: &AppState, user: &str, id: &str) -> ApiResult<Note> {
         _ => None,
     };
     let text = read_text(state, note_id(id)?).await?;
-    Ok(Note { id: id.to_owned(), notebook_id, title, owner, role, updated_at: timestamp(updated_at), pinned, version: text.version, text: text.text })
+    let (r#type, properties) = crate::types::note_view(state, id).await?;
+    Ok(Note { id: id.to_owned(), notebook_id, title, owner, role, updated_at: timestamp(updated_at), pinned, r#type, properties, version: text.version, text: text.text })
 }
 
 async fn require_editor(state: &AppState, user: &str, id: &str) -> ApiResult<()> {
@@ -337,9 +392,14 @@ struct NewNote {
     notebook_id: Option<String>,
     #[serde(default)]
     text: String,
+    /// A type's id or name, for the note's owner's types.
+    r#type: Option<String>,
+    /// Values by property name or id, for that type.
+    properties: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
-/// `POST /v1/notes`: makes a note, at the top level or in `notebook_id`, with `text`.
+/// `POST /v1/notes`: makes a note, at the top level or in `notebook_id`, with `text`, a `type`
+/// and `properties`.
 async fn create_note(State(state): State<AppState>, key: KeyUser, Body(body): Body<NewNote>) -> ApiResult<Json<Note>> {
     check_text(&body.text)?;
     // A limited key makes notes in its notebook, by default and only.
@@ -349,8 +409,22 @@ async fn create_note(State(state): State<AppState>, key: KeyUser, Body(body): Bo
     }
     let id = new_id();
     add_note(&state, &key.user.id, &id, notebook).await?;
-    if !body.text.is_empty() {
-        write_text_by(&state, note_id(&id)?, &key.user.id, Some(&by(&key)), None, |_| body.text).await?;
+    let writes = match crate::types::prepare(&state, &key.user, &id, body.r#type.as_deref().map(Some), body.properties.as_ref()).await {
+        Ok(w) => w,
+        Err(e) => {
+            // Nothing was written to the new note yet, so a refused request leaves no note behind.
+            let _ = sqlx::query("DELETE FROM notes WHERE id = ?").bind(&id).execute(&state.db).await;
+            state.hub.tree_changed();
+            return Err(e);
+        }
+    };
+    if !body.text.is_empty() || !writes.is_empty() {
+        let text = body.text;
+        write_doc_by(&state, note_id(&id)?, &key.user.id, Some(&by(&key)), None, |_, map| {
+            writes.apply(map)?;
+            Ok((!text.is_empty()).then_some(text))
+        })
+        .await?;
     }
     Ok(Json(load_note(&state, &key.user.id, &id).await?))
 }
@@ -366,9 +440,14 @@ struct NotePatch {
     /// Moves the note into this notebook; `null` moves it to the top level.
     #[serde(default, deserialize_with = "double_option")]
     notebook_id: Option<Option<String>>,
+    /// Sets the note's type by id or name; `null` removes it. Values stay in the note.
+    #[serde(default, deserialize_with = "double_option")]
+    r#type: Option<Option<String>>,
+    /// Sets values by property name or id; `null` clears one.
+    properties: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
-/// `PATCH /v1/notes/:id`: changes a note's text, moves it, or both.
+/// `PATCH /v1/notes/:id`: changes a note's text, type or properties, moves it, or any of these.
 async fn update_note(
     State(state): State<AppState>,
     key: KeyUser,
@@ -381,16 +460,24 @@ async fn update_note(
         key.check_notebook(target.as_deref())?;
     }
     key.require_full()?;
-    if body.text.is_none() && body.notebook_id.is_none() {
-        return Err(AppError::BadRequest("Send text, notebook_id or both".into()));
+    if body.text.is_none() && body.notebook_id.is_none() && body.r#type.is_none() && body.properties.is_none() {
+        return Err(AppError::BadRequest("Send text, notebook_id, type or properties".into()));
     }
     if body.version.is_some() && body.text.is_none() {
         return Err(AppError::BadRequest("version goes with text".into()));
     }
     require_editor(&state, &key.user.id, &id).await?;
-    if let Some(text) = body.text {
-        check_text(&text)?;
-        write_text_by(&state, note_id(&id)?, &key.user.id, Some(&by(&key)), body.version.as_deref(), |_| text).await?;
+    let writes = crate::types::prepare(&state, &key.user, &id, body.r#type.as_ref().map(|t| t.as_deref()), body.properties.as_ref()).await?;
+    if let Some(text) = &body.text {
+        check_text(text)?;
+    }
+    if body.text.is_some() || !writes.is_empty() {
+        let text = body.text;
+        write_doc_by(&state, note_id(&id)?, &key.user.id, Some(&by(&key)), body.version.as_deref(), |_, map| {
+            writes.apply(map)?;
+            Ok(text)
+        })
+        .await?;
     }
     if let Some(target) = body.notebook_id {
         move_note(&state, &key.user.id, &id, target.as_deref()).await?;

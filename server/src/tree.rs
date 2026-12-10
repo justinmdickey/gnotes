@@ -32,6 +32,7 @@ pub struct TreeNotebook {
     pub(crate) parent_id: Option<String>,
     pub(crate) name: String,
     pub(crate) owner: String,
+    pub(crate) owner_id: String,
     pub(crate) role: Role,
     pub(crate) updated_at: i64,
     /// Someone has a share on this exact item, so it shows a shared badge.
@@ -47,8 +48,12 @@ pub struct TreeNote {
     pub(crate) title: String,
     pub(crate) preview: String,
     pub(crate) owner: String,
+    pub(crate) owner_id: String,
     pub(crate) role: Role,
     pub(crate) updated_at: i64,
+    /// The note's effective type: the type its properties name, when its owner has that type and
+    /// it isn't deleted; else `null`.
+    pub(crate) type_id: Option<String>,
     /// Someone has a share on this exact item, so it shows a shared badge.
     pub(crate) shared: bool,
     /// Who it's shared with, by display name. Only on your own notes; others don't see each other.
@@ -234,14 +239,14 @@ pub(crate) async fn load_tree(state: &AppState, me: &User) -> ApiResult<Tree> {
 
     let mut notebooks: HashMap<String, TreeNotebook> = HashMap::new();
     for (id, parent_id, name, owner, updated_at) in own_notebooks {
-        notebooks.insert(id.clone(), TreeNotebook { id, parent_id, name, owner, role: Role::Owner, updated_at, shared: false, shared_with: vec![] });
+        notebooks.insert(id.clone(), TreeNotebook { id, parent_id, name, owner, owner_id: String::new(), role: Role::Owner, updated_at, shared: false, shared_with: vec![] });
     }
     for (id, parent_id, name, owner, updated_at, role) in shared_notebooks {
         let role = Role::parse(&role).unwrap_or(Role::Viewer);
         notebooks
             .entry(id.clone())
             .and_modify(|nb| nb.role = nb.role.max(role))
-            .or_insert(TreeNotebook { id, parent_id, name, owner, role, updated_at, shared: false, shared_with: vec![] });
+            .or_insert(TreeNotebook { id, parent_id, name, owner, owner_id: String::new(), role, updated_at, shared: false, shared_with: vec![] });
     }
 
     // Own notes, notes inside visible shared notebooks, and notes shared directly.
@@ -276,18 +281,18 @@ pub(crate) async fn load_tree(state: &AppState, me: &User) -> ApiResult<Tree> {
 
     let mut notes: HashMap<String, TreeNote> = HashMap::new();
     for (id, notebook_id, title, preview, owner, updated_at, hide_tasks, pinned) in own_notes {
-        notes.insert(id.clone(), TreeNote { id, notebook_id, title, preview, owner, role: Role::Owner, updated_at, shared: false, shared_with: vec![], hide_tasks, pinned });
+        notes.insert(id.clone(), TreeNote { id, notebook_id, title, preview, owner, owner_id: String::new(), type_id: None, role: Role::Owner, updated_at, shared: false, shared_with: vec![], hide_tasks, pinned });
     }
     for (id, notebook_id, title, preview, owner, updated_at, hide_tasks, pinned) in notebook_notes {
         let role = notebook_id.as_ref().and_then(|nb| notebooks.get(nb)).map_or(Role::Viewer, |nb| nb.role);
-        notes.insert(id.clone(), TreeNote { id, notebook_id, title, preview, owner, role, updated_at, shared: false, shared_with: vec![], hide_tasks, pinned });
+        notes.insert(id.clone(), TreeNote { id, notebook_id, title, preview, owner, owner_id: String::new(), type_id: None, role, updated_at, shared: false, shared_with: vec![], hide_tasks, pinned });
     }
     for (id, notebook_id, title, preview, owner, updated_at, hide_tasks, pinned, role) in direct_notes {
         let role = Role::parse(&role).unwrap_or(Role::Viewer);
         notes
             .entry(id.clone())
             .and_modify(|n| n.role = n.role.max(role))
-            .or_insert(TreeNote { id, notebook_id, title, preview, owner, role, updated_at, shared: false, shared_with: vec![], hide_tasks, pinned });
+            .or_insert(TreeNote { id, notebook_id, title, preview, owner, owner_id: String::new(), type_id: None, role, updated_at, shared: false, shared_with: vec![], hide_tasks, pinned });
     }
 
     let shared: Vec<SharedRoot> = sqlx::query_as::<_, (String, String, String, bool)>(
@@ -334,6 +339,34 @@ pub(crate) async fn load_tree(state: &AppState, me: &User) -> ApiResult<Tree> {
             "notebook" => notebooks.get_mut(&id).map(|nb| nb.shared_with.push(name)),
             _ => notes.get_mut(&id).map(|n| n.shared_with.push(name)),
         };
+    }
+
+    // Who owns each, and each note's effective type.
+    let nb_ids: Vec<&String> = notebooks.keys().collect();
+    let owners: Vec<(String, String)> =
+        sqlx::query_as("SELECT id, owner_id FROM notebooks WHERE id IN (SELECT value FROM json_each(?))")
+            .bind(serde_json::to_string(&nb_ids)?)
+            .fetch_all(db)
+            .await?;
+    for (id, owner_id) in owners {
+        if let Some(nb) = notebooks.get_mut(&id) {
+            nb.owner_id = owner_id;
+        }
+    }
+    let note_ids: Vec<&String> = notes.keys().collect();
+    let typed: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT n.id, n.owner_id, t.id FROM notes n
+         LEFT JOIN note_types t ON t.id = n.type_id AND t.owner_id = n.owner_id AND t.deleted_at IS NULL
+         WHERE n.id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(serde_json::to_string(&note_ids)?)
+    .fetch_all(db)
+    .await?;
+    for (id, owner_id, type_id) in typed {
+        if let Some(n) = notes.get_mut(&id) {
+            n.owner_id = owner_id;
+            n.type_id = type_id;
+        }
     }
 
     let mut notebooks: Vec<_> = notebooks.into_values().collect();

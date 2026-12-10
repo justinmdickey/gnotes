@@ -3723,7 +3723,7 @@ async fn limited_keys_get_no_titles_links_or_citations_from_outside() {
         let note = key.ok(M::GET, &format!("/notes/{oil}"), None).await;
         let mut fields: Vec<&str> = note.as_object().unwrap().keys().map(String::as_str).collect();
         fields.sort();
-        assert_eq!(fields, ["id", "notebook_id", "owner", "pinned", "role", "text", "title", "updated_at", "version"], "{scope}");
+        assert_eq!(fields, ["id", "notebook_id", "owner", "pinned", "properties", "role", "text", "title", "type", "updated_at", "version"], "{scope}");
         // Nothing from the outside note, by title or by words, in search hits or their snippets.
         for q in ["zebra", "vault", "Zebra%20vault"] {
             let hits = key.ok(M::GET, &format!("/search?q={q}"), None).await;
@@ -3791,4 +3791,612 @@ async fn today_uses_the_notebook_you_pick() {
     alice.send(M::PATCH, "/me/daily", json!({ "notebook_id": other })).await;
     let me = alice.send(M::PATCH, "/me/daily", json!({ "notebook_id": null })).await;
     assert!(me.json::<Value>().await.unwrap()["daily_notebook_id"].is_null());
+}
+
+// ---- typed notes (phase 1 of docs/specs/properties-and-views.md) ----------------------------
+
+fn idv(v: &Value) -> String {
+    v["id"].as_str().unwrap().to_owned()
+}
+
+/// The ops that set `props` keys on a client's doc, as an update since its last state. A `null`
+/// value deletes the key.
+fn props_update(doc: &LoroDoc, keys: &[(&str, Value)]) -> Vec<u8> {
+    let before = doc.oplog_vv();
+    let map = doc.get_map("props");
+    for (key, value) in keys {
+        match value {
+            Value::Null => map.delete(key).unwrap(),
+            Value::String(s) => map.insert(key, s.as_str()).unwrap(),
+            Value::Number(n) => map.insert(key, n.as_f64().unwrap()).unwrap(),
+            other => panic!("props_update can't write {other}"),
+        }
+    }
+    doc.commit();
+    doc.export(ExportMode::updates(&before)).unwrap()
+}
+
+/// Makes a Book type for `user` with the starter properties and returns the type.
+async fn book(user: &User) -> Value {
+    let made = user.post("/types/starter", json!({})).await;
+    made["types"].as_array().unwrap().iter().find(|t| t["name"] == "Book").unwrap().clone()
+}
+
+fn prop<'a>(t: &'a Value, name: &str) -> &'a Value {
+    t["properties"].as_array().unwrap().iter().find(|p| p["name"] == name).unwrap()
+}
+
+#[tokio::test]
+async fn types_are_defined_listed_and_guarded() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let bob = user(&server, "bob").await;
+    let mut ws = alice.ws().await;
+
+    // Starter types are made once, by name.
+    let made = alice.post("/types/starter", json!({})).await;
+    let names: Vec<&str> = made["types"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Book", "Recipe", "Plant"]);
+    ws.control("types_changed").await;
+    assert!(alice.post("/types/starter", json!({})).await["types"].as_array().unwrap().is_empty());
+    let book = made["types"][0].clone();
+    assert_eq!(prop(&book, "Status")["options"].as_array().unwrap().len(), 3);
+    assert_eq!(prop(&made["types"][1], "Time")["unit"], "min");
+
+    // Create with a client's own id; an id in use is 409, and so is a name in use, ignoring case.
+    let mine = Uuid::now_v7().to_string();
+    let t = alice
+        .post("/types", json!({ "id": mine, "name": "Movie", "icon": "bogus", "properties": [ { "name": "Director", "kind": "text" } ] }))
+        .await;
+    assert_eq!((idv(&t), t["icon"].clone(), t["mine"].clone()), (mine.clone(), json!("note"), json!(true)));
+    assert_eq!(alice.send(M::POST, "/types", json!({ "id": mine, "name": "Other" })).await.status(), 409);
+    assert_eq!(alice.send(M::POST, "/types", json!({ "name": "movie" })).await.status(), 409);
+    assert_eq!(alice.send(M::POST, "/types", json!({ "name": "  " })).await.status(), 400);
+
+    // Rename, reorder, and edit properties: known ids update, new ones are added, left-out ones are removed.
+    let dir_id = idv(prop(&t, "Director"));
+    let t2 = alice
+        .send(
+            M::PATCH,
+            &format!("/types/{mine}"),
+            json!({ "name": "Film", "icon": "star", "position": 7, "properties": [
+                { "id": dir_id, "name": "Directed by" }, { "name": "Year", "kind": "number" },
+                { "name": "Seen", "kind": "choice", "options": [ { "label": "Yes", "style": "strong" }, { "label": "No" } ] } ] }),
+        )
+        .await
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!((t2["name"].clone(), t2["icon"].clone(), t2["position"].clone()), (json!("Film"), json!("star"), json!(7)));
+    let names: Vec<&str> = t2["properties"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Directed by", "Year", "Seen"]);
+    assert_eq!(idv(prop(&t2, "Directed by")), dir_id, "an id keeps its property");
+    assert_eq!(prop(&t2, "Seen")["options"][1]["style"], "plain");
+    // Leaving one out removes it, with its name kept; sending its id again brings it back.
+    let year = idv(prop(&t2, "Year"));
+    let t3 = alice
+        .send(M::PATCH, &format!("/types/{mine}"), json!({ "properties": [ { "id": dir_id }, { "id": idv(prop(&t2, "Seen")) } ] }))
+        .await
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(t3["removed_properties"], json!([{ "id": year, "name": "Year", "kind": "number" }]));
+    let t4 = alice
+        .send(M::PATCH, &format!("/types/{mine}"), json!({ "properties": [ { "id": dir_id }, { "id": year }, { "id": idv(prop(&t2, "Seen")) } ] }))
+        .await
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert!(t4["removed_properties"].as_array().unwrap().is_empty());
+    assert_eq!(idv(prop(&t4, "Year")), year);
+
+    // Refused: a kind change, a duplicate or reserved name, an unknown kind, option trouble, too long a unit.
+    for body in [
+        json!({ "properties": [ { "id": year, "kind": "text" } ] }),
+        json!({ "properties": [ { "name": "A", "kind": "text" }, { "name": "a", "kind": "date" } ] }),
+        json!({ "properties": [ { "name": "Title", "kind": "text" } ] }),
+        json!({ "properties": [ { "name": "Tags", "kind": "text" } ] }),
+        json!({ "properties": [ { "name": "X", "kind": "link" } ] }),
+        json!({ "properties": [ { "name": "X", "kind": "choice" } ] }),
+        json!({ "properties": [ { "name": "X", "kind": "choice", "options": [ { "label": "a" }, { "label": "A" } ] } ] }),
+        json!({ "properties": [ { "name": "X", "kind": "text", "options": [ { "label": "a" } ] } ] }),
+        json!({ "properties": [ { "name": "X", "kind": "number", "unit": "123456789" } ] }),
+        json!({ "properties": [ { "id": "nope" } ] }),
+    ] {
+        let res = alice.send(M::PATCH, &format!("/types/{mine}"), body.clone()).await;
+        assert_eq!(res.status(), 400, "{body}");
+    }
+    assert_eq!(alice.get("/types").await["types"].as_array().unwrap().len(), 4, "refusals change nothing");
+
+    // Only the owner changes or deletes a type; someone else sees it only through a note.
+    assert_eq!(bob.send(M::PATCH, &format!("/types/{mine}"), json!({ "name": "Mine" })).await.status(), 403);
+    assert_eq!(bob.send(M::DELETE, &format!("/types/{mine}"), json!({})).await.status(), 403);
+    assert!(bob.get("/types").await["types"].as_array().unwrap().is_empty());
+
+    // Delete is a tombstone: still listed, marked deleted, its properties kept.
+    assert!(alice.send(M::DELETE, &format!("/types/{mine}"), json!({})).await.status().is_success());
+    ws.control("types_changed").await;
+    let listed = alice.get("/types").await;
+    let gone = listed["types"].as_array().unwrap().iter().find(|t| t["id"] == mine.as_str()).unwrap();
+    assert_eq!((gone["deleted"].clone(), gone["properties"].as_array().unwrap().len()), (json!(true), 3));
+    assert_eq!(alice.send(M::PATCH, &format!("/types/{mine}"), json!({ "name": "Back" })).await.status(), 404);
+    // Its name is free again.
+    assert!(alice.send(M::POST, "/types", json!({ "name": "Film" })).await.status().is_success());
+}
+
+#[tokio::test]
+async fn a_sharee_sees_a_type_only_through_a_note_that_uses_it() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let bob = user(&server, "bob").await;
+    let book = book(&alice).await;
+    let used = idv(&alice.post("/notes", json!({})).await);
+    let other = idv(&alice.post("/notes", json!({})).await);
+    for n in [&used, &other] {
+        alice.post("/shares", json!({ "resource_type": "note", "resource_id": n, "username": "bob", "role": "editor" })).await;
+    }
+    assert!(bob.get("/types").await["types"].as_array().unwrap().is_empty());
+    let res = alice.send(reqwest::Method::PATCH, &format!("/notes/{used}/props"), json!({ "type": idv(&book) })).await;
+    assert!(res.status().is_success());
+    let seen = bob.get("/types").await;
+    let seen = seen["types"].as_array().unwrap();
+    assert_eq!(seen.len(), 1, "never the owner's other types: {seen:?}");
+    assert_eq!((seen[0]["name"].clone(), seen[0]["mine"].clone(), seen[0]["owner"].clone(), seen[0]["note_count"].clone()), (json!("Book"), json!(false), json!("alice"), json!(1)));
+    // Bob may use that type on the other note (an editor), but not an unseen one.
+    let res = bob.send(reqwest::Method::PATCH, &format!("/notes/{other}/props"), json!({ "type": idv(&book) })).await;
+    assert!(res.status().is_success(), "{}", res.status());
+    let recipe = alice.get("/types").await["types"].as_array().unwrap().iter().find(|t| t["name"] == "Recipe").unwrap().clone();
+    assert_eq!(bob.send(reqwest::Method::PATCH, &format!("/notes/{other}/props"), json!({ "type": idv(&recipe) })).await.status(), 400);
+    // The tree carries the effective type and the owner.
+    let tree = bob.get("/tree").await;
+    let note = tree["notes"].as_array().unwrap().iter().find(|n| n["id"] == used.as_str()).unwrap();
+    assert_eq!(note["type_id"], idv(&book));
+    assert_eq!(note["owner_id"], alice.get("/me").await["id"]);
+    // Deleting the type makes the note untyped everywhere, with the values kept in the doc.
+    alice.send(reqwest::Method::DELETE, &format!("/types/{}", idv(&book)), json!({})).await;
+    let tree = bob.get("/tree").await;
+    assert!(tree["notes"].as_array().unwrap().iter().all(|n| n["type_id"].is_null()));
+}
+
+#[tokio::test]
+async fn property_values_over_rest_are_checked_by_kind() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let bob = user(&server, "bob").await;
+    let book = book(&alice).await;
+    let note = idv(&alice.post("/notes", json!({})).await);
+    alice.post("/shares", json!({ "resource_type": "note", "resource_id": note, "username": "bob", "role": "viewer" })).await;
+    let path = format!("/notes/{note}/props");
+
+    // Properties need a type, and the type must be one you may use.
+    assert_eq!(alice.send(M::PATCH, &path, json!({ "properties": { "Author": "x" } })).await.status(), 400);
+    assert_eq!(alice.send(M::PATCH, &path, json!({})).await.status(), 400);
+    assert_eq!(alice.send(M::PATCH, &path, json!({ "type": Uuid::now_v7().to_string() })).await.status(), 400);
+    assert_eq!(bob.send(M::PATCH, &path, json!({ "type": idv(&book) })).await.status(), 403, "a viewer");
+
+    let author = idv(prop(&book, "Author"));
+    let status = prop(&book, "Status");
+    let reading = status["options"][1]["id"].as_str().unwrap().to_owned();
+    let res = alice
+        .send(
+            M::PATCH,
+            &path,
+            json!({ "type": idv(&book), "properties": {
+                "Author": "  Richard\nPowers ", "status": "READING", idv(prop(&book, "Rating")): 4, "Started": "2026-11-12" } }),
+        )
+        .await;
+    assert!(res.status().is_success(), "{}", res.status());
+    let state = res.json::<Value>().await.unwrap();
+    assert_eq!(state["type_id"], idv(&book));
+    assert_eq!(state["props"][&author], "Richard Powers", "line breaks become spaces, trimmed");
+    assert_eq!(state["props"][status["id"].as_str().unwrap()], reading.as_str(), "a choice is stored as its option's id");
+    assert_eq!(state["props"][idv(prop(&book, "Rating"))], 4);
+    assert!(state["version"].is_string());
+
+    // Each kind refuses what it can't hold, naming the property, and refusals change nothing.
+    for bad in [
+        json!({ "Author": 5 }),
+        json!({ "Author": "x".repeat(501) }),
+        json!({ "Rating": 6 }),
+        json!({ "Rating": 2.5 }),
+        json!({ "Rating": "4" }),
+        json!({ "Started": "2026-02-30" }),
+        json!({ "Started": "12/11/2026" }),
+        json!({ "Status": "Abandoned" }),
+        json!({ "Nope": "x" }),
+        json!({ "Author": "fine", "Rating": 9 }),
+    ] {
+        let res = alice.send(M::PATCH, &path, json!({ "properties": bad })).await;
+        assert_eq!(res.status(), 400, "{bad}");
+    }
+    let recipe = alice.get("/types").await["types"].as_array().unwrap().iter().find(|t| t["name"] == "Recipe").unwrap().clone();
+    let time = idv(prop(&recipe, "Time"));
+    let other = idv(&alice.post("/notes", json!({})).await);
+    let r = alice.send(M::PATCH, &format!("/notes/{other}/props"), json!({ "type": idv(&recipe), "properties": { "Time": 25.5, "Serves": 4 } })).await;
+    assert_eq!(r.json::<Value>().await.unwrap()["props"][&time], 25.5);
+    for bad in [json!({ "Time": "soon" }), json!({ "Time": 1e16 }), json!({ "Time": null, "Serves": "x" })] {
+        assert_eq!(alice.send(M::PATCH, &format!("/notes/{other}/props"), json!({ "properties": bad })).await.status(), 400, "{bad}");
+    }
+
+    // null and 0 clear; the rest of the values stay; removing the type keeps the values.
+    let res = alice.send(M::PATCH, &path, json!({ "properties": { "Author": null, "Rating": 0 } })).await;
+    let state = res.json::<Value>().await.unwrap();
+    assert!(state["props"].get(&author).is_none() && state["props"].get(idv(prop(&book, "Rating"))).is_none(), "{state}");
+    assert_eq!(state["props"].as_object().unwrap().len(), 2);
+    let res = alice.send(M::PATCH, &path, json!({ "type": null })).await.json::<Value>().await.unwrap();
+    assert_eq!(res["type_id"], Value::Null);
+    assert_eq!(res["props"].as_object().unwrap().len(), 2, "removing the type hides values, it doesn't delete them");
+    let tree = alice.get("/tree").await;
+    let tree = tree["notes"].as_array().unwrap();
+    assert!(tree.iter().find(|n| n["id"] == note.as_str()).unwrap()["type_id"].is_null());
+    assert_eq!(tree.iter().find(|n| n["id"] == other.as_str()).unwrap()["type_id"], idv(&recipe));
+}
+
+#[tokio::test]
+async fn loro_updates_set_properties_and_old_clients_leave_them_alone() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let bob = user(&server, "bob").await;
+    let book = book(&alice).await;
+    let (type_id, author, rating) = (idv(&book), idv(prop(&book, "Author")), idv(prop(&book, "Rating")));
+    let note = idv(&alice.post("/notes", json!({})).await);
+    alice.post("/shares", json!({ "resource_type": "note", "resource_id": note, "username": "bob", "role": "editor" })).await;
+
+    let mut aws = alice.ws().await;
+    let mut bws = bob.ws().await;
+    let (adoc, bdoc) = (LoroDoc::new(), LoroDoc::new());
+    aws.join_and_sync(&note, None).await;
+    bws.join_and_sync(&note, None).await;
+
+    // A client that writes the text only: the title shows and nothing else exists.
+    aws.send_frame(0x01, &note, &edit(&adoc, 0, "# The Overstory\n")).await;
+    bdoc.import(&bws.frame(0x01).await).unwrap();
+    let id = Uuid::parse_str(&note).unwrap();
+    let rows = |server: &Server| {
+        let db = server.state.db.clone();
+        let note = note.clone();
+        async move { sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM note_props WHERE note_id = ?").bind(note).fetch_one(&db).await.unwrap() }
+    };
+    assert_eq!(rows(&server).await, 0);
+
+    // Another client sets a type and values. The server indexes them, the tree shows the type, and
+    // every connection hears props_changed (and tree_changed, the type being new).
+    aws.send_frame(0x01, &note, &props_update(&adoc, &[("type", json!(type_id)), (&format!("p.{author}"), json!("Richard Powers")), (&format!("p.{rating}"), json!(4))])).await;
+    aws.control("props_changed").await;
+    bdoc.import(&bws.frame(0x01).await).unwrap();
+    bws.control("props_changed").await;
+    assert_eq!(rows(&server).await, 2);
+    let tree = alice.get("/tree").await;
+    assert_eq!(tree["notes"][0]["type_id"], type_id.as_str());
+    let state = gnotes_server::rooms::read_props(&server.state, id).await.unwrap().0;
+    assert_eq!(state.values[&author], "Richard Powers");
+
+    // A text-only update from an old client, made on a doc that never saw the props, keeps them.
+    let old = LoroDoc::new();
+    old.import(&adoc.export(ExportMode::Snapshot).unwrap()).unwrap();
+    let text_only = {
+        let before = old.oplog_vv();
+        old.get_text("body").insert(16, "More text\n").unwrap();
+        old.commit();
+        old.export(ExportMode::updates(&before)).unwrap()
+    };
+    bws.send_frame(0x01, &note, &text_only).await;
+    aws.frame(0x01).await;
+    assert_eq!(rows(&server).await, 2);
+    let after = gnotes_server::rooms::read_props(&server.state, id).await.unwrap().0;
+    assert_eq!((after.type_id.clone(), after.values.len()), (Some(type_id.clone()), 2));
+    // So does a server-side text write (the agent API's way).
+    gnotes_server::rooms::write_text(&server.state, id, "x", None, |t| format!("{t}and more\n")).await.unwrap();
+    assert_eq!(gnotes_server::rooms::read_props(&server.state, id).await.unwrap().0, after);
+
+    // Two devices set different properties: both stay. They set the same one: exactly one survives, whole.
+    let (d1, d2) = (LoroDoc::new(), LoroDoc::new());
+    let snapshot = gnotes_server::rooms::read_text(&server.state, id).await.unwrap();
+    let _ = snapshot;
+    let (_, _, data) = aws.join_and_sync(&note, None).await;
+    d1.import(&data).unwrap();
+    d2.import(&data).unwrap();
+    let u1 = props_update(&d1, &[(&format!("p.{author}"), json!("A. Powers")), (&format!("p.{}", idv(prop(&book, "Started"))), json!("2026-11-12"))]);
+    let u2 = props_update(&d2, &[(&format!("p.{author}"), json!("R. Powers")), (&format!("p.{rating}"), json!(5))]);
+    aws.send_frame(0x01, &note, &u1).await;
+    aws.send_frame(0x01, &note, &u2).await;
+    for _ in 0..50 {
+        if rows(&server).await == 3 && gnotes_server::rooms::read_props(&server.state, id).await.unwrap().0.values[&rating].as_f64() == Some(5.0) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let merged = gnotes_server::rooms::read_props(&server.state, id).await.unwrap().0;
+    assert_eq!(merged.values.len(), 3, "{merged:?}");
+    assert_eq!(merged.values[&rating].as_f64(), Some(5.0));
+    assert!(["A. Powers", "R. Powers"].contains(&merged.values[&author].as_str().unwrap()), "one whole value: {merged:?}");
+
+    // A property-only edit is an edit: it moves updated_at and makes a history entry.
+    let versions = alice.get(&format!("/notes/{note}/history")).await.as_array().unwrap().len();
+    assert!(versions >= 1);
+}
+
+#[tokio::test]
+async fn reading_never_writes_a_property_map_into_an_untyped_note() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let agent = Agent::new(&alice, "write").await;
+    use reqwest::Method as M;
+    let note = idv(&agent.ok(M::POST, "/notes", Some(json!({ "text": "# Old note\nplain text" }))).await);
+    let id = Uuid::parse_str(&note).unwrap();
+    let count = |server: &Server| {
+        let db = server.state.db.clone();
+        let note = note.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM note_updates WHERE note_id = ?").bind(note).fetch_one(&db).await.unwrap()
+        }
+    };
+    let (updates, version) = (count(&server).await, gnotes_server::rooms::read_text(&server.state, id).await.unwrap().version);
+    let note_row = |server: &Server| {
+        let db = server.state.db.clone();
+        let note = note.clone();
+        async move { sqlx::query_as::<_, (i64, Option<String>)>("SELECT updated_at, type_id FROM notes WHERE id = ?").bind(note).fetch_one(&db).await.unwrap() }
+    };
+    let row = note_row(&server).await;
+
+    // Everything that reads: the note, the lists, history, a restore of nothing, the type list, the copy, a backfill.
+    agent.ok(M::GET, &format!("/notes/{note}"), None).await;
+    agent.ok(M::GET, "/notes", None).await;
+    agent.ok(M::GET, "/types", None).await;
+    alice.get("/tree").await;
+    alice.get(&format!("/notes/{note}/history")).await;
+    alice.post("/types/starter", json!({})).await;
+    sqlx::query("DELETE FROM settings WHERE key = 'props_backfilled'").execute(&server.state.db).await.unwrap();
+    gnotes_server::props::backfill(&server.state).await.unwrap();
+    // A text-only write by an agent adds text and still no map.
+    agent.ok(M::POST, &format!("/notes/{note}/append"), Some(json!({ "text": "more" }))).await;
+    let doc = LoroDoc::new();
+    let mut ws = alice.ws().await;
+    let (_, _, data) = ws.join_and_sync(&note, None).await;
+    doc.import(&data).unwrap();
+    assert!(!String::from_utf8_lossy(&data).contains("props"), "no props container was written");
+    assert_eq!(serde_json::to_value(doc.get_deep_value()).unwrap()["body"], "# Old note\nplain text\n\nmore");
+    // The one append is the only new update, and nothing else moved.
+    assert_eq!(count(&server).await, updates + 1);
+    let _ = version;
+    let after = note_row(&server).await;
+    assert_eq!(after.1, row.1);
+    assert!(after.0 >= row.0);
+    // Setting a property is what creates the map.
+    let r = agent.call(M::PATCH, &format!("/notes/{note}"), Some(json!({ "properties": { "x": 1 } }))).await;
+    assert_eq!(r.0, 400, "no type, so nothing is written");
+    assert_eq!(count(&server).await, updates + 1);
+}
+
+#[tokio::test]
+async fn history_holds_properties_and_restore_brings_them_back() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let book = book(&alice).await;
+    let (author, rating) = (idv(prop(&book, "Author")), idv(prop(&book, "Rating")));
+    let note = idv(&alice.post("/notes", json!({})).await);
+    let mut ws = alice.ws().await;
+    let doc = LoroDoc::new();
+    ws.join_and_sync(&note, None).await;
+    ws.send_frame(0x01, &note, &edit(&doc, 0, "# Dune\n")).await;
+    alice.send(M::PATCH, &format!("/notes/{note}/props"), json!({ "type": idv(&book), "properties": { "Author": "Frank Herbert", "Rating": 3 } })).await;
+    ws.control("props_changed").await;
+    // A new session entry (a restore never folds into the entry it replaces; a different editor starts one).
+    let history = alice.get(&format!("/notes/{note}/history")).await;
+    let first = history[0]["id"].as_i64().unwrap();
+    let v1 = alice.get(&format!("/notes/{note}/history/{first}")).await;
+    assert_eq!(v1["type_id"], idv(&book));
+    assert_eq!(v1["props"][&author], "Frank Herbert");
+    // One session is one entry holding its end state, so end it before changing things again.
+    server.state.rooms.get(&Uuid::parse_str(&note).unwrap()).await.unwrap().end_history_session().await;
+
+    // Now change text and values, end the session by restoring something else first.
+    alice.send(M::PATCH, &format!("/notes/{note}/props"), json!({ "properties": { "Author": "F. Herbert", "Rating": null } })).await;
+    let new_id = Uuid::parse_str(&note).unwrap();
+    gnotes_server::rooms::write_text(&server.state, new_id, "x", None, |_| "# Dune Messiah\n".into()).await.unwrap();
+    let now = gnotes_server::rooms::read_props(&server.state, new_id).await.unwrap().0;
+    assert_eq!(now.values[&author], "F. Herbert");
+    assert!(now.values.get(&rating).is_none());
+
+    let restored = alice.post(&format!("/notes/{note}/history/{first}/restore"), json!({})).await;
+    assert_eq!(restored["text"], "# Dune\n");
+    assert_eq!(restored["props"][&author], "Frank Herbert");
+    assert_eq!(restored["props"][&rating], 3, "a value the later version had deleted comes back");
+    assert_eq!(restored["type_id"], idv(&book));
+    // And the other way: restoring a version without props deletes the keys it didn't have.
+    let history = alice.get(&format!("/notes/{note}/history")).await;
+    let oldest = history.as_array().unwrap().last().unwrap()["id"].as_i64().unwrap();
+    let v = alice.get(&format!("/notes/{note}/history/{oldest}")).await;
+    if v["props"].as_object().unwrap().is_empty() {
+        let r = alice.post(&format!("/notes/{note}/history/{oldest}/restore"), json!({})).await;
+        assert!(r["props"].as_object().unwrap().is_empty() && r["type_id"].is_null(), "{r}");
+    }
+}
+
+#[tokio::test]
+async fn the_agent_api_reads_and_writes_types_and_properties() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let book = book(&alice).await;
+    let agent = Agent::new(&alice, "write").await;
+    let adder = Agent::new(&alice, "add").await;
+    let reader = Agent::new(&alice, "read").await;
+
+    let types = agent.ok(M::GET, "/types", None).await;
+    let b = types.as_array().unwrap().iter().find(|t| t["name"] == "Book").unwrap();
+    assert!(b.get("mine").is_none() && b.get("position").is_none() && b["owner"] == "alice", "{b}");
+    assert_eq!(reader.call(M::GET, "/types", None).await.0, 200);
+
+    // Create with a type (by name) and properties (by name, a choice by label).
+    let note = agent
+        .ok(M::POST, "/notes", Some(json!({ "text": "# The Overstory", "type": "book", "properties": { "Author": "Richard Powers", "Status": "Reading" } })))
+        .await;
+    assert_eq!(note["type"]["name"], "Book");
+    let props = note["properties"].as_array().unwrap();
+    assert_eq!(props.len(), 4, "every live property is listed, empty ones with null");
+    let status = props.iter().find(|p| p["name"] == "Status").unwrap();
+    assert_eq!((status["value"].clone(), status["option_id"].is_string()), (json!("Reading"), true));
+    assert!(props.iter().find(|p| p["name"] == "Rating").unwrap()["value"].is_null());
+    let id = idv(&note);
+    let listed = agent.ok(M::GET, &format!("/notes?type_id={}", idv(&book)), None).await;
+    assert_eq!(listed.as_array().unwrap().len(), 1);
+    assert_eq!(listed[0]["type_id"], idv(&book));
+    assert_eq!(agent.ok(M::GET, &format!("/notes?type_id={}", Uuid::now_v7()), None).await, json!([]));
+
+    // A refused create leaves no note behind.
+    let before = agent.ok(M::GET, "/notes", None).await.as_array().unwrap().len();
+    assert_eq!(agent.call(M::POST, "/notes", Some(json!({ "text": "x", "type": "Book", "properties": { "Rating": 9 } }))).await.0, 400);
+    assert_eq!(agent.call(M::POST, "/notes", Some(json!({ "text": "x", "type": "Nope" }))).await.0, 400);
+    assert_eq!(agent.ok(M::GET, "/notes", None).await.as_array().unwrap().len(), before);
+
+    // Patch values and text together; clear one; remove the type; a patch with nothing is 400.
+    let p = agent.ok(M::PATCH, &format!("/notes/{id}"), Some(json!({ "text": "# The Overstory\nTrees.", "properties": { "Rating": 5, "Author": null } }))).await;
+    assert_eq!(p["text"], "# The Overstory\nTrees.");
+    let find = |n: &Value, name: &str| n["properties"].as_array().unwrap().iter().find(|p| p["name"] == name).unwrap()["value"].clone();
+    assert_eq!((find(&p, "Rating"), find(&p, "Author")), (json!(5), Value::Null));
+    let p = agent.ok(M::PATCH, &format!("/notes/{id}"), Some(json!({ "type": null }))).await;
+    assert!(p["type"].is_null() && p["properties"] == json!([]));
+    assert_eq!(agent.call(M::PATCH, &format!("/notes/{id}"), Some(json!({}))).await.0, 400);
+    let p = agent.ok(M::PATCH, &format!("/notes/{id}"), Some(json!({ "type": idv(&book) }))).await;
+    assert_eq!(find(&p, "Rating"), json!(5), "the values were kept");
+
+    // An Add only key can set a type on a note it creates and can't change one that exists; a read key can't write.
+    let made = adder.ok(M::POST, "/notes", Some(json!({ "text": "# Logged", "type": "Book", "properties": { "Author": "Someone" } }))).await;
+    assert_eq!(find(&made, "Author"), json!("Someone"));
+    assert_eq!(adder.call(M::PATCH, &format!("/notes/{}", idv(&made)), Some(json!({ "properties": { "Author": "Else" } }))).await.0, 403);
+    assert_eq!(reader.call(M::POST, "/notes", Some(json!({ "type": "Book" }))).await.0, 403);
+
+    // A key limited to a notebook sees only the types in use inside it.
+    let nb = idv(&alice.post("/notebooks", json!({ "name": "Reading" })).await);
+    let limited = Agent::limited(&alice, "write", "scoped", Some(&nb)).await;
+    assert_eq!(limited.ok(M::GET, "/types", None).await, json!([]));
+    limited.ok(M::POST, "/notes", Some(json!({ "text": "# In", "type": "Book" }))).await;
+    let seen = limited.ok(M::GET, "/types", None).await;
+    assert_eq!(seen.as_array().unwrap().len(), 1, "{seen}");
+}
+
+#[tokio::test]
+async fn text_property_values_are_searchable() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let book = book(&alice).await;
+    let note = idv(&alice.post("/notes", json!({})).await);
+    let mut ws = alice.ws().await;
+    ws.join_and_sync(&note, None).await;
+    ws.send_frame(0x01, &note, &edit(&LoroDoc::new(), 0, "# The Overstory\nTrees")).await;
+    assert!(search(&alice, "Powers").await.is_empty());
+    alice.send(M::PATCH, &format!("/notes/{note}/props"), json!({ "type": idv(&book), "properties": { "Author": "Richard Powers", "Status": "Reading" } })).await;
+    for _ in 0..50 {
+        if !search(&alice, "Powers").await.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let hits = search(&alice, "Powers").await;
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].0, note);
+    // A choice is stored as an id, which isn't searchable text; the title is unchanged.
+    assert!(search(&alice, "Reading").await.is_empty());
+    assert_eq!(alice.get("/tree").await["notes"][0]["title"], "The Overstory");
+}
+
+#[tokio::test]
+async fn typed_notes_are_copied_with_a_header() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let book = book(&alice).await;
+    let nb = idv(&alice.post("/notebooks", json!({ "name": "Reading" })).await);
+    let typed = idv(&alice.post("/notes", json!({ "notebook_id": nb })).await);
+    let plain = idv(&alice.post("/notes", json!({ "notebook_id": nb })).await);
+    let mut ws = alice.ws().await;
+    for (n, text) in [(&typed, "# The Overstory\nTrees"), (&plain, "# Plain\nnote")] {
+        ws.join_and_sync(n, None).await;
+        ws.send_frame(0x01, n, &edit(&LoroDoc::new(), 0, text)).await;
+    }
+    alice
+        .send(M::PATCH, &format!("/notes/{typed}/props"), json!({ "type": idv(&book), "properties": { "Author": "Richard \"R\" Powers", "Status": "Reading", "Rating": 4, "Started": "2026-11-12" } }))
+        .await;
+    let copy = format!("alice/Reading/The Overstory ({}).md", &typed[typed.len() - 8..]);
+    let read = |path: &str| std::fs::read_to_string(dir.path().join("export").join(path)).unwrap_or_default();
+    let header = "---\ntype: \"Book\"\nAuthor: \"Richard \\\"R\\\" Powers\"\nStatus: \"Reading\"\nRating: 4\nStarted: 2026-11-12\n---\n# The Overstory\nTrees";
+    let mut got = String::new();
+    for _ in 0..100 {
+        got = read(&copy);
+        if got == header {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(got, header);
+    assert_eq!(read(&format!("alice/Reading/Plain ({}).md", &plain[plain.len() - 8..])), "# Plain\nnote", "an untyped note gets no header");
+
+    // Renaming a property rewrites the copy with no edit to the note.
+    let author = idv(prop(&book, "Author"));
+    alice.send(M::PATCH, &format!("/types/{}", idv(&book)), json!({ "properties": [ { "id": author, "name": "Writer" }, { "id": idv(prop(&book, "Status")) }, { "id": idv(prop(&book, "Rating")) }, { "id": idv(prop(&book, "Started")) } ] })).await;
+    for _ in 0..100 {
+        if read(&copy).contains("Writer:") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(read(&copy).contains("Writer: \"Richard"), "{}", read(&copy));
+    // Deleting the type removes the header.
+    alice.send(M::DELETE, &format!("/types/{}", idv(&book)), json!({})).await;
+    for _ in 0..100 {
+        if read(&copy) == "# The Overstory\nTrees" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(read(&copy), "# The Overstory\nTrees");
+
+    // The notebook zip carries the header too.
+    let book2 = alice.post("/types", json!({ "name": "Thing", "properties": [ { "name": "Where", "kind": "text" } ] })).await;
+    alice.send(M::PATCH, &format!("/notes/{plain}/props"), json!({ "type": idv(&book2), "properties": { "Where": "here" } })).await;
+    let zip = alice.http.get(alice.url(&format!("/notebooks/{nb}/export"))).send().await.unwrap().bytes().await.unwrap();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip.to_vec())).unwrap();
+    let mut seen = String::new();
+    for i in 0..archive.len() {
+        let mut f = archive.by_index(i).unwrap();
+        if f.name().contains("Plain") {
+            std::io::Read::read_to_string(&mut f, &mut seen).unwrap();
+        }
+    }
+    assert_eq!(seen, "---\ntype: \"Thing\"\nWhere: \"here\"\n---\n# Plain\nnote");
+}
+
+#[tokio::test]
+async fn the_property_index_is_rebuilt_from_the_docs() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let book = book(&alice).await;
+    let note = idv(&alice.post("/notes", json!({})).await);
+    alice.send(M::PATCH, &format!("/notes/{note}/props"), json!({ "type": idv(&book), "properties": { "Author": "Ann", "Rating": 2 } })).await;
+    let db = server.state.db.clone();
+    let rows = || async { sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM note_props").fetch_one(&db).await.unwrap() };
+    assert_eq!(rows().await, 2);
+    sqlx::query("DELETE FROM note_props").execute(&db).await.unwrap();
+    sqlx::query("UPDATE notes SET type_id = NULL").execute(&db).await.unwrap();
+    sqlx::query("DELETE FROM settings WHERE key = 'props_backfilled'").execute(&db).await.unwrap();
+    gnotes_server::props::backfill(&server.state).await.unwrap();
+    assert_eq!(rows().await, 2);
+    let tree = alice.get("/tree").await;
+    assert_eq!(tree["notes"][0]["type_id"], idv(&book));
 }

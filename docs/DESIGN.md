@@ -40,10 +40,12 @@ users         id, username, display_name, password_hash, is_admin, created_at,
               daily_notebook_id? (the notebook Today uses)
 sessions      token_hash, user_id, created_at, expires_at, user_agent
 notebooks     id, owner_id, parent_id?, name, created_at, updated_at, deleted_at?
-notes         id, owner_id, notebook_id?, title, created_at, updated_at, deleted_at?
+notes         id, owner_id, notebook_id?, title, type_id?, created_at, updated_at, deleted_at?
 note_snapshots note_id, snapshot BLOB, version BLOB, updated_at
 note_updates  note_id, seq, data BLOB, user_id, created_at
 note_versions note_id, version BLOB, user_id?, created_at
+note_types    id, owner_id, name, icon, properties (JSON), position, created_at, updated_at, deleted_at?
+note_props    note_id, prop_id, ord, text_value?, num_value?   (an index of the doc's props map)
 shares        id, resource_type ('note'|'notebook'), resource_id, user_id,
               role ('editor'|'viewer'), created_by, created_at
 attachments   id, note_id, uploader_id, filename, mime, size, sha256, created_at
@@ -62,6 +64,19 @@ Each note is a `LoroDoc` with one `LoroText` container named `body` holding the 
 - **`note_updates`:** an append-only log of updates since that snapshot, tagged with the user who sent each one. This is the basis for "who changed what" history.
 
 Compaction: when a note's room closes, or after 500 logged updates, the server writes a new snapshot and deletes the log rows it covers.
+
+### Typed notes
+
+A note can have a type. The definition (name, icon, ordered properties of kind text, number, date, choice, rating) lives in SQL, in `note_types.properties`; the values live in the note's own doc, in a root `LoroMap` named `props` beside `body`: a `type` key (the type's id) and one `p.<property id>` key per value, absent meaning empty. Why there: values merge offline per property, history and restore come free (a version's frontiers cover the map), and the title and the AI features are untouched. `server/src/props.rs` indexes the map into `note_props` and `notes.type_id` on every update that changes it (`Room::record()`), rebuilt at startup once by `props::backfill`; the doc is the only truth.
+
+- **Old docs stay as they are.** A doc with no `props` map is read as empty and nothing is written to it until a property is set; reading is done through the doc's whole value, because asking for a root container that isn't there registers it and a later snapshot would carry its name. A text-only update (an older client) never touches the map.
+- **Nothing a person typed is destroyed.** A removed property keeps its definition with `removed: true`, a deleted type keeps its row with `deleted_at`, and changing a note's type only hides values (clients list them under "Other").
+- **A note's effective type** is the `note_types` row of `notes.type_id` owned by the note's owner and not deleted; `/tree` carries it as `type_id`.
+- **Server writes** (`rooms::write_doc_by`) change text and map together as one update and one history entry. REST values are checked by kind (`types.rs`); values arriving as Loro updates cannot be, so clients check and a bad value is not shown or indexed as that kind. Restoring a version writes its text and its map back: keys it had are set, others deleted.
+- **Visibility.** Your own types, plus another person's type only while a note you can see uses it. Only the owner edits or deletes a type.
+- **Markdown copies** start with a front-matter header for a typed note (`type:` and the properties that have a value); a typed copy's time is the later of the note's and its type's `updated_at`, so editing a type rewrites its notes' copies. Import still drops front matter.
+- Text values are appended to the note's search text, so searching an author finds the book.
+- Clients commit property changes with the origin `props` and keep that origin out of the editor's undo stack.
 
 ### Note history
 
@@ -165,7 +180,13 @@ GET    /me
 PATCH  /me/daily                   {notebook_id}  the notebook Today uses; null for the default "Daily"
 GET    /users                      everyone on the server, for the share picker
 
-GET    /tree                       notebooks + note metadata visible to me
+GET    /tree                       notebooks + note metadata visible to me (notes carry owner_id and type_id)
+GET    /types                      my types, and others' that a note I can see uses; tombstones included
+POST   /types                      {id?, name, icon?, properties}
+PATCH  /types/:id                  owner: {name?, icon?, position?, properties?}; properties is the whole ordered list
+DELETE /types/:id                  owner: a tombstone; notes keep their values
+POST   /types/starter              owner: makes Book, Recipe and Plant when missing by name
+PATCH  /notes/:id/props            editors: {type?, properties?} -> {type_id, props, version}; for clients without the doc
 POST   /notebooks                  {name, parent_id?}
 PATCH  /notebooks/:id              {name?, parent_id?}
 GET    /notebooks/:id/export       the notebook as a zip of Markdown (viewers and up)
@@ -183,8 +204,8 @@ POST   /notes/:id/tidy             editors: {text?} -> {original, text}; the not
 POST   /notes/:id/edit             editors: {instruction, text?} -> {original, text}; the note changed by AI as asked, not saved
 POST   /notes/:id/write            editors: {prompt, text, at} -> {text}; Markdown written by AI for position `at`, not saved
 GET    /notes/:id/history          the note's saved versions, newest first: {id, user_id, display_name, created_at}
-GET    /notes/:id/history/:vid     -> {text}: the note as it was at that version
-POST   /notes/:id/history/:vid/restore   editors: that text becomes the note's current text as a new edit -> {text}
+GET    /notes/:id/history/:vid     -> {text, type_id, props}: the note as it was at that version
+POST   /notes/:id/history/:vid/restore   editors: that text and props become the note's current ones as a new edit -> {text, type_id, props}
 
 GET    /notes/:id/shares           owner only (same for /notebooks/:id/shares)
 POST   /shares                     {resource_type, resource_id, username, role}
@@ -364,6 +385,8 @@ A client opens one websocket to `/api/ws` (authenticated by the session cookie) 
 {"t":"revoked","note":"<id>"}
 {"t":"tree_changed"}                          // sent to every connection; carries no content
 {"t":"me_changed"}                            // sent to your own connections when your account setting changed
+{"t":"props_changed"}                         // sent to every connection when some note's properties changed
+{"t":"types_changed"}                         // sent to every connection when a type was made, changed or deleted; refetch /types
 ```
 
 ### Join and catch-up

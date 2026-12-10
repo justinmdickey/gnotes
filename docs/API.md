@@ -50,10 +50,11 @@ Edits a key makes show in the note's History as "Added by agent key '<name>'", a
 | `GET /notebooks` | Notebooks you can see, A–Z |
 | `POST /notebooks` | Make a notebook: `{ "name", "parent_id"? }` |
 | `PATCH /notebooks/{id}` | Rename a notebook, move it, or both: `{ "name"?, "parent_id"? }` |
-| `GET /notes` | Notes you can see, newest change first. Query: `notebook_id`, `limit` (100, max 1000) |
-| `POST /notes` | Make a note: `{ "notebook_id"?, "text"? }` |
+| `GET /types` | The note types you can see: yours, and other people's that a note you can see uses. Each has `id`, `owner`, `name`, `icon`, `updated_at`, `deleted`, `note_count`, `properties` and `removed_properties` (see "Typed notes") |
+| `GET /notes` | Notes you can see, newest change first. Query: `notebook_id`, `type_id`, `limit` (100, max 1000). Each has `type_id` (`null` for a plain note) |
+| `POST /notes` | Make a note: `{ "notebook_id"?, "text"?, "type"?, "properties"? }` |
 | `GET /notes/{id}` | A note with its text |
-| `PATCH /notes/{id}` | Change its text, move it, or both: `{ "text"?, "version"?, "notebook_id"? }` |
+| `PATCH /notes/{id}` | Change its text, type or properties, move it, or any of these: `{ "text"?, "version"?, "notebook_id"?, "type"?, "properties"? }` |
 | `POST /notes/{id}/append` | Add `{ "text" }` at the end, after a blank line |
 | `DELETE /notes/{id}` | Move a note you own to the trash (restorable for 30 days) |
 | `GET /search?q=` | Notes that match, best first. Query: `mode` (`words` or `meaning`), `limit` (20, max 50) |
@@ -85,7 +86,26 @@ curl -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" \
 }
 ```
 
+A note's reply also carries `type` (`{ "id", "name", "icon" }`, or `null`) and `properties`, described next.
+
 Writes go through the note's live session, so anyone with it open sees the change as it happens.
+
+## Typed notes
+
+A note can have a type (Book, Recipe), a named list of properties the person made in the app. Values live with the note, so they sync, appear in its history and are written into the Markdown copy as a header. `GET /types` lists the types. A note's reply lists every property of its type, in order, empty ones with `null`:
+
+```json
+"type": { "id": "019b…", "name": "Book", "icon": "book" },
+"properties": [
+  { "id": "019b…", "name": "Author", "kind": "text", "value": "Richard Powers" },
+  { "id": "019b…", "name": "Status", "kind": "choice", "value": "Reading", "option_id": "019b…" },
+  { "id": "019b…", "name": "Rating", "kind": "rating", "value": null }
+]
+```
+
+A plain note has `"type": null` and `"properties": []`. Kinds are `text` (one line, up to 500 characters), `number`, `date` (`YYYY-MM-DD`), `choice` (its `value` is the option's label) and `rating` (1 to 5). More kinds may be added, so ignore ones you don't know.
+
+To set them, send `type` (a type's id or name, or `null` to remove it; the values stay in the note) and `properties` (an object keyed by property name or id, `null` clearing one) on `POST /notes` or `PATCH /notes/{id}`. A choice takes its label or option id, a rating `0` to clear. A type must be one of the note owner's; a bad value is `400` naming the property and nothing is written. Add only keys can set them on a note they create, never on an existing one. Types themselves are made in the app, not through the API. A key limited to a notebook sees only the types in use on notes inside it.
 
 ## Editing without overwriting people
 
