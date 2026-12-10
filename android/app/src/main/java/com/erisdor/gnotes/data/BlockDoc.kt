@@ -259,6 +259,8 @@ data class BlockDoc(val blocks: List<Blk>, val tail: String = "") {
     companion object {
         private val ids = AtomicLong(1)
         fun nextId() = ids.getAndIncrement()
+        /** True when [text] starts with a mark that turns a paragraph into a list line, heading or quote. */
+        fun hasMark(text: String) = SHORTCUT.containsMatchIn(text)
         private val SHORTCUT = Regex("^(?:#{1,6} |[-*+] \\[[ xX]] |\\[ ?] |[-*+] |\\d{1,3}[.)] |> )")
 
         fun newBlock(kind: BKind, sep: String, head: String, body: String, level: Int = 0, foot: String = "") =
