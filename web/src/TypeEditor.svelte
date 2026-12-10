@@ -19,6 +19,7 @@
     options: { id?: string; label: string; style: OptStyle }[];
     unit: string;
     unit_before: boolean;
+    multi: boolean;
   }
   // svelte-ignore state_referenced_locally
   const seed = (): Draft[] =>
@@ -29,6 +30,7 @@
       options: (p.options ?? []).map((o) => ({ ...o })),
       unit: p.unit ?? "",
       unit_before: p.unit_before ?? false,
+      multi: p.multi ?? false,
     }));
   // svelte-ignore state_referenced_locally
   let name = $state(type?.name ?? "");
@@ -37,12 +39,12 @@
   let draft = $state<Draft[]>(seed());
   let busy = $state(false);
   let error = $state("");
-  const kinds: PropKind[] = ["text", "number", "date", "choice", "rating"];
+  const kinds: PropKind[] = ["text", "number", "date", "choice", "rating", "link"];
   const styles: OptStyle[] = ["plain", "accent", "strong"];
   const offline = $derived(app.status !== "online");
 
   function addProp() {
-    draft.push({ name: "", kind: "text", options: [], unit: "", unit_before: false });
+    draft.push({ name: "", kind: "text", options: [], unit: "", unit_before: false, multi: false });
   }
   function move(i: number, d: number) {
     const j = i + d;
@@ -67,6 +69,7 @@
         const out: PropIn = { name: p.name.trim(), kind: p.kind };
         if (p.id) out.id = p.id;
         if (p.kind === "choice") out.options = p.options.map((o) => ({ ...(o.id ? { id: o.id } : {}), label: o.label.trim(), style: o.style }));
+        if (p.kind === "link" && !p.id) out.multi = p.multi;
         if (p.kind === "number") {
           out.unit = p.unit.trim();
           out.unit_before = p.unit_before;
@@ -144,6 +147,14 @@
               <input class="unit" bind:value={p.unit} maxlength="8" placeholder="Unit (min, $)" aria-label="Unit" />
               <label class="check"><input type="checkbox" bind:checked={p.unit_before} />Before the number</label>
             </div>
+          {:else if p.kind === "link"}
+            <div class="line sub-line">
+              {#if p.id}
+                <span class="dim kindname">{p.multi ? "A list of notes" : "One note"}</span>
+              {:else}
+                <label class="check"><input type="checkbox" bind:checked={p.multi} />More than one</label>
+              {/if}
+            </div>
           {:else if p.kind === "choice"}
             <ul class="opts">
               {#each p.options as o, j (j)}
@@ -178,19 +189,19 @@
   .form {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--space-md);
   }
   .field {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-2xs);
   }
   .field input,
   .pname,
   .unit,
   select {
     min-height: 36px;
-    padding: 0 10px;
+    padding: 0 var(--space-md);
     border: none;
     border-radius: var(--radius-sm);
     background: var(--entry-bg);
@@ -198,7 +209,7 @@
     font: inherit;
   }
   .sub {
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   .dim {
     color: var(--dim-fg);
@@ -206,15 +217,15 @@
   .icons {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: var(--space-xs);
   }
   .iconpick.on {
     background: var(--accent-soft);
     color: var(--accent);
   }
   .cap {
-    margin: 8px 0 0;
-    font-size: 12px;
+    margin: var(--space-md) 0 0;
+    font-size: var(--text-xs);
     font-weight: 800;
     color: var(--dim-fg);
   }
@@ -225,10 +236,10 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--space-sm);
   }
   .prow {
-    padding: 8px;
+    padding: var(--space-md);
     border-radius: var(--radius);
     background: var(--card-bg);
     box-shadow: var(--shadow-sm);
@@ -236,20 +247,20 @@
   .line {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-sm);
   }
   .pname {
     flex: 1;
     min-width: 0;
   }
   .kindname {
-    font-size: 13px;
+    font-size: var(--text-sm);
     min-width: 56px;
   }
   .sub-line,
   .opts {
-    margin-top: 6px;
-    padding-left: 20px;
+    margin-top: var(--space-sm);
+    padding-left: var(--space-xl);
   }
   .unit {
     width: 130px;
@@ -257,18 +268,18 @@
   .check {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    font-size: 13px;
+    gap: var(--space-sm);
+    font-size: var(--text-sm);
   }
   .addopt,
   .addprop {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-md);
     align-self: flex-start;
   }
   .error {
     color: var(--destructive);
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
 </style>

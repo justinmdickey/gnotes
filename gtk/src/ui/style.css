@@ -165,3 +165,98 @@
   font-weight: normal;
   padding: 4px 12px;
 }
+
+/* Typed notes: the type chip, the property grid and its pills (docs/design 6.3). Values are tokens. */
+.props-panel {
+  margin-bottom: var(--gnotes-space-xs);
+}
+
+.type-chip {
+  padding: var(--gnotes-space-2xs) var(--gnotes-space-md);
+  min-height: 0;
+  border-radius: var(--gnotes-radius-pill);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.props-grid {
+  margin-top: var(--gnotes-space-xs);
+}
+
+.props-grid .prop-row {
+  min-height: 34px;
+  padding: 0;
+}
+
+.props-grid .prop-button,
+.props-grid .prop-entry {
+  min-height: 30px;
+  padding: 0 var(--gnotes-space-sm);
+}
+
+.props-grid .add-property {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+/* A choice value is a pill in one of three styles. */
+.status-pill {
+  padding: var(--gnotes-space-2xs) var(--gnotes-space-lg);
+  border-radius: var(--gnotes-radius-pill);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.pill-plain {
+  background: alpha(@window_fg_color, 0.08);
+}
+
+.pill-accent {
+  background: var(--gnotes-accent-soft);
+  color: @accent_color;
+}
+
+.pill-strong {
+  background: @window_fg_color;
+  color: @view_bg_color;
+}
+
+/* A link property's note chips. */
+.link-chip {
+  min-height: 28px;
+  border-radius: var(--gnotes-radius-pill);
+  background: alpha(@window_fg_color, 0.08);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.link-chip button.link-open {
+  padding: 0 var(--gnotes-space-md);
+  min-height: 28px;
+  border-radius: var(--gnotes-radius-pill);
+  font-weight: 600;
+}
+
+.link-chip button.circular {
+  min-height: 24px;
+  min-width: 24px;
+  margin-right: var(--gnotes-space-2xs);
+}
+
+.link-chip.dim-label {
+  padding: 0 var(--gnotes-space-md);
+}
+
+.relations-title {
+  font-size: 0.875rem;
+}
+
+.relations-group {
+  font-size: 0.875rem;
+  font-weight: 600;
+  margin-top: var(--gnotes-space-sm);
+}
+
+.relations-row label {
+  font-weight: 400;
+}

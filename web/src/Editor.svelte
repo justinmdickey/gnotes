@@ -9,7 +9,7 @@
   import { EphemeralStore, LoroDoc, UndoManager, type VersionVector } from "loro-crdt";
   import { LoroExtensions } from "loro-codemirror";
   import { cursorKey, others, presence, userKey } from "./lib/presence";
-  import { api, type Backlink, type Role } from "./lib/api";
+  import { api, type RelationGroup, type Backlink, type Role } from "./lib/api";
   import { activeFormats, deleteKeymap, formatKeymap, type Block, type Inline } from "./lib/format";
   import Icon from "./lib/Icon.svelte";
   import { codeBlocks } from "./lib/codeBlocks";
@@ -210,7 +210,9 @@
       // Made to hold a memo or photos (the tab bar's long-press menu): start on that instead of typing.
       const add = app.freshAdd;
       const insert = app.freshInsert;
-      app.freshNote = app.freshAdd = app.freshInsert = null;
+      // The notebook's default type goes into the new doc here, so it also works offline.
+      if (app.freshType) setType(doc, app.freshType);
+      app.freshNote = app.freshAdd = app.freshInsert = app.freshType = null;
       if (add === "memo") startRecording();
       else if (add && view) void withBusy(() => addImages(view!, ownId, add, true));
       else if (insert && view) {
@@ -237,6 +239,27 @@
     api
       .backlinks(noteId)
       .then((list) => !stale && (backlinks = list))
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  });
+
+  // The reverse side of link properties: notes whose Belongs to (and the like) points here. Refetched
+  // when the tree or another note's properties change.
+  let relations = $state<RelationGroup[]>([]);
+  $effect.pre(() => {
+    void noteId;
+    relations = [];
+  });
+  $effect(() => {
+    void app.tree;
+    void app.propsTick;
+    if (!loaded || lost) return;
+    let stale = false;
+    api
+      .relations(noteId)
+      .then((list) => !stale && (relations = list))
       .catch(() => {});
     return () => {
       stale = true;
@@ -586,7 +609,7 @@
             if (u.docChanged || u.selectionSet) ({ block, inline } = activeFormats(u.state));
             if (u.docChanged) refreshHistory();
           }),
-          propGrid(PropGrid, { doc, state: propState }),
+          propGrid(PropGrid, { doc, noteId: ownId, state: propState }),
           LoroExtensions(doc, undefined, undoManager, (d) => d.getText("body")),
           presence(doc, ephemeral, { id: app.user!.id, name: app.user!.display_name, colorClassName: colorFor(app.user!.id) }, (d) => d.getText("body")),
         ],
@@ -920,6 +943,23 @@
         class:can-read={canEdit && app.features.photo_text}
         class:can-transcribe={canEdit && app.features.transcription}
         bind:this={parent}></div>
+      {#if loaded && !lost && relations.length}
+        <!-- Notes whose link properties point here, one group per type and property. -->
+        <div class="backlinks relations">
+          <div class="backlinks-head dim"><Icon name="link" size={14} /><span>Linked by Property</span></div>
+          {#each relations as g (g.type_id + g.prop_id)}
+            <div class="relation-group dim">{g.type_name} · {g.prop_name}</div>
+            {#each g.notes as link (link.id)}
+              <button class="backlink" title="Open {link.title || "New Note"}" onclick={(e) => (e.stopPropagation(), openNote(link.id))}>
+                <span class="backlink-title">{link.title || "New Note"}</span>
+                {#if link.notebook_id}
+                  <span class="dim backlink-notebook">{app.tree.notebooks.find((n) => n.id === link.notebook_id)?.name ?? ""}</span>
+                {/if}
+              </button>
+            {/each}
+          {/each}
+        </div>
+      {/if}
       {#if loaded && !lost && backlinks.length}
         <!-- The notes that link here with [[this note's title]]; a tap opens the note it names. -->
         <div class="backlinks">
@@ -988,6 +1028,7 @@
 {#if picking}
   <TypePicker
     current={propState.props.type_id}
+    notebook={note?.notebook_id}
     isOwner={note?.role === "owner"}
     onpick={(id) => setType(doc, id)}
     onclose={() => (picking = false)}
@@ -1611,6 +1652,15 @@
   .backlink:hover {
     background: var(--accent-soft);
     color: var(--accent);
+  }
+
+  .relations {
+    padding-bottom: 0;
+  }
+  .relation-group {
+    margin: 6px 0 0;
+    font-size: var(--text-sm);
+    font-weight: 600;
   }
 
   .backlink-title {

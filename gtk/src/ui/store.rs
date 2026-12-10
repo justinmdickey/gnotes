@@ -69,6 +69,7 @@ pub struct Store {
     /// Note types, kept beside the tree and on this computer.
     pub types: RefCell<Vec<NoteType>>,
     types_watchers: RefCell<Vec<Watcher>>,
+    props_watchers: RefCell<Vec<Watcher>>,
     pub status: Cell<Status>,
     notes: RefCell<HashMap<String, Rc<dyn NoteHandler>>>,
     tree_watchers: RefCell<Vec<Watcher>>,
@@ -91,6 +92,8 @@ pub struct Store {
     saved: RefCell<HashMap<String, Saved>>,
     /// Notes this client just made, known to be empty, so they can be typed in before the server answers.
     fresh: RefCell<std::collections::HashSet<String>>,
+    /// The type a note made here starts with (its notebook's default), until its editor writes it into the doc.
+    fresh_type: RefCell<std::collections::HashMap<String, String>>,
 }
 
 impl Store {
@@ -116,6 +119,7 @@ impl Store {
             tree: RefCell::new(tree),
             types: RefCell::new(types),
             types_watchers: Default::default(),
+            props_watchers: Default::default(),
             status: Cell::new(Status::Connecting),
             notes: Default::default(),
             tree_watchers: Default::default(),
@@ -130,6 +134,7 @@ impl Store {
             save_again: Cell::new(false),
             saved: Default::default(),
             fresh: Default::default(),
+            fresh_type: Default::default(),
         });
         store.refresh_features();
         store.refresh_types();
@@ -176,6 +181,11 @@ impl Store {
                 notify(&store.features_watchers);
             }
         });
+    }
+
+    /// Calls `f` when some note's type or values change, until it returns false.
+    pub fn on_props(&self, f: impl Fn() -> bool + 'static) {
+        self.props_watchers.borrow_mut().push(Rc::new(f));
     }
 
     /// Calls `f` when the note types change, until it returns false.
@@ -251,6 +261,7 @@ impl Store {
             Event::TreeChanged => self.refresh_tree(),
             Event::TasksChanged => notify(&self.tasks_watchers),
             Event::TypesChanged => self.refresh_types(),
+            Event::PropsChanged => notify(&self.props_watchers),
             Event::MeChanged => {
                 let (store, api) = (self.clone(), self.api.clone());
                 glib::spawn_future_local(async move {
@@ -346,6 +357,17 @@ impl Store {
     /// Whether this client just made the note (once: the answer is used up).
     pub fn take_fresh(&self, id: &str) -> bool {
         self.fresh.borrow_mut().remove(id)
+    }
+
+    /// The type a note this client just made should start with, once.
+    pub fn take_fresh_type(&self, id: &str) -> Option<String> {
+        self.fresh_type.borrow_mut().remove(id)
+    }
+
+    /// The type new notes in a notebook start with, when it has one that still exists.
+    pub fn default_type_of(&self, notebook: &str) -> Option<String> {
+        let id = self.tree.borrow().notebooks.iter().find(|n| n.id == notebook)?.default_type_id.clone()?;
+        self.type_by_id(&id).filter(|t| !t.deleted).map(|t| t.id)
     }
 
     pub fn is_queued(&self, id: &str) -> bool {
@@ -537,6 +559,10 @@ impl Store {
             }
         }
         self.fresh.borrow_mut().insert(id.clone());
+        let default = notebook_id.as_deref().and_then(|nb| self.default_type_of(nb));
+        if let Some(t) = default {
+            self.fresh_type.borrow_mut().insert(id.clone(), t);
+        }
         let note = placeholder(&id, notebook_id, &self.user());
         self.tree.borrow_mut().notes.push(note);
         self.tree_changed();
@@ -722,6 +748,8 @@ mod tests {
             updated_at: 0,
             shared: false,
             shared_with: Vec::new(),
+            default_type_id: None,
+            owner_id: String::new(),
         }
     }
 

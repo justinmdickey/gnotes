@@ -96,6 +96,22 @@ pub fn run() -> gtk::glib::ExitCode {
         install_icon();
         shot::force_style();
         gtk::Window::set_default_icon_name(APP_ID);
+        // The design tokens first (docs/design), then the dark values while the theme is dark, then ours.
+        let display = gtk::gdk::Display::default().expect("display");
+        let tokens = gtk::CssProvider::new();
+        tokens.load_from_string(include_str!("tokens.css"));
+        gtk::style_context_add_provider_for_display(&display, &tokens, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+        let dark = gtk::CssProvider::new();
+        dark.load_from_string(include_str!("tokens-dark.css"));
+        let follow = move |manager: &adw::StyleManager| {
+            let display = gtk::gdk::Display::default().expect("display");
+            gtk::style_context_remove_provider_for_display(&display, &dark);
+            if manager.is_dark() {
+                gtk::style_context_add_provider_for_display(&display, &dark, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+            }
+        };
+        follow(&adw::StyleManager::default());
+        adw::StyleManager::default().connect_dark_notify(follow);
         let css = gtk::CssProvider::new();
         css.load_from_string(include_str!("style.css"));
         gtk::style_context_add_provider_for_display(

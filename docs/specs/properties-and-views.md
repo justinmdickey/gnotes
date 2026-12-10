@@ -686,6 +686,11 @@ Each is S. Android refreshes a note's properties when it opens the note and afte
 - **Phase 1, GTK date entry.** A date is typed as `YYYY-MM-DD` in a popover with Today and Clear, not picked from a calendar.
 - **Phase 1, move to a server.** GTK's Move to a Server copies the notes' types with their ids before the notes, so a note's `props` map still points at them.
 - **Phase 1, the cursor e2e flake.** The web e2e check on a remote cursor read its position before the other client's end-of-document presence had arrived, so it compared against a stale rectangle under load. It now waits until the cursor has reached the document end. It was a test race, not a product bug.
+- **Phase 2, starter types.** Car service now ships too (Belongs to link, Date, Odometer, Cost, Next due), so the server makes four starters.
+- **Phase 2, a default type a sharee cannot use.** `POST /v1/notes` falls back to a note with no type when the notebook's default is not usable by the creator, rather than failing the create.
+- **Phase 2, multi is fixed once made.** A link property's "More than one" setting is chosen when the property is added; changing it later answers `400`, since a single id and a list cannot be converted safely.
+- **Phase 2, GTK Linked by Property.** GTK has no Linked From list, so the reverse list is a quiet capped-height block under the text, hidden while nothing points at the note, refetched when the tree or a property changes.
+- **Phase 2, design tokens.** The GTK stylesheet now loads the generated token files (dark values while the theme is dark) and gives `type-chip`, `props-grid`, `status-pill` and `pill-*` real rules; choice values are pills. The web typed-note components use the type, space and radius tokens, and the strong pill uses `fg` on `view-bg`, so it turns in dark mode.
 
 ## Phases and effort
 

@@ -287,6 +287,10 @@ async function seed(page) {
     const typed = (body) => fetch("/api/v1/notes", { method: "POST", headers: { ...json, authorization: `Bearer ${coding}` }, body: JSON.stringify(body) });
     await typed({ notebook_id: nb("Personal"), text: "# The Overstory\n\nNine strangers, each summoned by trees.", type: "Book", properties: { Author: "Richard Powers", Status: "Reading", Rating: 4, Started: "2026-11-12" } });
     await typed({ notebook_id: nb("Kitchen"), text: "# Shakshuka\n\nSimmer the tomatoes, then the eggs.", type: "Recipe", properties: { Time: 25, Serves: 4, Source: "Grandma", "Last made": "2026-11-30" } });
+    // A car and a service that points at it, for the relationship screens.
+    const carRes = await typed({ notebook_id: nb("Personal"), text: "# Audi TT\n\nThe daily." });
+    const car = await carRes.json().catch(() => ({}));
+    await typed({ notebook_id: nb("Personal"), text: "# Timing belt and water pump\n\nDone at the garage.", type: "Car service", properties: { Date: "2026-11-20", Odometer: 84200, Cost: 640, "Belongs to": car.id ?? null } });
     const hermes = await make("Hermes", "add", nb("Kitchen"));
     await make("Recipe clipper", "add", nb("Kitchen"));
     await make("Kitchen display", "read", nb("Kitchen"));

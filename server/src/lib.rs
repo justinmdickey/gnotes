@@ -220,6 +220,7 @@ pub fn router(state: AppState) -> Router {
         .route("/notes/{id}", patch(tree::update_note).delete(tree::delete_note))
         .route("/notes/{id}/pin", axum::routing::put(tree::set_pin))
         .route("/notes/{id}/backlinks", get(tree::backlinks))
+        .route("/notes/{id}/relations", get(types::relations_api))
         .route("/notes/{id}/shares", get(shares::list_note_shares))
         .route("/trash", get(tree::get_trash).delete(tree::empty_trash))
         .route("/trash/{kind}/{id}", axum::routing::delete(tree::delete_forever))

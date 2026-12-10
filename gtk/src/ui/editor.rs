@@ -72,6 +72,9 @@ pub struct Editor {
     banner: adw::Banner,
     /// The type chip and property grid above the text.
     props_panel: Rc<super::props::Panel>,
+    /// "Linked by Property": notes whose link properties point here, under the text.
+    relations_box: gtk::Box,
+    relations_last: RefCell<Vec<crate::api::RelationGroup>>,
     undo_button: gtk::Button,
     redo_button: gtk::Button,
     format_bar: gtk::Widget,
@@ -411,6 +414,16 @@ impl Editor {
         let note_box = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
         note_box.append(&props_clamp);
         note_box.append(&overlay);
+        // Under the text, quiet, and hidden while nothing points here.
+        let relations_box = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).build();
+        let relations_scroll = gtk::ScrolledWindow::builder()
+            .child(&adw::Clamp::builder().maximum_size(700).tightening_threshold(600).child(&relations_box).margin_start(18).margin_end(18).margin_top(8).margin_bottom(8).build())
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .max_content_height(150)
+            .visible(false)
+            .build();
+        note_box.append(&relations_scroll);
         views.add_titled_with_icon(&note_box, Some("note"), "Note", "accessories-text-editor-symbolic");
         views.add_titled_with_icon(&summary.page, Some("summary"), "Summary", "starred-symbolic");
         toolbar.set_content(Some(&views));
@@ -459,6 +472,8 @@ impl Editor {
             peers_box,
             banner,
             props_panel: props_panel.clone(),
+            relations_box: relations_box.clone(),
+            relations_last: RefCell::new(Vec::new()),
             undo_button: undo_button.clone(),
             redo_button: redo_button.clone(),
             format_bar: bar_scroll.upcast(),
@@ -517,18 +532,42 @@ impl Editor {
         editor.doc.replace(doc);
         editor.apply(changes);
         editor.take_outbox();
+        // A note made in a notebook with a default type starts with it, written into the doc here so
+        // it syncs later when offline.
+        if editor.fresh.get()
+            && let Some(t) = store.take_fresh_type(id)
+        {
+            editor.set_type(Some(&t));
+        }
         editor.color_tags();
         editor.restyle();
         editor.show_title();
         editor.refresh_editable();
         editor.refresh_history();
         editor.refresh_props();
+        editor.refresh_relations();
 
         {
             let weak = Rc::downgrade(&editor);
             store.on_types(move || match weak.upgrade() {
                 Some(e) if !e.closed.get() => {
                     e.refresh_props();
+                    true
+                }
+                _ => false,
+            });
+            let weak = Rc::downgrade(&editor);
+            store.on_tree(move || match weak.upgrade() {
+                Some(e) if !e.closed.get() => {
+                    e.refresh_relations();
+                    true
+                }
+                _ => false,
+            });
+            let weak = Rc::downgrade(&editor);
+            store.on_props(move || match weak.upgrade() {
+                Some(e) if !e.closed.get() => {
+                    e.refresh_relations();
                     true
                 }
                 _ => false,
@@ -709,7 +748,20 @@ impl Editor {
         let props = self.doc.borrow().props();
         let all = self.store.types.borrow().clone();
         let ty = props.type_id.as_deref().and_then(|id| all.iter().find(|t| t.id == id && !t.deleted).cloned());
-        let shown = Shown { ty, all, props, can_edit: self.can_edit(), online: self.store.status.get() == crate::sync::Status::Online };
+        // Titles for the notes a link points at that are in the tree; the rest read as unavailable.
+        let titles: Vec<(String, String)> = {
+            let tree = self.store.tree.borrow();
+            let mut linked: Vec<&String> = Vec::new();
+            for v in props.values.values() {
+                match v {
+                    crate::note::PropValue::Text(s) => linked.push(s),
+                    crate::note::PropValue::List(l) => linked.extend(l),
+                    _ => {}
+                }
+            }
+            tree.notes.iter().filter(|n| linked.contains(&&n.id)).map(|n| (n.id.clone(), n.title.clone())).collect()
+        };
+        let shown = Shown { ty, all, props, can_edit: self.can_edit(), online: self.store.status.get() == crate::sync::Status::Online, titles };
         let weak = self.me.clone();
         let set_value: Rc<dyn Fn(&str, Option<crate::note::PropValue>)> = Rc::new({
             let weak = weak.clone();
@@ -727,21 +779,96 @@ impl Editor {
             {
                 let current = e.doc.borrow().props().type_id;
                 let w = e.me.clone();
-                super::types::pick(&main, current, move |id| {
+                super::types::pick(&main, current, e.store.note(&e.id).and_then(|n| n.notebook_id), move |id| {
                     if let Some(e) = w.upgrade() {
                         e.set_type(id.as_deref());
                     }
                 });
             }
         });
-        self.props_panel.show(shown, &Hooks { main, set_value, pick });
+        let open_note: Rc<dyn Fn(&str)> = Rc::new({
+            let main = self.main.clone();
+            move |id| {
+                if let Some(m) = main.upgrade() {
+                    m.open_note(id, false);
+                }
+            }
+        });
+        let link: Rc<dyn Fn(&crate::api::PropDef)> = Rc::new({
+            let (weak, main) = (self.me.clone(), self.main.clone());
+            move |p| {
+                let (Some(e), Some(m)) = (weak.upgrade(), main.upgrade()) else { return };
+                let current = match e.doc.borrow().props().values.get(&p.id) {
+                    Some(crate::note::PropValue::Text(s)) => vec![s.clone()],
+                    Some(crate::note::PropValue::List(l)) => l.clone(),
+                    _ => vec![],
+                };
+                let (w, p) = (e.me.clone(), p.clone());
+                super::props::link_picker(&m, &e.id, current.clone(), move |id| {
+                    if let Some(e) = w.upgrade() {
+                        let mut ids = current.clone();
+                        ids.push(id.clone());
+                        e.set_prop(&p.id, Some(if p.multi { crate::note::PropValue::List(ids) } else { crate::note::PropValue::Text(id) }));
+                    }
+                });
+            }
+        });
+        self.props_panel.show(shown, &Hooks { main, set_value, pick, open_note, link });
+    }
+
+    /// Refetches the notes whose link properties point at this one and redraws "Linked by Property".
+    fn refresh_relations(&self) {
+        let (weak, id) = (self.me.clone(), self.id.clone());
+        let api = self.store.api.clone();
+        glib::spawn_future_local(async move {
+            let found = crate::bg(async move { api.relations(&id).await }).await;
+            let Some(e) = weak.upgrade().filter(|e| !e.closed.get()) else { return };
+            let Ok(groups) = found else { return };
+            if *e.relations_last.borrow() == groups {
+                return;
+            }
+            while let Some(c) = e.relations_box.first_child() {
+                e.relations_box.remove(&c);
+            }
+            if !groups.is_empty() {
+                let head = gtk::Box::builder().spacing(6).build();
+                head.append(&gtk::Image::from_icon_name("insert-link-symbolic"));
+                head.append(&gtk::Label::builder().label("Linked by Property").css_classes(["dim-label", "relations-title"]).build());
+                e.relations_box.append(&head);
+                for g in &groups {
+                    e.relations_box.append(&gtk::Label::builder().label(format!("{} · {}", g.type_name, g.prop_name)).xalign(0.0).css_classes(["dim-label", "relations-group"]).build());
+                    for n in &g.notes {
+                        let title = if n.title.is_empty() { "New Note" } else { n.title.as_str() };
+                        let b = gtk::Button::builder().css_classes(["flat", "relations-row"]).halign(gtk::Align::Start).build();
+                        b.set_child(Some(&gtk::Label::builder().label(title).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build()));
+                        let (main, nid) = (e.main.clone(), n.id.clone());
+                        b.connect_clicked(move |_| {
+                            if let Some(m) = main.upgrade() {
+                                m.open_note(&nid, false);
+                            }
+                        });
+                        e.relations_box.append(&b);
+                    }
+                }
+            }
+            if let Some(scroll) = e.relations_box.ancestor(gtk::ScrolledWindow::static_type()) {
+                scroll.set_visible(!groups.is_empty());
+            }
+            e.relations_last.replace(groups);
+        });
+    }
+
+    /// What "Linked by Property" lists, as "Type · Property: Title", for driven runs.
+    pub fn relations_shown(&self) -> Vec<String> {
+        self.relations_last.borrow().iter().flat_map(|g| g.notes.iter().map(move |n| format!("{} · {}: {}", g.type_name, g.prop_name, n.title))).collect()
     }
 
     pub fn open_type_picker(&self) {
         if let Some(main) = self.main.upgrade() {
             let w = self.me.clone();
             let current = self.doc.borrow().props().type_id;
-            super::types::pick(&main, current, move |id| {
+            let notebook = self.store.note(&self.id).and_then(|n| n.notebook_id);
+            super::types::pick(&main, current, notebook, move |id| {
                 if let Some(e) = w.upgrade() {
                     e.set_type(id.as_deref());
                 }

@@ -49,7 +49,8 @@ Edits a key makes show in the note's History as "Added by agent key '<name>'", a
 | `GET /me` | Who the key acts as, and its key: `name`, `scope` (`read`, `add` or `write`) and `notebook_id` (`null` for all notes); `user.daily_notebook_id` is the notebook the person picked for Today (`null` when unset, or outside the key's notebook) |
 | `GET /notebooks` | Notebooks you can see, A–Z |
 | `POST /notebooks` | Make a notebook: `{ "name", "parent_id"? }` |
-| `PATCH /notebooks/{id}` | Rename a notebook, move it, or both: `{ "name"?, "parent_id"? }` |
+| `PATCH /notebooks/{id}` | Rename a notebook, move it, or both: `{ "name"?, "parent_id"? }`. `default_type_id` (the owner only; one of their live types, or `null`) sets the type new notes in it start with; `/tree` notebooks carry it |
+| `GET /notes/{id}/relations` | Notes you can see whose link properties point at this one, grouped: `{ "groups": [{ "type_id", "type_name", "prop_id", "prop_name", "notes": [{ "id", "title", "notebook_id", "updated_at" }] }] }` |
 | `GET /types` | The note types you can see: yours, and other people's that a note you can see uses. Each has `id`, `owner`, `name`, `icon`, `updated_at`, `deleted`, `note_count`, `properties` and `removed_properties` (see "Typed notes") |
 | `GET /notes` | Notes you can see, newest change first. Query: `notebook_id`, `type_id`, `limit` (100, max 1000). Each has `type_id` (`null` for a plain note) |
 | `POST /notes` | Make a note: `{ "notebook_id"?, "text"?, "type"?, "properties"? }` |
@@ -103,9 +104,9 @@ A note can have a type (Book, Recipe), a named list of properties the person mad
 ]
 ```
 
-A plain note has `"type": null` and `"properties": []`. Kinds are `text` (one line, up to 500 characters), `number`, `date` (`YYYY-MM-DD`), `choice` (its `value` is the option's label) and `rating` (1 to 5). More kinds may be added, so ignore ones you don't know.
+A plain note has `"type": null` and `"properties": []`. Kinds are `text` (one line, up to 500 characters), `number`, `date` (`YYYY-MM-DD`), `choice` (its `value` is the option's label) and `rating` (1 to 5). `link` points at another note (add `"multi": true` on the property for a list): its `value` is `{ "id", "title" }`, or a list of those; targets you can't see, or that are in the trash, are left out. More kinds may be added, so ignore ones you don't know.
 
-To set them, send `type` (a type's id or name, or `null` to remove it; the values stay in the note) and `properties` (an object keyed by property name or id, `null` clearing one) on `POST /notes` or `PATCH /notes/{id}`. A choice takes its label or option id, a rating `0` to clear. A type must be one of the note owner's; a bad value is `400` naming the property and nothing is written. Add only keys can set them on a note they create, never on an existing one. Types themselves are made in the app, not through the API. A key limited to a notebook sees only the types in use on notes inside it.
+To set them, send `type` (a type's id or name, or `null` to remove it; the values stay in the note) and `properties` (an object keyed by property name or id, `null` clearing one) on `POST /notes` or `PATCH /notes/{id}`. A choice takes its label or option id, a rating `0` to clear. A type must be one of the note owner's; a bad value is `400` naming the property and nothing is written. Add only keys can set them on a note they create, never on an existing one. A link takes a note id (a list of ids for a multi link, at most 50, no repeats) of a note you can see, never the note itself. `GET /notes/{id}/relations` lists the reverse side. `POST /notes` in a notebook with a default type applies it when the request names no `type`. Types themselves are made in the app, not through the API. A key limited to a notebook sees only the types in use on notes inside it.
 
 ## Editing without overwriting people
 
