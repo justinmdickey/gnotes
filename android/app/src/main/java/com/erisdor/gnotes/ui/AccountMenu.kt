@@ -2,7 +2,6 @@ package com.erisdor.gnotes.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -24,7 +23,7 @@ fun AccountMenu(
     val updateState by updates.state.collectAsState()
     Box {
         HeaderIcon("more", "More") { menu = true }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, containerColor = Gnotes.colors.popoverBg) {
+        GMenu(expanded = menu, onDismissRequest = { menu = false }) {
             extra { menu = false }
             DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onSettings() })
             DropdownMenuItem(

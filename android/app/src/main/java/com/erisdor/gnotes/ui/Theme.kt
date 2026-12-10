@@ -62,7 +62,7 @@ private val Adwaita = GnotesTokens.Dark.run {
 /** OLED: pure black with the design system's dark neutrals (surface #0e0e0e, raised #141414, hairline #1a1a1a, track #262626, text #f2f2f2 / #a6a6a6 / #8c8c8c). */
 private val Oled = GnotesTokens.Dark.run {
     GnotesColors(
-        windowBg = Color.Black, viewBg = Color.Black, sidebarBg = Color(0xFF0E0E0E), headerbarBg = Color.Black, dialogBg = Color(0xFF141414), popoverBg = Color(0xFF141414),
+        windowBg = Color.Black, viewBg = Color.Black, sidebarBg = Color(0xFF0E0E0E), headerbarBg = Color.Black, dialogBg = Color(0xFF1C1C1E), popoverBg = Color(0xFF1C1C1E),
         cardBg = Color(0xFF141414), fg = Color(0xFFF2F2F2), dimFg = Color(0xFFA6A6A6), border = Color(0xFF262626), hover = hover, active = active,
         buttonBg = Color(0xFF141414), entryBg = Color(0xFF141414), scrim = scrim,
         accent = ADWAITA_ACCENT_TEXT, accentBg = accentBg, accentFg = accentFg, accentSoft = accentSoft, destructive = Color(0xFFCF6679), destructiveBg = destructiveBg,

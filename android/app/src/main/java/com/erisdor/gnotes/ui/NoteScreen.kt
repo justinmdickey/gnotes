@@ -165,7 +165,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                 actions = {
                     Box {
                         IconButton(onClick = { menu = true }) { GIconView("more", desc = "More") }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        GMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             // The same list in the same order as the web and the Linux app (6.3).
                             @Composable fun item(icon: String, label: String, onClick: () -> Unit) =
                                 DropdownMenuItem(text = { Text(label) }, leadingIcon = { GIconView(icon, tint = Gnotes.colors.dimFg, size = 20) }, onClick = { menu = false; onClick() })

@@ -211,7 +211,7 @@ fun ViewScreen(container: AppContainer, id: String) {
                         ) { GIconView("compose", tint = c.accentFg, size = 22) }
                         Box {
                             IconButton(onClick = { moreMenu = true }) { GIconView("more", desc = "View menu") }
-                            DropdownMenu(moreMenu, { moreMenu = false }) {
+                            GMenu(moreMenu, { moreMenu = false }) {
                                 if (!isNew) DropdownMenuItem(text = { Text("Rename…") }, leadingIcon = { GIconView("rename", size = 20) }, onClick = { moreMenu = false; naming = "rename" })
                                 if (!board) DropdownMenuItem(text = { Text("Columns…") }, leadingIcon = { GIconView("table", size = 20) }, onClick = { moreMenu = false; columnsOpen = true })
                                 if (!isNew) DropdownMenuItem(text = { Text("Delete view", color = c.destructive) }, leadingIcon = { GIconView("trash", tint = c.destructive, size = 20) }, onClick = { moreMenu = false; deleting = true })
@@ -256,7 +256,7 @@ fun ViewScreen(container: AppContainer, id: String) {
                                 val sortChip: @Composable () -> Unit = {
                                     Box {
                                         ViewChip({ sortMenu = true }) { ChipText(sentence("Sort:", ViewsLogic.sortLabel(q, fields))) }
-                                        DropdownMenu(sortMenu, { sortMenu = false }) {
+                                        GMenu(sortMenu, { sortMenu = false }) {
                                             val check: @Composable (Boolean) -> (@Composable () -> Unit)? = { on -> if (on) ({ GIconView("check", tint = c.accent, size = 18) }) else null }
                                             DropdownMenuItem(text = { Text(ViewsLogic.NEWEST) }, trailingIcon = check(q.sort.isEmpty()), onClick = { sortMenu = false; query = q.copy(sort = emptyList()) })
                                             ViewsLogic.sortable(fields).forEach { f ->
@@ -277,7 +277,7 @@ fun ViewScreen(container: AppContainer, id: String) {
                                                 if (type != null) GIconView(typeIconName(type.icon), size = 16)
                                                 ChipText(sentence("Type is", type?.name ?: "gone"))
                                             }
-                                            DropdownMenu(typeMenu, { typeMenu = false }) {
+                                            GMenu(typeMenu, { typeMenu = false }) {
                                                 allTypes.filter { !it.deleted }.forEach { t ->
                                                     DropdownMenuItem(
                                                         text = { Text(t.name) }, leadingIcon = { GIconView(typeIconName(t.icon), size = 18) },
@@ -301,7 +301,7 @@ fun ViewScreen(container: AppContainer, id: String) {
                                         }
                                         Box {
                                             ViewChip({ addMenu = true }, accent = true) { GIconView("plus", tint = c.accent, size = 14); Text("Filter", fontSize = GnotesTokens.Text.md, fontWeight = FontWeight.SemiBold) }
-                                            DropdownMenu(addMenu, { addMenu = false }) {
+                                            GMenu(addMenu, { addMenu = false }) {
                                                 fields.forEach { f -> DropdownMenuItem(text = { Text(f.name) }, onClick = { addMenu = false; openEditor(f.id, null) }) }
                                             }
                                         }
@@ -309,7 +309,7 @@ fun ViewScreen(container: AppContainer, id: String) {
                                             var groupMenu by remember { mutableStateOf(false) }
                                             Box {
                                                 ViewChip({ groupMenu = true }) { ChipText(sentence("Group by:", g.name)) }
-                                                DropdownMenu(groupMenu, { groupMenu = false }) {
+                                                GMenu(groupMenu, { groupMenu = false }) {
                                                     choiceProps.forEach { p ->
                                                         DropdownMenuItem(text = { Text(p.name) }, trailingIcon = if (p.id == g.id) ({ GIconView("check", tint = c.accent, size = 18) }) else null,
                                                             onClick = { groupMenu = false; layout = ViewsLogic.boardLayout(p.id) })

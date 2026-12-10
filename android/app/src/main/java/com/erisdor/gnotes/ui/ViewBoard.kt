@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -103,7 +102,7 @@ private fun BoardCardView(card: ViewsLogic.BoardCard, options: List<PropOption>,
         }
         if (movable) Box(Modifier.align(Alignment.TopEnd)) {
             Box(Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Card menu") { menu = true }.semantics { contentDescription = "Move ${card.title}" }, Alignment.Center) { GIconView("more", size = 20) }
-            DropdownMenu(menu, { menu = false }) {
+            GMenu(menu, { menu = false }) {
                 options.forEach { o ->
                     DropdownMenuItem(
                         text = { Text("Move to ${o.label}") }, trailingIcon = if (o.id == current) ({ GIconView("check", tint = c.accent, size = 18) }) else null,

@@ -165,3 +165,16 @@ class Pulling {
 
 @Composable
 fun rememberPulling() = remember { Pulling() }
+
+/**
+ * Every dropdown (⋮) menu in the app. Material's default container is the headerbar colour, which is pure black in OLED and
+ * hides the menu against the note, so it sits on the popover colour with a hairline edge (a shadow is invisible on black).
+ */
+@Composable
+fun GMenu(expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
+    DropdownMenu(
+        expanded = expanded, onDismissRequest = onDismissRequest, modifier = modifier,
+        shape = RoundedCornerShape(12.dp), containerColor = Gnotes.colors.popoverBg,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Gnotes.colors.border),
+        content = content,
+    )
