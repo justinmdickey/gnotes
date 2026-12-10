@@ -348,6 +348,18 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
                     let v = match p.kind.as_str() {
                         _ if value.is_empty() => None,
                         "number" | "rating" => value.parse().ok().map(PropValue::Number),
+                        // A link takes the titles of the notes it points at, separated by "|".
+                        "link" => {
+                            let ids: Vec<String> = value
+                                .split('|')
+                                .filter_map(|t| main.store.tree.borrow().notes.iter().find(|n| n.title == t.trim()).map(|n| n.id.clone()))
+                                .collect();
+                            match (p.multi, ids.is_empty()) {
+                                (_, true) => None,
+                                (true, false) => Some(PropValue::List(ids)),
+                                (false, false) => Some(PropValue::Text(ids[0].clone())),
+                            }
+                        }
                         "choice" => p.options.as_ref().and_then(|o| o.iter().find(|o| o.label == value)).map(|o| PropValue::Text(o.id.clone())),
                         _ => Some(PropValue::Text(value.to_owned())),
                     };
@@ -357,6 +369,8 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
         }
         "wait-type" => until(&format!("type chip {arg:?}"), || editor().is_some_and(|e| e.props_shown().0 == arg)).await,
         "wait-prop" => until(&format!("property row {arg:?}"), || editor().is_some_and(|e| e.props_shown().1.iter().any(|r| r == arg))).await,
+        "wait-related" => until(&format!("relation {arg:?}"), || editor().is_some_and(|e| e.relations_shown().iter().any(|r| r == arg))).await,
+        "wait-no-related" => until("no relations", || editor().is_some_and(|e| e.relations_shown().is_empty())).await,
         "wait-menu" => until("the menu", || editor().is_some_and(|e| e.menu_open())).await,
         "pick" => {
             if !editor().is_some_and(|e| e.pick_from_menu(arg)) {

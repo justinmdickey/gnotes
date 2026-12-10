@@ -38,11 +38,13 @@ fn kind_icon(kind: &str) -> &'static str {
         "date" => "x-office-calendar-symbolic",
         "choice" => "object-select-symbolic",
         "rating" => "starred-symbolic",
+        "link" => "insert-link-symbolic",
         _ => "format-justify-left-symbolic",
     }
 }
 
-pub const KINDS: [(&str, &str); 5] = [("text", "Text"), ("number", "Number"), ("date", "Date"), ("choice", "Choice"), ("rating", "Rating")];
+pub const KINDS: [(&str, &str); 6] =
+    [("text", "Text"), ("number", "Number"), ("date", "Date"), ("choice", "Choice"), ("rating", "Rating"), ("link", "Link to a note")];
 
 /// "25", "1,250", "2.5": whole numbers without decimals, others to at most two, with thousands separators.
 pub fn format_number(n: f64) -> String {
@@ -104,6 +106,9 @@ pub struct Shown {
     pub props: NoteProps,
     pub can_edit: bool,
     pub online: bool,
+    /// Titles of the notes the note's links point at that are in your tree; a target missing here is
+    /// trashed, deleted or not shared with you, and shows as unavailable.
+    pub titles: Vec<(String, String)>,
 }
 
 /// What the panel asks of the editor.
@@ -111,6 +116,10 @@ pub struct Hooks {
     pub main: Rc<Main>,
     pub set_value: Rc<dyn Fn(&str, Option<PropValue>)>,
     pub pick: Rc<dyn Fn()>,
+    /// Opens a note a link points at.
+    pub open_note: Rc<dyn Fn(&str)>,
+    /// Asks for a note to add to (or set as) the link property.
+    pub link: Rc<dyn Fn(&PropDef)>,
 }
 
 pub struct Panel {
@@ -305,6 +314,68 @@ fn row(p: &PropDef, shown: &Shown, hooks: &Hooks) -> gtk::Widget {
             summary = chosen.as_ref().map(|o| o.label.clone()).unwrap_or_default();
             row.append(&choice_button(&opts, chosen.as_ref().map(|o| o.id.as_str()), edit, move |v| set(&id, v.map(PropValue::Text))));
         }
+        "link" => {
+            let ids: Vec<String> = match value {
+                Some(PropValue::Text(s)) => vec![s.clone()],
+                Some(PropValue::List(l)) => l.clone(),
+                _ => vec![],
+            };
+            let title = |id: &str| shown.titles.iter().find(|(i, _)| i == id).map(|(_, t)| if t.is_empty() { "New Note".to_owned() } else { t.clone() });
+            summary = ids.iter().map(|i| title(i).unwrap_or_else(|| "Unavailable note".to_owned())).collect::<Vec<_>>().join(", ");
+            let chips = gtk::FlowBox::builder()
+                .selection_mode(gtk::SelectionMode::None)
+                .homogeneous(false)
+                .hexpand(true)
+                .column_spacing(6)
+                .row_spacing(4)
+                .max_children_per_line(6)
+                .valign(gtk::Align::Center)
+                .css_classes(["link-chips"])
+                .build();
+            for id in &ids {
+                let chip = gtk::Box::builder().spacing(0).css_classes(["link-chip"]).build();
+                match title(id) {
+                    Some(t) => {
+                        let open = gtk::Button::builder().css_classes(["flat", "link-open"]).tooltip_text(format!("Open {t}")).build();
+                        let inner = gtk::Box::builder().spacing(6).build();
+                        inner.append(&gtk::Image::from_icon_name("text-x-generic-symbolic"));
+                        inner.append(&gtk::Label::builder().label(&t).ellipsize(gtk::pango::EllipsizeMode::End).max_width_chars(28).build());
+                        open.set_child(Some(&inner));
+                        let (open_note, id) = (hooks.open_note.clone(), id.clone());
+                        open.connect_clicked(move |_| open_note(&id));
+                        chip.append(&open);
+                    }
+                    None => {
+                        // Not clickable, and no title is known.
+                        chip.add_css_class("dim-label");
+                        chip.append(&gtk::Image::from_icon_name("text-x-generic-symbolic"));
+                        chip.append(&gtk::Label::builder().label("Unavailable note").margin_start(6).margin_end(6).build());
+                    }
+                }
+                if edit {
+                    let rm = gtk::Button::builder().icon_name("window-close-symbolic").css_classes(["flat", "circular"]).tooltip_text("Remove").build();
+                    let (set, rest) = (set.clone(), ids.iter().filter(|i| *i != id).cloned().collect::<Vec<_>>());
+                    let multi = p.multi;
+                    let prop = p.id.clone();
+                    rm.connect_clicked(move |_| set(&prop, if multi && !rest.is_empty() { Some(PropValue::List(rest.clone())) } else { None }));
+                    chip.append(&rm);
+                }
+                chips.append(&chip);
+            }
+            if edit && (p.multi || ids.is_empty()) {
+                let add = if p.multi {
+                    gtk::Button::builder().icon_name("list-add-symbolic").css_classes(["circular"]).tooltip_text("Link a note").build()
+                } else {
+                    gtk::Button::builder().label("Empty").css_classes(["flat", "dim-label", "prop-button"]).build()
+                };
+                let (link, def) = (hooks.link.clone(), p.clone());
+                add.connect_clicked(move |_| link(&def));
+                chips.append(&add);
+            } else if ids.is_empty() {
+                chips.append(&pill_label("", true));
+            }
+            row.append(&chips);
+        }
         _ => {
             let stars = match value {
                 Some(PropValue::Number(n)) => n.round().clamp(0.0, 5.0) as u32,
@@ -483,6 +554,62 @@ fn rating(stars: u32, edit: bool, commit: impl Fn(u32) + 'static) -> gtk::Widget
     row.upcast()
 }
 
+/// A dialog with a search field over the titles in your tree, most recently edited first and without
+/// the note itself (or notes already linked); picking one calls `apply` with its id.
+pub fn link_picker(main: &Rc<Main>, note_id: &str, exclude: Vec<String>, apply: impl Fn(String) + 'static) {
+    let dialog = adw::Dialog::builder().title("Link to a note").content_width(380).content_height(460).build();
+    let apply = Rc::new(apply);
+    let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).margin_top(8).margin_bottom(12).margin_start(12).margin_end(12).build();
+    let search = gtk::SearchEntry::builder().placeholder_text("Search notes").build();
+    body.append(&search);
+    let list = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list"]).build();
+    let scroll = gtk::ScrolledWindow::builder().child(&list).vexpand(true).hscrollbar_policy(gtk::PolicyType::Never).build();
+    body.append(&scroll);
+    let fill = {
+        let (main, list, dialog, apply, own) = (main.clone(), list.clone(), dialog.clone(), apply.clone(), note_id.to_owned());
+        Rc::new(move |q: &str| {
+            while let Some(c) = list.first_child() {
+                list.remove(&c);
+            }
+            let q = q.trim().to_lowercase();
+            let mut notes: Vec<_> = main
+                .store
+                .tree
+                .borrow()
+                .notes
+                .iter()
+                .filter(|n| n.id != own && !exclude.contains(&n.id) && (q.is_empty() || n.title.to_lowercase().contains(&q) || (n.title.is_empty() && "new note".contains(&q))))
+                .cloned()
+                .collect();
+            notes.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+            for n in notes.into_iter().take(60) {
+                let row = adw::ActionRow::builder().title(glib::markup_escape_text(if n.title.is_empty() { "New Note" } else { &n.title })).activatable(true).build();
+                row.add_prefix(&gtk::Image::from_icon_name("text-x-generic-symbolic"));
+                let (apply, dialog, id) = (apply.clone(), dialog.clone(), n.id.clone());
+                row.connect_activated(move |_| {
+                    dialog.close();
+                    apply(id.clone());
+                });
+                list.append(&row);
+            }
+            if list.first_child().is_none() {
+                list.append(&adw::ActionRow::builder().title("No notes match").css_classes(["dim-label"]).build());
+            }
+        })
+    };
+    fill("");
+    {
+        let fill = fill.clone();
+        search.connect_search_changed(move |s| fill(&s.text()));
+    }
+    let toolbar = adw::ToolbarView::new();
+    toolbar.add_top_bar(&adw::HeaderBar::new());
+    toolbar.set_content(Some(&body));
+    dialog.set_child(Some(&toolbar));
+    dialog.present(Some(&main.window));
+    search.grab_focus();
+}
+
 /// "Add property": a name and a kind, added to the type for every note that uses it.
 fn add_property(ty: &NoteType, shown: &Shown, hooks: &Hooks) -> gtk::Widget {
     let button = gtk::MenuButton::builder()
@@ -519,6 +646,19 @@ fn add_property(ty: &NoteType, shown: &Shown, hooks: &Hooks) -> gtk::Widget {
         });
         col.append(&radio);
     }
+    let multi = gtk::CheckButton::builder().label("More than one").visible(false).build();
+    col.append(&multi);
+    {
+        let (kind2, multi2) = (kind.clone(), multi.clone());
+        // Shown only while Link to a note is the kind picked.
+        glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
+            if multi2.root().is_none() {
+                return glib::ControlFlow::Break;
+            }
+            multi2.set_visible(*kind2.borrow() == "link");
+            glib::ControlFlow::Continue
+        });
+    }
     col.append(&gtk::Label::builder().label(format!("Every {} gets this property, empty until you fill it in.", ty.name)).xalign(0.0).wrap(true).css_classes(["dim-label", "caption"]).build());
     let add = gtk::Button::builder().label(format!("Add to {}", ty.name)).css_classes(["suggested-action"]).sensitive(false).build();
     {
@@ -529,10 +669,11 @@ fn add_property(ty: &NoteType, shown: &Shown, hooks: &Hooks) -> gtk::Widget {
     popover.set_child(Some(&col));
     button.set_popover(Some(&popover));
     {
-        let (main, ty, popover, name, kind) = (hooks.main.clone(), ty.clone(), popover.clone(), name.clone(), kind.clone());
+        let (main, ty, popover, name, kind, multi) = (hooks.main.clone(), ty.clone(), popover.clone(), name.clone(), kind.clone(), multi.clone());
         add.connect_clicked(move |_| {
             let new_name = name.text().trim().to_owned();
             let new_kind = kind.borrow().clone();
+            let new_multi = multi.is_active();
             popover.popdown();
             let (main, ty) = (main.clone(), ty.clone());
             glib::spawn_future_local(async move {
@@ -540,6 +681,9 @@ fn add_property(ty: &NoteType, shown: &Shown, hooks: &Hooks) -> gtk::Widget {
                 let mut fresh = serde_json::json!({ "name": new_name, "kind": new_kind });
                 if new_kind == "choice" {
                     fresh["options"] = serde_json::json!([{ "label": "Yes" }, { "label": "No" }]);
+                }
+                if new_kind == "link" && new_multi {
+                    fresh["multi"] = serde_json::json!(true);
                 }
                 props.push(fresh);
                 let api = main.store.api.clone();
@@ -565,7 +709,7 @@ mod tests {
         assert_eq!(format_number(2.5), "2.5");
         assert_eq!(format_number(2.456), "2.46");
         assert_eq!(format_number(-1234567.0), "-1,234,567");
-        let p = |unit: &str, before| PropDef { id: "x".into(), name: "n".into(), kind: "number".into(), options: None, unit: Some(unit.into()), unit_before: Some(before) };
+        let p = |unit: &str, before| PropDef { id: "x".into(), name: "n".into(), kind: "number".into(), options: None, unit: Some(unit.into()), unit_before: Some(before), multi: false };
         assert_eq!(show_number(25.0, &p("min", false)), "25 min");
         assert_eq!(show_number(640.0, &p("$", true)), "$640");
     }

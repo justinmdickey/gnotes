@@ -47,6 +47,11 @@ pub struct TreeNotebook {
     pub shared: bool,
     #[serde(default)]
     pub shared_with: Vec<String>,
+    /// New notes made here start with this type (its owner's live type).
+    #[serde(default)]
+    pub default_type_id: Option<String>,
+    #[serde(default)]
+    pub owner_id: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -84,7 +89,7 @@ pub struct PropOption {
 pub struct PropDef {
     pub id: String,
     pub name: String,
-    /// "text", "number", "date", "choice" or "rating".
+    /// "text", "number", "date", "choice", "rating" or "link".
     pub kind: String,
     #[serde(default)]
     pub options: Option<Vec<PropOption>>,
@@ -92,6 +97,25 @@ pub struct PropDef {
     pub unit: Option<String>,
     #[serde(default)]
     pub unit_before: Option<bool>,
+    /// A link that holds a list of notes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub multi: bool,
+}
+
+/// A note whose link property points at the open note.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct Related {
+    pub id: String,
+    pub title: String,
+    pub notebook_id: Option<String>,
+}
+
+/// Notes grouped by the pointing note's type and property, as `/notes/{id}/relations` lists them.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct RelationGroup {
+    pub type_name: String,
+    pub prop_name: String,
+    pub notes: Vec<Related>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -705,6 +729,21 @@ impl Api {
     pub async fn create_notebook(&self, name: &str, parent_id: Option<&str>) -> Result<String> {
         let v: Value = self.post("/notebooks", json!({ "name": name, "parent_id": parent_id })).await?;
         Ok(v["id"].as_str().unwrap_or_default().to_owned())
+    }
+
+    /// The notes whose link properties point at `id`, grouped by type and property.
+    pub async fn relations(&self, id: &str) -> Result<Vec<RelationGroup>> {
+        #[derive(Deserialize)]
+        struct Reply {
+            groups: Vec<RelationGroup>,
+        }
+        let r: Reply = self.get(&format!("/notes/{id}/relations")).await?;
+        Ok(r.groups)
+    }
+
+    /// Sets (or with `None` clears) the type new notes in a notebook start with.
+    pub async fn set_default_type(&self, id: &str, type_id: Option<&str>) -> Result<()> {
+        self.patch(&format!("/notebooks/{id}"), json!({ "default_type_id": type_id })).await.map(drop)
     }
 
     pub async fn rename_notebook(&self, id: &str, name: &str) -> Result<()> {

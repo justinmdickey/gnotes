@@ -703,6 +703,36 @@ check("a new server's first account is made from sign-in", code === 0 && setupDu
   check("a value changed through the API shows in the app", code === 0, { code, stderr });
 }
 
+// Relationships: a link property set in the app reaches the server, and the linked note lists it.
+{
+  const car = await ann.note();
+  await demo.write(ann, car, "# Audi TT\n\nThe car.");
+  const svc = await ann.note();
+  await demo.write(ann, svc, "# Timing belt\n\nDone.");
+  const runLink = demo.runApp({
+    env: {
+      GNOTES_DRIVE: [
+        "wait-tree",
+        "open note:Timing belt",
+        "wait-loaded",
+        "set-type Car service",
+        "wait-type Car service",
+        "set-prop Belongs to=Audi TT",
+        "wait-prop Belongs to: Audi TT",
+        "open note:Audi TT",
+        "wait-loaded",
+        "wait-related Car service \u00b7 Belongs to: Timing belt",
+        `dump ${f("linked.json")}`,
+        "quit",
+      ].join("\n"),
+    },
+  });
+  ({ code, stderr } = await runLink);
+  const linked = await ann.call("PATCH", `/notes/${svc}/props`, { properties: {} });
+  check("a link set in the app reaches the server", Object.values(linked.props ?? {}).some((v) => v === car || (Array.isArray(v) && v.includes(car))), linked);
+  check("the linked note lists the note that points at it", code === 0, { code, stderr });
+}
+
 // Notes on this computer: no server to set up, then moved to one.
 ({ code, stderr } = await demo.runApp({
   signedIn: false,

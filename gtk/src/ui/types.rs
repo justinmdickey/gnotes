@@ -18,7 +18,7 @@ use crate::{
 pub const ICONS: [&str; 12] = ["book", "recipe", "car", "plant", "person", "place", "project", "home", "money", "health", "star", "text"];
 
 /// The picker: "No type", your types, and a way to make more. `apply` gets the choice.
-pub fn pick(main: &Rc<Main>, current: Option<String>, apply: impl Fn(Option<String>) + 'static) {
+pub fn pick(main: &Rc<Main>, current: Option<String>, notebook: Option<String>, apply: impl Fn(Option<String>) + 'static) {
     let dialog = adw::Dialog::builder().title("Note Type").content_width(380).build();
     let apply = Rc::new(apply);
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(12).margin_top(12).margin_bottom(12).margin_start(12).margin_end(12).build();
@@ -54,6 +54,23 @@ pub fn pick(main: &Rc<Main>, current: Option<String>, apply: impl Fn(Option<Stri
         add(t.name.clone(), t.summary(), type_icon(&t.icon), Some(t.id.clone()));
     }
     body.append(&list);
+    // The notebook's owner can make the note's type the one new notes there start with.
+    let nb = notebook.as_deref().and_then(|id| main.store.tree.borrow().notebooks.iter().find(|n| n.id == id).cloned());
+    if let (Some(nb), Some(cur)) = (nb.filter(|n| n.role == crate::api::Role::Owner), current.as_deref().and_then(|id| main.store.type_by_id(id)).filter(|t| t.mine && !t.deleted)) {
+        let check = gtk::CheckButton::builder().label(format!("New notes in {} start as a {}", nb.name, cur.name)).active(nb.default_type_id.as_deref() == Some(cur.id.as_str())).build();
+        let (main, nb_id, type_id) = (main.clone(), nb.id.clone(), cur.id.clone());
+        check.connect_toggled(move |c| {
+            let (main, nb_id, type_id, on) = (main.clone(), nb_id.clone(), type_id.clone(), c.is_active());
+            glib::spawn_future_local(async move {
+                let api = main.store.api.clone();
+                match bg(async move { api.set_default_type(&nb_id, on.then_some(type_id.as_str())).await }).await {
+                    Ok(()) => main.store.refresh_tree(),
+                    Err(e) => main.toast(&e.to_string()),
+                }
+            });
+        });
+        body.append(&check);
+    }
 
     let actions = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).build();
     let new = gtk::Button::builder().label("New Type…").build();
@@ -102,6 +119,7 @@ struct PropRow {
     name: gtk::Entry,
     unit: gtk::Entry,
     options: gtk::Entry,
+    multi: gtk::CheckButton,
     old_options: Vec<(String, String, String)>,
 }
 
@@ -155,11 +173,13 @@ pub fn edit(main: &Rc<Main>, existing: Option<NoteType>, done: impl Fn(NoteType)
                 .text(old.iter().map(|o| o.1.as_str()).collect::<Vec<_>>().join(", "))
                 .visible(kind == "choice")
                 .build();
+            let multi = gtk::CheckButton::builder().label("More than one").active(p.is_some_and(|p| p.multi)).visible(kind == "link").sensitive(p.is_none()).build();
             inner.append(&unit);
             inner.append(&options);
+            inner.append(&multi);
             frame.append(&inner);
             list.append(&frame);
-            rows.borrow_mut().push(PropRow { id: p.map(|p| p.id.clone()), kind: kind.to_owned(), name: n.clone(), unit, options, old_options: old });
+            rows.borrow_mut().push(PropRow { id: p.map(|p| p.id.clone()), kind: kind.to_owned(), name: n.clone(), unit, options, multi, old_options: old });
             let reorder = |rows: &Rc<RefCell<Vec<PropRow>>>, list: &gtk::Box, frame: &gtk::Box, by: i32| {
                 let mut r = rows.borrow_mut();
                 let kids: Vec<gtk::Widget> = std::iter::successors(list.first_child(), |w| w.next_sibling()).collect();
@@ -230,6 +250,9 @@ pub fn edit(main: &Rc<Main>, existing: Option<NoteType>, done: impl Fn(NoteType)
                     let mut v = json!({ "name": r.name.text().trim(), "kind": r.kind });
                     if let Some(id) = &r.id {
                         v["id"] = json!(id);
+                    }
+                    if r.kind == "link" && r.id.is_none() && r.multi.is_active() {
+                        v["multi"] = json!(true);
                     }
                     if r.kind == "number" && !r.unit.text().trim().is_empty() {
                         v["unit"] = json!(r.unit.text().trim());

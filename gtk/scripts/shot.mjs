@@ -49,6 +49,13 @@ const book = await demo.ann.note(demo.ids.home);
 await demo.write(demo.ann, book, "# The Overstory\n\nNine strangers, each summoned by trees.");
 await demo.ann.call("PATCH", `/notes/${book}/props`, { type: "Book", properties: { Author: "Richard Powers", Status: "Reading", Rating: 4, Started: "2026-11-12" } });
 
+// A car and a service pointing at it, for the relationship screens.
+const car = await demo.ann.note(demo.ids.home);
+await demo.write(demo.ann, car, "# Audi TT\n\nThe daily.");
+const service = await demo.ann.note(demo.ids.home);
+await demo.write(demo.ann, service, "# Timing belt and water pump\n\nDone at the garage.");
+await demo.ann.call("PATCH", `/notes/${service}/props`, { type: "Car service", properties: { Date: "2026-11-20", Odometer: 84200, Cost: 640, "Belongs to": car } });
+
 mkdirSync(out, { recursive: true });
 const saved = [];
 for (const target of targets) {
