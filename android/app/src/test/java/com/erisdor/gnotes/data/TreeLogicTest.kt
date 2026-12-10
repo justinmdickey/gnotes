@@ -31,7 +31,7 @@ class TreeLogicTest {
         assertEquals(2, TreeLogic.crumbs(loop, "x").size)
     }
     @Test fun noteCountIncludesSubNotebooks() = assertEquals(4, TreeLogic.noteCount(notes, nbs, "home"))
-    @Test fun blankTitleReadsUntitled() = assertEquals("Untitled", TreeLogic.displayTitle(" "))
+    @Test fun blankTitleReadsNewNote() = assertEquals("New note", TreeLogic.displayTitle(" "))
 }
 
 class TodayNotebookRuleTest {

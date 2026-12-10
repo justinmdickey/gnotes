@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -47,10 +48,10 @@ val SCRIBE_LEVELS = listOf(
 )
 
 private val SERVICES = listOf(
-    "summary" to "Summaries and Scribe",
-    "vision" to "Reading photos",
-    "whisper" to "Voice memo transcripts",
-    "embed" to "Search by meaning",
+    "whisper" to "Speech-to-text",
+    "vision" to "Text from photos",
+    "summary" to "AI summaries",
+    "embed" to "Semantic search",
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -90,6 +91,7 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
     val importPick = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris -> if (uris.isNotEmpty()) importFiles(context, container, scope, uris, toast) }
 
     var showUpdates by remember { mutableStateOf(false) }
+    val ownKey = (container.session.collectAsState().value as? com.erisdor.gnotes.SessionState.SignedIn)?.session?.keyId
     val updateState by container.updates.state.collectAsState()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     Scaffold(
@@ -107,71 +109,100 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp)) {
             item(key = "who") {
-                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Avatar(me?.displayName ?: displayName, size = 52)
+                Row(Modifier.fillMaxWidth().padding(vertical = GnotesTokens.Space.lg), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.xl)) {
+                    Avatar(me?.displayName ?: displayName, size = 56)
                     Column(Modifier.weight(1f)) {
-                        Text(me?.displayName ?: displayName, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        Text(baseUrl.removePrefix("https://").removePrefix("http://"), color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(me?.displayName ?: displayName, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(
+                            listOfNotNull(me?.username?.takeIf { it.isNotBlank() }?.let { "@$it" }, "Admin".takeIf { me?.isAdmin == true }, baseUrl.removePrefix("https://").removePrefix("http://")).joinToString(" · "),
+                            color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        )
                     }
                 }
             }
             item(key = "account") {
                 Group("Account") {
-                    Line("Name", me?.displayName ?: displayName, icon = "rename") { dialog = "name" }
-                    Line("Change password", null, icon = "key") { dialog = "password" }
-                    Line("Sign out other devices", null, icon = "shield") { dialog = "others" }
+                    Line("Name", me?.displayName ?: displayName) { dialog = "name" }
+                    Line("Username", me?.username?.let { "@$it" } ?: "…", enabled = false) {}
+                    Line("Password", null, trailing = { Hint("Change…") }) { dialog = "password" }
                 }
             }
-            item(key = "app") {
-                Group("App") {
-                    Line("Today notebook", "Where the day's note is made", icon = "calendar") { nav.showDialog(DialogSpec.TodayNotebook) }
-                    Line("Scribe may", SCRIBE_LEVELS.firstOrNull { it.first == me?.scribeAccess }?.second?.substringBefore(":") ?: "…", icon = "sparkle") { dialog = "scribe" }
-                    if (UiPrefs.dynamicSupported(android.os.Build.VERSION.SDK_INT)) {
-                        val dynamic by container.ui.dynamicColor.collectAsState()
-                        Line("Match my wallpaper", "Material You colours instead of Gnotes blue", icon = "emoji", trailing = { Switch(dynamic, null) }) { container.ui.setDynamicColor(!dynamic) }
+            item(key = "notes") {
+                Group("Notes") { Line("Import notes", "Markdown files, a .zip from Obsidian or Bear, or Evernote exports (.enex)") { importPick.launch("*/*") } }
+            }
+            item(key = "scribe") {
+                Group("Scribe") {
+                    Line("What Scribe may do", null, trailing = { Hint(SCRIBE_LEVELS.firstOrNull { it.first == me?.scribeAccess }?.second?.substringBefore(":") ?: "…") }) { dialog = "scribe" }
+                }
+            }
+            item(key = "today") {
+                Group("Today") {
+                    Line("Daily notebook", "Today opens a note for the day in this notebook.", trailing = { Hint(me?.dailyNotebookId?.let { id -> tree.notebooks.firstOrNull { it.id == id }?.name } ?: "Default (Daily)") }) { nav.showDialog(DialogSpec.TodayNotebook) }
+                }
+            }
+            item(key = "reminders") {
+                Group("Reminders") {
+                    val on = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+                    Line("Notifications on this device", if (on) "On" else "Off. Reminders can't show until you allow them.", trailing = { Hint("Open…") }) {
+                        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
                     }
-                    Line(
-                        if (updateState is com.erisdor.gnotes.update.UpdateState.Available) "Update available" else "Check for updates",
-                        "Gnotes ${com.erisdor.gnotes.BuildConfig.VERSION_NAME}", icon = "download",
-                    ) { showUpdates = true; container.updates.checkNow() }
+                }
+            }
+            if (UiPrefs.dynamicSupported(android.os.Build.VERSION.SDK_INT)) item(key = "look") {
+                Group("Appearance") {
+                    val dynamic by container.ui.dynamicColor.collectAsState()
+                    Line("Use wallpaper colors", "Takes the blue from your wallpaper. Everything else stays Gnotes.", trailing = { Switch(dynamic, null) }) { container.ui.setDynamicColor(!dynamic) }
+                }
+            }
+            item(key = "devices") {
+                Group("Devices") {
+                    Line("Other devices", "Signs you out everywhere else", trailing = { Hint("Sign out others") }) { dialog = "others" }
+                    Line("This device", null, trailing = { Text("Sign out", color = Gnotes.colors.destructive, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) }) { dialog = "signout" }
                 }
             }
             item(key = "keys") {
                 Group("API keys", "Keys let scripts and other apps reach your notes. A key can be limited to one notebook.") {
                     keys.forEach { k ->
                         val sub = KeyScopes.label(k.scope) + (k.notebookName?.let { " · only $it" } ?: "") + (k.lastUsedAt?.let { " · used " + com.erisdor.gnotes.data.NoteGroups.whenLabel(it, java.time.LocalDate.now()) } ?: " · never used")
-                        Line(k.name.ifBlank { "Key" }, sub, icon = "key") { picked = k; dialog = "revoke" }
+                        // This device's own key goes when you sign out; revoking it here would cut the app off mid-use.
+                        if (k.id == ownKey) Line(k.name.ifBlank { "API key" }, "This device · $sub", enabled = false) {}
+                        else Line(k.name.ifBlank { "API key" }, sub, trailing = { Hint("Revoke") }) { picked = k; dialog = "revoke" }
                     }
-                    Line("New key…", null, accent = true, icon = "plus") { dialog = "newkey" }
+                    Line("New API key", null, accent = true, icon = "plus") { dialog = "newkey" }
                 }
-            }
-            if (invites.isNotEmpty()) item(key = "invites") {
-                Group("Pending invites") {
-                    invites.forEach { i -> Line(if (i.resourceType == null) "Join link" else "Share as ${i.role}", "Tap to revoke", icon = "link") { picked = i; dialog = "revokeInvite" } }
-                }
-            }
-            item(key = "import") {
-                Group("Import") { Line("Import notes", "Markdown, text or a zip from another app", icon = "note") { importPick.launch("*/*") } }
             }
             if (me?.isAdmin == true) {
+                item(key = "people") {
+                    Group("People") {
+                        users.forEach { u -> Line(u.displayName.ifBlank { u.username }, listOfNotNull("@${u.username}", if (u.isAdmin) "Admin" else null, if (u.disabled) "Disabled" else null).joinToString(" · ")) { picked = u; dialog = "user" } }
+                        Line("Invite someone new", null, accent = true, icon = "person_add") { dialog = "newuser" }
+                    }
+                }
+                if (invites.isNotEmpty()) item(key = "invites") {
+                    Group("Unused invites") {
+                        invites.forEach { i -> Line(if (i.resourceType == null) "Join link" else "Share as ${i.role}", null, trailing = { Hint("Cancel") }) { picked = i; dialog = "revokeInvite" } }
+                    }
+                }
                 item(key = "ai") {
                     Group("AI services", "For everyone on this server.") {
                         SERVICES.forEach { (kind, label) ->
                             val st = services?.let { sv -> when (kind) { "summary" -> sv.summary; "vision" -> sv.vision; "whisper" -> sv.whisper; else -> sv.embed } }
-                            Line(label, if (st == null) "…" else if (st.enabled) "On · ${st.model.ifBlank { st.url }}" else "Off", icon = when (kind) { "summary" -> "sparkle"; "vision" -> "camera"; "whisper" -> "mic"; else -> "search" }) { picked = kind to label; dialog = "service" }
+                            Line(label, if (st == null) "…" else if (st.enabled) st.model.ifBlank { st.url } else null, trailing = { Hint(if (st?.enabled == true) "On" else "Off") }) { picked = kind to label; dialog = "service" }
                         }
                     }
                 }
-                item(key = "people") {
-                    Group("People") {
-                        users.forEach { u -> Line(u.displayName.ifBlank { u.username }, listOfNotNull(if (u.isAdmin) "Admin" else null, if (u.disabled) "Disabled" else null).joinToString(" · ").ifBlank { "@${u.username}" }, icon = "people") { picked = u; dialog = "user" } }
-                        Line("Add person…", null, accent = true, icon = "person_add") { dialog = "newuser" }
-                    }
+            } else if (invites.isNotEmpty()) item(key = "invites") {
+                Group("Unused invites") {
+                    invites.forEach { i -> Line(if (i.resourceType == null) "Join link" else "Share as ${i.role}", null, trailing = { Hint("Cancel") }) { picked = i; dialog = "revokeInvite" } }
                 }
             }
-            item(key = "out") {
-                Spacer(Modifier.height(20.dp))
-                Group(null) { Line("Sign out", null, icon = "logout", destructive = true) { dialog = "signout" } }
+            if (updateState !is com.erisdor.gnotes.update.UpdateState.Disabled) item(key = "app") {
+                Group("This app") {
+                    Line(if (updateState is com.erisdor.gnotes.update.UpdateState.Available) "Update available" else "Check for updates", null) { showUpdates = true; container.updates.checkNow() }
+                }
+            }
+            item(key = "version") {
+                Text("Gnotes ${com.erisdor.gnotes.BuildConfig.VERSION_NAME}", Modifier.fillMaxWidth().padding(top = GnotesTokens.Space.xl2), color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }
     }
@@ -179,27 +210,27 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
 
     fun close() { dialog = null; picked = null }
     when (dialog) {
-        "name" -> NameDialog("Your name", me?.displayName.orEmpty(), "Save", { close() }) { n -> close(); call({ api, s -> api.setDisplayName(s, n) }) { me = it; toast.show("Saved", null, null) } }
+        "name" -> NameDialog("Name", me?.displayName.orEmpty(), "Save", { close() }) { n -> close(); call({ api, s -> api.setDisplayName(s, n) }) { me = it; toast.show("Name saved", null, null) } }
         "scribe" -> AlertDialog(
-            onDismissRequest = { close() }, title = { Text("What may Scribe do?") },
+            onDismissRequest = { close() }, title = { Text("What Scribe may do") },
             text = { Column { SCRIBE_LEVELS.forEach { (v, label) ->
                 Row(Modifier.fillMaxWidth().clickable { close(); call({ api, s -> api.setScribeAccess(s, v) }) { me = it; toast.show("Saved", null, null) } }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(me?.scribeAccess == v, null); Spacer(Modifier.width(8.dp)); Text(label)
                 } } } },
-            confirmButton = {}, dismissButton = { TextButton(onClick = { close() }) { Text("Close") } },
+            confirmButton = {}, dismissButton = { TextButton(onClick = { close() }) { Text("Cancel") } },
         )
         "password" -> PasswordDialog(onDismiss = { close() }) { cur, new -> close(); call({ api, s -> api.changePassword(s, cur, new) }) { toast.show("Password changed", null, null) } }
-        "others" -> ConfirmDialog("Sign out other devices?", "Every other phone and browser signed in as you will need to sign in again.", "Sign out others", { close() }) {
+        "others" -> ConfirmDialog("Sign out others?", "Every other phone and browser signed in as you will need to sign in again.", "Sign out others", { close() }) {
             close(); call({ api, s -> api.logoutOthers(s) }) { toast.show("Other devices signed out", null, null) }
         }
         "signout" -> ConfirmDialog("Sign out?", "You will need your server address and password to sign in again.", "Sign out", { close() }) { close(); onSignOut() }
         "newkey" -> NewKeyDialog(tree.notebooks, { close() }) { name, sc, nb ->
             close(); call({ api, s -> api.createApiKey(s, name, sc, nb) }) { newToken = it.token; load() }
         }
-        "revoke" -> (picked as? ApiKeyInfo)?.let { k -> ConfirmDialog("Revoke “${k.name}”?", "Anything using this key stops working at once.", "Revoke", { close() }) {
+        "revoke" -> (picked as? ApiKeyInfo)?.let { k -> ConfirmDialog("Revoke “${k.name}”?", "Anything using this key stops working right away.", "Revoke", { close() }) {
             close(); call({ api, s -> api.revokeApiKey(s, k.id) }) { load() }
         } }
-        "revokeInvite" -> (picked as? PendingInvite)?.let { i -> ConfirmDialog("Revoke this invite?", "The link stops working.", "Revoke", { close() }) {
+        "revokeInvite" -> (picked as? PendingInvite)?.let { i -> ConfirmDialog("Cancel this invite?", "The link stops working.", "Cancel invite", { close() }) {
             close(); call({ api, s -> api.revokeInvite(s, i.id) }) { load() }
         } }
         "newuser" -> NewUserDialog({ close() }) { u, n, p -> close(); call({ api, s -> api.adminCreateUser(s, u, n, p) }) { toast.show("Added", null, null); load(); call({ api, s -> api.adminUsers(s) }) { users = it } } }
@@ -218,9 +249,9 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
     newToken?.let { t ->
         val clip = LocalClipboardManager.current
         AlertDialog(
-            onDismissRequest = { newToken = null }, title = { Text("Your new key") },
+            onDismissRequest = { newToken = null }, title = { Text("Your new API key") },
             text = { Column { Text("Copy it now. It is shown once."); Spacer(Modifier.height(8.dp)); SelectionContainer { Text(t, style = MaterialTheme.typography.bodySmall) } } },
-            confirmButton = { TextButton(onClick = { clip.setText(AnnotatedString(t)); toast.show("Copied", null, null) }) { Text("Copy") } },
+            confirmButton = { TextButton(onClick = { clip.setText(AnnotatedString(t)); toast.show("Key copied", null, null) }) { Text("Copy") } },
             dismissButton = { TextButton(onClick = { newToken = null }) { Text("Done") } },
         )
     }
@@ -242,31 +273,40 @@ private fun importFiles(ctx: android.content.Context, container: AppContainer, s
     }
 }
 
-/** A boxed list like the web app's settings: a quiet title, then rows on a card with hairlines between them. */
+/** A boxed list (6.11): a small heavy title in dim, then rows on a card with hairlines between them. */
 @Composable
 private fun Group(title: String?, hint: String? = null, rows: @Composable ColumnScope.() -> Unit) {
+    val S = GnotesTokens.Space
     Column(Modifier.fillMaxWidth()) {
-        if (title != null) Text(title, Modifier.padding(start = 4.dp, top = 20.dp, bottom = if (hint == null) 8.dp else 2.dp), color = Gnotes.colors.dimFg, style = MaterialTheme.typography.labelLarge)
-        if (hint != null) Text(hint, Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp), color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall)
-        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface, border = androidx.compose.foundation.BorderStroke(1.dp, Gnotes.colors.border), modifier = Modifier.fillMaxWidth()) {
-            Column(content = rows)
+        if (title != null) Text(title, Modifier.padding(start = S.xs, top = S.xl2, bottom = if (hint == null) S.md else S.xs2), color = Gnotes.colors.dimFg, style = MaterialTheme.typography.labelMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold)
+        if (hint != null) Text(hint, Modifier.padding(start = S.xs, end = S.xs, bottom = S.md), color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall)
+        Surface(shape = MaterialTheme.shapes.large, color = Gnotes.colors.cardBg, border = androidx.compose.foundation.BorderStroke(1.dp, Gnotes.colors.border), modifier = Modifier.fillMaxWidth()) {
+            // Every row draws a hairline under itself; the last one is cut off so it doesn't double the card's edge.
+            Column(Modifier.layout { m, c -> val p = m.measure(c); layout(p.width, (p.height - 1.dp.roundToPx()).coerceAtLeast(0)) { p.place(0, 0) } }, content = rows)
         }
     }
 }
 
+/** The quiet word at the end of a row: its value, or what tapping does. */
 @Composable
-private fun Line(title: String, sub: String?, accent: Boolean = false, icon: String? = null, destructive: Boolean = false, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
-    val color = when { destructive -> Gnotes.colors.destructive; accent -> Gnotes.colors.accent; else -> MaterialTheme.colorScheme.onSurface }
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        if (icon != null) GIconView(icon, tint = if (accent || destructive) color else Gnotes.colors.dimFg, size = 22)
-        Column(Modifier.weight(1f)) {
-            Text(title, color = color, style = MaterialTheme.typography.bodyLarge)
-            if (sub != null) Text(sub, color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+private fun Hint(text: String) = Text(text, color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
+
+@Composable
+private fun Line(title: String, sub: String?, accent: Boolean = false, icon: String? = null, enabled: Boolean = true, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    val color = if (accent) Gnotes.colors.accent else Gnotes.colors.fg
+    Column {
+        Row(
+            Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).heightIn(min = GnotesTokens.Size.row).padding(horizontal = GnotesTokens.Space.xl, vertical = GnotesTokens.Space.md),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.lg),
+        ) {
+            if (icon != null) GIconView(icon, tint = color, size = 20)
+            Column(Modifier.weight(1f)) {
+                Text(title, color = color, style = MaterialTheme.typography.bodyLarge, fontWeight = if (accent) androidx.compose.ui.text.font.FontWeight.SemiBold else null)
+                if (sub != null) Text(sub, color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
+            trailing?.invoke()
         }
-        trailing?.invoke()
+        HorizontalDivider(color = Gnotes.colors.border)
     }
 }
 

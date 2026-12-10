@@ -45,7 +45,9 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     val trashError by vm.trashError.collectAsState()
     var value by remember { mutableStateOf(TextFieldValue("")) }
     var menu by remember { mutableStateOf(false) }
-    var confirmTrash by remember { mutableStateOf(false) }
+    val ops = LocalOps.current
+    val tree by vm.container.tree.state.collectAsState()
+    val summary = tree.notes.firstOrNull { it.id == vm.noteId }
     var sheet by remember { mutableStateOf<String?>(null) }
     val features by vm.container.features.collectAsState()
     val focus = remember { FocusRequester() }
@@ -128,7 +130,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                         val status = when {
                             st.saveFailed -> "Couldn't save, trying again…"
                             st.dirty -> "Saving…"
-                            !st.canEdit -> "Read only"
+                            !st.canEdit -> "View only"
                             else -> null
                         }
                         if (status != null) Text(status, style = MaterialTheme.typography.bodySmall, color = if (st.saveFailed) MaterialTheme.colorScheme.error else Gnotes.colors.dimFg)
@@ -137,25 +139,33 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                 actions = {
                     if (editing && st.canEdit && !st.loading && st.error == null) IconButton(onClick = { doneEditing() }) { GIconView("check", tint = Gnotes.colors.accent, desc = "Done") }
                     Box {
-                        IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
+                        IconButton(onClick = { menu = true }) { GIconView("more", desc = "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            if (features.summaries) DropdownMenuItem(text = { Text("Summary") }, onClick = { menu = false; sheet = "summary" })
-                            if (features.summaries && st.canEdit) {
-                                DropdownMenuItem(text = { Text("Tidy up") }, onClick = { menu = false; sheet = "tidy" })
-                                DropdownMenuItem(text = { Text("Edit with AI…") }, onClick = { menu = false; sheet = "edit" })
-                                DropdownMenuItem(text = { Text("Write with AI…") }, onClick = { menu = false; sheet = "write" })
-                            }
+                            // The same list in the same order as the web and the Linux app (6.3).
+                            @Composable fun item(icon: String, label: String, onClick: () -> Unit) =
+                                DropdownMenuItem(text = { Text(label) }, leadingIcon = { GIconView(icon, tint = Gnotes.colors.dimFg, size = 20) }, onClick = { menu = false; onClick() })
                             if (st.canEdit) {
-                                DropdownMenuItem(text = { Text("Add photo…") }, onClick = { menu = false; pickPhoto.launch("image/*") })
-                                DropdownMenuItem(text = { Text("Attach file…") }, onClick = { menu = false; pickFile.launch("*/*") })
-                                DropdownMenuItem(text = { Text("Record voice memo…") }, onClick = { menu = false; recording = true })
+                                item("camera", "Photo…") { pickPhoto.launch("image/*") }
+                                item("mic", "Voice memo…") { recording = true }
+                                item("file", "File…") { pickFile.launch("*/*") }
+                                HorizontalDivider(color = Gnotes.colors.border)
                             }
-                            DropdownMenuItem(text = { Text("Linked from…") }, onClick = { menu = false; sheet = "links" })
-                            DropdownMenuItem(text = { Text("History…") }, onClick = { menu = false; sheet = "history" })
-                            if (st.canEdit) DropdownMenuItem(text = { Text("Share…") }, onClick = { menu = false; nav.showDialog(DialogSpec.Share("note", vm.noteId, title)) })
-                            DropdownMenuItem(
+                            if (features.summaries) item("sparkle", "Summary") { sheet = "summary" }
+                            if (features.summaries && st.canEdit) {
+                                item("sparkle", "Edit with AI…") { sheet = "edit" }
+                                item("sparkle", "AI prompt…") { sheet = "write" }
+                                item("broom", "Tidy up") { sheet = "tidy" }
+                            }
+                            if (features.summaries) HorizontalDivider(color = Gnotes.colors.border)
+                            item("link", "Linked from…") { sheet = "links" }
+                            item("clock", "History…") { sheet = "history" }
+                            if (summary != null) item("pin", if (summary.pinned) "Unpin" else "Pin") { ops.pin(summary) }
+                            if (st.canEdit) item("move", "Move to…") { nav.showDialog(DialogSpec.Move("note", vm.noteId, title)) }
+                            if (st.canEdit) item("share", "Share…") { nav.showDialog(DialogSpec.Share("note", vm.noteId, title)) }
+                            if (summary == null || summary.role == "owner") DropdownMenuItem(
+                                leadingIcon = { GIconView("trash", tint = Gnotes.colors.destructive, size = 20) },
                                 text = { Text("Move to trash", color = Gnotes.colors.destructive) },
-                                onClick = { menu = false; confirmTrash = true },
+                                onClick = { menu = false; val id = vm.noteId; vm.trash { onTrashed(); toast.show("Note moved to trash", "Undo") { ops.restore("note", id) } } },
                             )
                         }
                     }
@@ -166,12 +176,8 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when {
-                st.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                st.error != null -> Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(st.error!!, color = MaterialTheme.colorScheme.error)
-                    Spacer(Modifier.height(12.dp))
-                    Button(onClick = vm::retry) { Text("Try again") }
-                }
+                st.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp), strokeWidth = 3.dp)
+                st.error != null -> EmptyState("Couldn't open this note", st.error!!, GIcon["offline"], "Try again", vm::retry)
                 !editing || !st.canEdit -> {
                     val embedIds = remember(st.text) { com.erisdor.gnotes.data.AttachLogic.find(st.text).map { it.id }.distinct() }
                     LaunchedEffect(embedIds) { if (embedIds.isNotEmpty()) { if (attach.auth == null) attach.loadAuth(); embedIds.forEach { attach.loadMeta(it) } } }
@@ -184,8 +190,8 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                     )
                     if (st.canEdit) FloatingActionButton(
                         onClick = { editAt(st.text.length) }, Modifier.align(Alignment.BottomEnd).padding(16.dp),
-                        containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ) { GIconView("compose", desc = "Edit") }
+                        containerColor = Gnotes.colors.accentBg, contentColor = Gnotes.colors.accentFg,
+                    ) { GIconView("rename", desc = "Edit") }
                 }
                 else -> Column(Modifier.fillMaxSize()) { Box(Modifier.weight(1f)) { BasicTextField(
                     value = value,
@@ -202,7 +208,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                     textStyle = MdType.body.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(Gnotes.colors.accentBg),
                     visualTransformation = style,
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp).focusRequester(focus)
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = GUTTER, vertical = 12.dp).focusRequester(focus)
                         .pointerInput(st.canEdit) {
                             // A tap on a checkbox ticks it. Watched without consuming, so the cursor and the keyboard behave as usual.
                             awaitEachGesture {
@@ -258,12 +264,6 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     }
     openAtt?.let { (e, k) -> AttachmentSheet(e, k, attach, st.canEdit, features.photoText, features.transcription, onDismiss = { openAtt = null }) }
     if (recording) RecorderSheet(onDone = { f -> recording = false; attach.addRecording(f, features.transcription) }, onDismiss = { recording = false })
-    if (confirmTrash) AlertDialog(
-        onDismissRequest = { confirmTrash = false },
-        title = { Text("Move to trash?") }, text = { Text("You can restore it from the trash on the web for 30 days.") },
-        confirmButton = { TextButton(onClick = { confirmTrash = false; vm.trash(onTrashed) }) { Text("Move to trash", color = Gnotes.colors.destructive) } },
-        dismissButton = { TextButton(onClick = { confirmTrash = false }) { Text("Cancel") } },
-    )
 }
 
 private fun TextFieldValue.edit() = Edit(text, selection.min, selection.max)
@@ -278,12 +278,14 @@ private fun OpenChip(t: MarkdownEdit.Target, onClick: () -> Unit) {
 /** Sits above the keyboard: headings, text styles, lists, quote, due date, indent. */
 @Composable
 private fun FormatBar(onInline: (String) -> Unit, onBlock: (String) -> Unit, onIndent: (Int) -> Unit, onDue: () -> Unit) {
-    Surface(color = Gnotes.colors.headerbarBg, tonalElevation = 2.dp) {
+    Surface(color = Gnotes.colors.headerbarBg) {
         Column {
             HorizontalDivider(color = Gnotes.colors.border)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp).imePadding0(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { onBlock("# ") }) { Text("H1") }
-                TextButton(onClick = { onBlock("## ") }) { Text("H2") }
+                // Paragraph styles by name, never H1 or H2 (6.3).
+                listOf("Title" to "# ", "Heading" to "## ", "Subheading" to "### ", "Body" to "").forEach { (name, mark) ->
+                    TextButton(onClick = { onBlock(mark) }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(name, color = Gnotes.colors.fg, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) }
+                }
                 FBtn("bold", "Bold") { onInline("**") }
                 FBtn("italic", "Italic") { onInline("*") }
                 FBtn("strikethrough", "Strikethrough") { onInline("~~") }
@@ -291,10 +293,10 @@ private fun FormatBar(onInline: (String) -> Unit, onBlock: (String) -> Unit, onI
                 FBtn("checklist", "Checklist") { onBlock("- [ ] ") }
                 FBtn("bullets", "Bulleted list") { onBlock("- ") }
                 FBtn("numbers", "Numbered list") { onBlock("1. ") }
-                FBtn("quote", "Quote") { onBlock("> ") }
                 FBtn("calendar", "Due date") { onDue() }
-                TextButton(onClick = { onIndent(-1) }) { Text("←") }
-                TextButton(onClick = { onIndent(1) }) { Text("→") }
+                FBtn("quote", "Quote") { onBlock("> ") }
+                TextButton(onClick = { onIndent(-1) }) { Text("←", color = Gnotes.colors.fg) }
+                TextButton(onClick = { onIndent(1) }) { Text("→", color = Gnotes.colors.fg) }
             }
         }
     }

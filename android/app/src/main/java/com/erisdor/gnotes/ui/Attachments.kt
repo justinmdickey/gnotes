@@ -246,7 +246,7 @@ fun AttachmentSheet(e: AttachLogic.Embed, kind: AttachLogic.Kind, ctl: AttachCon
             mp.prepareAsync(); player = mp; playing = true
         }.onFailure { runCatching { mp.release() } }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    GSheet(onDismiss) {
         Column(Modifier.padding(bottom = 24.dp)) {
             Text(e.label.ifBlank { kind.name }, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium)
             if (kind == AttachLogic.Kind.Memo) SheetRow(if (playing) "Stop" else "Play") { toggle() }
@@ -301,7 +301,7 @@ fun RecorderSheet(onDone: (File) -> Unit, onDismiss: () -> Unit) {
     }
     DisposableEffect(Unit) { onDispose { if (recorder != null) { runCatching { recorder?.stop() }; runCatching { recorder?.release() }; file?.delete() } } }
 
-    ModalBottomSheet(onDismissRequest = { finish(false) }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    GSheet({ finish(false) }) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Voice memo", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(16.dp))

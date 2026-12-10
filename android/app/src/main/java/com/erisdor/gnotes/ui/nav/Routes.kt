@@ -2,14 +2,11 @@ package com.erisdor.gnotes.ui.nav
 
 /** The four places the bottom bar goes: the same ones the web app's tab bar has (Notes, Tasks, Scribe or Search, Shared). */
 enum class Tab(val root: String, val label: String) {
-    Notes("notes", "Notes"), Tasks("tasks", "Tasks"), Ask("ask", "Scribe"), Shared("shared", "Shared");
+    Notes("notes", "Notes"), Tasks("tasks", "Tasks"), Ask("ask", "Scribe"), Search("find", "Search"), Shared("shared", "Shared");
 
     companion object {
-        /** The places the bottom bar offers, left to right; grows as features land. */
-        val shown: List<Tab> = listOf(Notes, Tasks, Shared)
-
-        /** Scribe has a tab only when the server has Ask set up. */
-        fun shown(ask: Boolean): List<Tab> = if (ask) listOf(Notes, Tasks, Ask, Shared) else shown
+        /** Always four, in this order. The third is Scribe when the server has it set up, and Search when it doesn't. */
+        fun shown(ask: Boolean): List<Tab> = listOf(Notes, Tasks, if (ask) Ask else Search, Shared)
     }
 }
 
@@ -26,7 +23,10 @@ object Routes {
     const val ASK = "ask"
     const val SHARED = "shared"
     const val SETTINGS = "settings"
+    /** Search as a pushed screen, from the icon in a top bar. */
     const val SEARCH = "search"
+    /** Search as the third tab, when there is no Scribe. */
+    const val FIND = "find"
 
     fun folder(id: String?) = if (id == null) NOTES else "f:$id"
     fun note(id: String) = "n:$id"
@@ -41,6 +41,7 @@ object Routes {
     fun tabOf(route: String, sharedFolder: Boolean = false): Tab? = when {
         route == TASKS -> Tab.Tasks
         route == ASK -> Tab.Ask
+        route == FIND -> Tab.Search
         route == SHARED -> Tab.Shared
         route.startsWith("f:") -> if (sharedFolder) Tab.Shared else Tab.Notes
         route == NOTES || route == RECENT || route == TRASH || route == TAGS || route.startsWith("tag:") -> Tab.Notes

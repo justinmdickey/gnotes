@@ -38,7 +38,7 @@ fun SummarySheet(container: AppContainer, noteId: String, onDismiss: () -> Unit)
         loaded = true
         if (sum?.summary == null && error == null) make()
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    GSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).heightIn(min = 140.dp, max = 560.dp).animateContentSize()) {
             Text("Summary", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
@@ -85,7 +85,7 @@ fun AiNoteSheet(container: AppContainer, noteId: String, kind: AiKind, text: Str
         }
     }
     LaunchedEffect(Unit) { if (kind == AiKind.Tidy) run() }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    GSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).heightIn(min = 140.dp, max = 620.dp).animateContentSize()) {
             Text(kind.title, style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))

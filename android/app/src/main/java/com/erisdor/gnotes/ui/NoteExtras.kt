@@ -40,7 +40,7 @@ fun BacklinksSheet(container: AppContainer, noteId: String, onOpen: (String) -> 
     LaunchedEffect(noteId) {
         try { links = container.tree.read { api, s -> api.backlinks(s, noteId) } } catch (e: GnotesException) { failed = e.message; links = emptyList() }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    GSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
             Text("Linked from", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
@@ -53,7 +53,7 @@ fun BacklinksSheet(container: AppContainer, noteId: String, onOpen: (String) -> 
                     items(l, key = { it.id }) { b ->
                         Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { onDismiss(); onOpen(b.id) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             GIconView("note", tint = Gnotes.colors.dimFg)
-                            Text(b.title.ifBlank { "Untitled" }, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                            Text(b.title.ifBlank { "New note" }, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
                         }
                     }
                 }
@@ -74,7 +74,7 @@ fun HistorySheet(container: AppContainer, noteId: String, canRestore: Boolean, o
     LaunchedEffect(noteId) {
         try { versions = container.tree.read { api, s -> api.history(s, noteId) } } catch (e: GnotesException) { fail(e); versions = emptyList() }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    GSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).heightIn(max = 600.dp)) {
             val o = open
             if (o == null) {

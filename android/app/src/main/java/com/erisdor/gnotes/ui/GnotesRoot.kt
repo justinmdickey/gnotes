@@ -39,7 +39,7 @@ fun GnotesRoot(container: AppContainer) {
     }
 }
 
-private fun tabIcon(t: Tab) = when (t) { Tab.Notes -> "folder"; Tab.Tasks -> "checklist"; Tab.Ask -> "sparkle"; Tab.Shared -> "people" }
+private fun tabIcon(t: Tab) = when (t) { Tab.Notes -> "folder"; Tab.Tasks -> "checklist"; Tab.Ask -> "sparkle"; Tab.Search -> "search"; Tab.Shared -> "people" }
 
 @Composable
 private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: String) {
@@ -48,8 +48,11 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
     fun set(s: NavStack) { stackText = s.encode() }
     val tree by container.tree.state.collectAsState()
     val features by container.features.collectAsState()
+    // Whether the server has Scribe is remembered, so the third tab doesn't flip from Search to Scribe on every start.
+    var ask by remember { mutableStateOf(container.ui.scribe) }
     LaunchedEffect(Unit) { container.loadFeatures() }
-    val tabs = Tab.shown(features.ask)
+    LaunchedEffect(features) { if (features.version.isNotEmpty() || features.ask) { ask = features.ask; container.ui.scribe = features.ask } }
+    val tabs = Tab.shown(ask)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var dialog by remember { mutableStateOf<DialogSpec?>(null) }
@@ -57,8 +60,9 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
     val toaster = remember {
         Toaster { message, label, action ->
             scope.launch {
+                // One at a time; about 3 seconds, 5 with an action (6.9).
                 snackbar.currentSnackbarData?.dismiss()
-                val r = snackbar.showSnackbar(message, label, duration = if (label != null) SnackbarDuration.Long else SnackbarDuration.Short)
+                val r = kotlinx.coroutines.withTimeoutOrNull(if (label != null) 5000L else 3000L) { snackbar.showSnackbar(message, label, duration = SnackbarDuration.Indefinite) }
                 if (r == SnackbarResult.ActionPerformed) action?.invoke()
             }
         }
@@ -86,6 +90,9 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
             is LaunchAction.Share -> ops.shareIn(a, { readShared(context, it) }) { set(stack.openNote(it)) }
         }
     }
+
+    // The third tab changed under us (Scribe was set up or taken away): go to the one that is there now.
+    LaunchedEffect(tabs) { if (stack.tab !in tabs) set(stack.switchTo(if (stack.tab == Tab.Search) Tab.Ask else if (stack.tab == Tab.Ask) Tab.Search else Tab.Notes)) }
 
     val listRoute = stack.items.lastOrNull { !Routes.isNote(it) } ?: Routes.NOTES
     val top = stack.top
@@ -133,7 +140,10 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
                             tabs.forEach { t ->
                                 NavigationRailItem(
                                     selected = activeTab == t, onClick = { set(stack.switchTo(t)) },
-                                    icon = { GIconView(tabIcon(t)) }, label = { Text(t.label) }, alwaysShowLabel = true,
+                                    icon = { GIconView(tabIcon(t)) }, label = { Text(t.label) }, alwaysShowLabel = true, colors = NavigationRailItemDefaults.colors(
+                                        selectedIconColor = Gnotes.colors.accent, selectedTextColor = Gnotes.colors.accent, indicatorColor = Gnotes.colors.accentSoft,
+                                        unselectedIconColor = Gnotes.colors.dimFg, unselectedTextColor = Gnotes.colors.dimFg,
+                                    ),
                                 )
                             }
                         }
@@ -146,7 +156,7 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
                         VerticalDivider(color = Gnotes.colors.border)
                         Box(Modifier.weight(1f).fillMaxHeight()) {
                             if (Routes.isNote(top)) key(top) { NoteHost(container, top, showBack = false) }
-                            else EmptyState("Pick a note", "Choose one from the list, or tap + to write a new one.")
+                            else EmptyState("No note selected", "Pick a note from the list, or start a new one.")
                         }
                     } else {
                         AnimatedContent(
@@ -173,8 +183,8 @@ private fun TabBar(tabs: List<Tab>, active: Tab?, onTab: (Tab) -> Unit) {
                 selected = active == t, onClick = { onTab(t) },
                 icon = { GIconView(tabIcon(t)) }, label = { Text(t.label) }, alwaysShowLabel = true,
                 colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.onPrimary, selectedTextColor = Gnotes.colors.accent,
-                    indicatorColor = Gnotes.colors.accentBg, unselectedIconColor = Gnotes.colors.dimFg, unselectedTextColor = Gnotes.colors.dimFg,
+                    selectedIconColor = Gnotes.colors.accent, selectedTextColor = Gnotes.colors.accent,
+                    indicatorColor = Gnotes.colors.accentSoft, unselectedIconColor = Gnotes.colors.dimFg, unselectedTextColor = Gnotes.colors.dimFg,
                 ),
             )
         }
@@ -199,14 +209,16 @@ private fun NoteHost(container: AppContainer, route: String, showBack: Boolean =
 private fun Destination(container: AppContainer, route: String, displayName: String, baseUrl: String, selectedNote: String?) {
     val scope = rememberCoroutineScope()
     val signOut: () -> Unit = { scope.launch { container.signOut() } }
+    val nav = LocalNavigator.current
     val place = when {
         route == Routes.SETTINGS -> { SettingsScreen(container, displayName, baseUrl, signOut); return }
         route == Routes.TRASH -> { TrashScreen(container); return }
         route == Routes.TAGS -> { TagsScreen(container); return }
         route.startsWith("tag:") -> { TagNotesScreen(container, route.removePrefix("tag:"), selectedNote); return }
         route == Routes.TASKS -> { TasksScreen(container, displayName, baseUrl, signOut); return }
-        route == Routes.ASK -> { AskScreen(container, selectedNote); return }
+        route == Routes.ASK -> { AskScreen(container, selectedNote) { AccountMenu(displayName, baseUrl, container.updates, { nav.go(Routes.SETTINGS) }, signOut) }; return }
         route == Routes.SEARCH -> { SearchScreen(container, selectedNote); return }
+        route == Routes.FIND -> { SearchScreen(container, selectedNote, asTab = true) { AccountMenu(displayName, baseUrl, container.updates, { nav.go(Routes.SETTINGS) }, signOut) }; return }
         route == Routes.RECENT -> Place.Recent
         route == Routes.SHARED -> Place.SharedWithYou
         else -> Place.Folder(Routes.folderId(route))

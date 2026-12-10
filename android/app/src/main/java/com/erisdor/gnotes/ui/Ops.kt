@@ -22,7 +22,7 @@ class Ops(private val c: AppContainer, private val toast: Toaster) {
         }
     }
 
-    fun pin(n: NoteSummary) = run("Couldn't pin that.") {
+    fun pin(n: NoteSummary) = run("Couldn't pin that") {
         c.tree.change { api, s -> api.pin(s, n.id, !n.pinned) }
     }
 
@@ -32,27 +32,36 @@ class Ops(private val c: AppContainer, private val toast: Toaster) {
     fun trash(n: NoteSummary) {
         // A swipe can confirm twice; the second call would answer "Not found" and hide the Undo.
         if (c.tree.state.value.notes.none { it.id == n.id } || !trashing.add(n.id)) return
-        run("Couldn't move that to the trash.") {
+        run("Couldn't move that to the trash") {
             try { c.tree.trash(n.id) } finally { trashing.remove(n.id) }
-            toast.show("Moved to trash", "Undo") { restore("note", n.id) }
+            toast.show("Note moved to trash", "Undo") { restore("note", n.id) }
         }
     }
 
-    fun trashNotebook(nb: Notebook) = run("Couldn't move that to the trash.") {
+    fun trashNotebook(nb: Notebook) = run("Couldn't move that to the trash") {
         c.tree.change { api, s -> api.deleteNotebook(s, nb.id) }
-        toast.show("Notebook moved to trash", "Undo") { restore("notebook", nb.id) }
+        toast.show("“${nb.name}” moved to trash", "Undo") { restore("notebook", nb.id) }
     }
 
-    fun restore(kind: String, id: String) = run("Couldn't restore that.") {
+    /** Trashes the note that is open; the screen has already left it. */
+    fun trashOpen(id: String) = run("Couldn't move that to the trash") {
+        c.tree.trash(id)
+        toast.show("Note moved to trash", "Undo") { restore("note", id) }
+    }
+
+    fun restore(kind: String, id: String) = run("Couldn't restore that") {
         c.tree.change { api, s -> api.restore(s, kind, id) }
     }
 
-    fun move(kind: String, id: String, to: String?) = run("Couldn't move that.") {
+    fun move(kind: String, id: String, to: String?) = run("Couldn't move that") {
+        val st = c.tree.state.value
+        val from = if (kind == "note") st.notes.firstOrNull { it.id == id }?.notebookId else st.notebooks.firstOrNull { it.id == id }?.parentId
         c.tree.change { api, s -> if (kind == "note") api.moveNote(s, id, to) else api.moveNotebook(s, id, to) }
-        toast.show("Moved", null, null)
+        val name = to?.let { t -> st.notebooks.firstOrNull { it.id == t }?.name } ?: "Notes"
+        toast.show("Moved to $name", "Undo") { run("Couldn't move that back") { c.tree.change { api, s -> if (kind == "note") api.moveNote(s, id, from) else api.moveNotebook(s, id, from) } } }
     }
 
-    fun newNote(folder: String?, onCreated: (String) -> Unit) = run("Couldn't make the note.") {
+    fun newNote(folder: String?, onCreated: (String) -> Unit) = run("Couldn't make the note") {
         val id = c.tree.createNote(folder).id
         withContext(Dispatchers.Main) { onCreated(id) }
     }
@@ -61,7 +70,7 @@ class Ops(private val c: AppContainer, private val toast: Toaster) {
     class SharedFile(val name: String, val mime: String, val data: ByteArray)
 
     /** Text and pictures shared from another app become one new top-level note; a picture that fails is skipped and said so. */
-    fun shareIn(a: LaunchAction.Share, read: suspend (String) -> SharedFile?, onOpen: (String) -> Unit) = run("Couldn't save the shared note.") {
+    fun shareIn(a: LaunchAction.Share, read: suspend (String) -> SharedFile?, onOpen: (String) -> Unit) = run("Couldn't save the shared note") {
         val note = c.tree.createNote(null, LaunchActions.noteText(a.subject, a.text, a.images.size))
         var failed = 0
         val lines = a.images.mapNotNull { u ->
@@ -78,12 +87,12 @@ class Ops(private val c: AppContainer, private val toast: Toaster) {
         withContext(Dispatchers.Main) { onOpen(note.id) }
     }
 
-    fun newNotebook(name: String, parent: String?) = run("Couldn't make the notebook.") { c.tree.createNotebook(name, parent) }
+    fun newNotebook(name: String, parent: String?) = run("Couldn't make the notebook") { c.tree.createNotebook(name, parent) }
 
-    fun renameNotebook(id: String, name: String) = run("Couldn't rename that.") { c.tree.change { api, s -> api.renameNotebook(s, id, name) } }
+    fun renameNotebook(id: String, name: String) = run("Couldn't rename that") { c.tree.change { api, s -> api.renameNotebook(s, id, name) } }
 
     /** Opens today's note in the "Daily" notebook, making either when missing, as the web's Today does. */
-    fun openToday(onOpen: (String) -> Unit, today: LocalDate = LocalDate.now()) = run("Couldn't open today's note.") {
+    fun openToday(onOpen: (String) -> Unit, today: LocalDate = LocalDate.now()) = run("Couldn't open today's note") {
         val title = TodayNote.title(today)
         if (!c.tree.state.value.loaded) c.tree.refresh()
         // The picked notebook can change on another device: ask the server, and fall back to the default when offline.
@@ -94,7 +103,7 @@ class Ops(private val c: AppContainer, private val toast: Toaster) {
             c.tree.createNotebook(TodayNote.NOTEBOOK, null)
             nb = daily()
         }
-        val id = nb?.id ?: throw GnotesException("Couldn't open today's note.")
+        val id = nb?.id ?: throw GnotesException("Couldn't open today's note")
         val existing = c.tree.state.value.notes.firstOrNull { it.notebookId == id && it.owner == nb.owner && it.title == title }
         val noteId = existing?.id ?: c.tree.createNote(id, TodayNote.starterText(title)).id
         withContext(Dispatchers.Main) { onOpen(noteId) }

@@ -21,7 +21,7 @@ object TodayChoices {
     fun list(notebooks: List<Notebook>): List<Choice> {
         val owned = notebooks.filter { it.role == "owner" }.map { it.id }.toSet()
         val mine = MoveTargets.list(notebooks.filter { it.id in owned }, null).filter { it.id != null }
-        return listOf(Choice(null, "Default (a notebook named Daily)", 0)) + mine.map { Choice(it.id, it.label, it.depth) }
+        return listOf(Choice(null, "Default (Daily)", 0)) + mine.map { Choice(it.id, it.label, it.depth) }
     }
 }
 
@@ -38,8 +38,8 @@ fun TodayNotebookSheet(container: AppContainer, notebooks: List<Notebook>, onDis
         loaded = true
     }
     val choices = remember(notebooks) { TodayChoices.list(notebooks) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Text("Today notebook", Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = MaterialTheme.typography.titleMedium)
+    GSheet(onDismiss) {
+        Text("Daily notebook", Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = MaterialTheme.typography.titleMedium)
         Text("Today opens a note for the day in this notebook.", Modifier.padding(horizontal = 24.dp), style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg)
         Spacer(Modifier.height(8.dp))
         LazyColumn(Modifier.heightIn(max = 480.dp)) {

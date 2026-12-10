@@ -38,8 +38,9 @@ fun SignInScreen(container: AppContainer) {
         }
     }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
+    // The form keeps a phone's width on a tablet instead of stretching edge to edge.
+    Box(Modifier.fillMaxSize(), Alignment.Center) { Column(
+        Modifier.widthIn(max = 440.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Icon(NoteIcon, null, tint = Gnotes.colors.accent, modifier = Modifier.size(64.dp))
@@ -61,7 +62,7 @@ fun SignInScreen(container: AppContainer) {
             if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
             else Text("Sign in")
         }
-    }
+    } }
 }
 
 @Composable
