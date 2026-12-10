@@ -65,21 +65,21 @@ pub struct Property {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OptIn {
-    id: Option<String>,
-    label: String,
-    style: Option<String>,
+    pub(crate) id: Option<String>,
+    pub(crate) label: String,
+    pub(crate) style: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PropIn {
-    id: Option<String>,
-    name: Option<String>,
-    kind: Option<String>,
-    options: Option<Vec<OptIn>>,
-    unit: Option<String>,
-    unit_before: Option<bool>,
-    multi: Option<bool>,
+    pub(crate) id: Option<String>,
+    pub(crate) name: Option<String>,
+    pub(crate) kind: Option<String>,
+    pub(crate) options: Option<Vec<OptIn>>,
+    pub(crate) unit: Option<String>,
+    pub(crate) unit_before: Option<bool>,
+    pub(crate) multi: Option<bool>,
 }
 
 /// A row of `note_types`.
@@ -334,11 +334,11 @@ pub async fn list(State(state): State<AppState>, CurrentUser(me): CurrentUser) -
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NewType {
-    id: Option<String>,
-    name: String,
-    icon: Option<String>,
+    pub(crate) id: Option<String>,
+    pub(crate) name: String,
+    pub(crate) icon: Option<String>,
     #[serde(default)]
-    properties: Vec<PropIn>,
+    pub(crate) properties: Vec<PropIn>,
 }
 
 async fn live_count(state: &AppState, owner: &str) -> sqlx::Result<i64> {
@@ -389,18 +389,23 @@ async fn insert(state: &AppState, me: &User, id: Option<&str>, name: &str, icon:
 
 /// `POST /types`
 pub async fn create(State(state): State<AppState>, CurrentUser(me): CurrentUser, Json(body): Json<NewType>) -> ApiResult<Json<Value>> {
-    let t = insert(&state, &me, body.id.as_deref(), &body.name, body.icon.as_deref(), &body.properties).await?;
+    Ok(Json(create_for(&state, &me, body).await?))
+}
+
+/// Makes a type for `me`; the session route and the agent API share it.
+pub async fn create_for(state: &AppState, me: &User, body: NewType) -> ApiResult<Value> {
+    let t = insert(state, me, body.id.as_deref(), &body.name, body.icon.as_deref(), &body.properties).await?;
     state.hub.types_changed();
-    Ok(Json(out(&t, &me.display_name, &me.id, 0)))
+    Ok(out(&t, &me.display_name, &me.id, 0))
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TypePatch {
-    name: Option<String>,
-    icon: Option<String>,
-    position: Option<i64>,
-    properties: Option<Vec<PropIn>>,
+    pub(crate) name: Option<String>,
+    pub(crate) icon: Option<String>,
+    pub(crate) position: Option<i64>,
+    pub(crate) properties: Option<Vec<PropIn>>,
 }
 
 async fn load_own(state: &AppState, me: &User, id: &str) -> ApiResult<TypeRow> {
@@ -427,8 +432,13 @@ pub async fn update(
     Path(id): Path<String>,
     Json(body): Json<TypePatch>,
 ) -> ApiResult<Json<Value>> {
-    let id = parse_id(&id).ok_or(AppError::NotFound)?;
-    let mut t = load_own(&state, &me, &id).await?;
+    Ok(Json(update_for(&state, &me, &id, body).await?))
+}
+
+/// Changes one of `me`'s types; the session route and the agent API share it.
+pub async fn update_for(state: &AppState, me: &User, id: &str, body: TypePatch) -> ApiResult<Value> {
+    let id = parse_id(id).ok_or(AppError::NotFound)?;
+    let mut t = load_own(state, me, &id).await?;
     if let Some(name) = &body.name {
         t.name = clean_text(name, "A type's name")?;
     }
@@ -460,20 +470,26 @@ pub async fn update(
     }
     state.hub.types_changed();
     state.export.changed();
-    let count = count_of(&state, &me, &t).await?;
-    Ok(Json(out(&t, &me.display_name, &me.id, count)))
+    let count = count_of(state, me, &t).await?;
+    Ok(out(&t, &me.display_name, &me.id, count))
 }
 
 /// `DELETE /types/{id}`: a tombstone; notes keep their `type` key and values.
 pub async fn delete(State(state): State<AppState>, CurrentUser(me): CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
-    let id = parse_id(&id).ok_or(AppError::NotFound)?;
-    load_own(&state, &me, &id).await?;
+    delete_for(&state, &me, &id).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// Tombstones one of `me`'s types; the session route and the agent API share it.
+pub async fn delete_for(state: &AppState, me: &User, id: &str) -> ApiResult<()> {
+    let id = parse_id(id).ok_or(AppError::NotFound)?;
+    load_own(state, me, &id).await?;
     let now = now_ms();
     sqlx::query("UPDATE note_types SET deleted_at = ?, updated_at = ? WHERE id = ?").bind(now).bind(now).bind(&id).execute(&state.db).await?;
     state.hub.types_changed();
     state.hub.tree_changed();
     state.export.changed();
-    Ok(Json(json!({ "ok": true })))
+    Ok(())
 }
 
 fn pi(name: &str, kind: &str) -> PropIn {
@@ -726,8 +742,8 @@ pub async fn prepare(
 #[serde(deny_unknown_fields)]
 pub struct PropsBody {
     #[serde(default, deserialize_with = "crate::util::double_option")]
-    r#type: Option<Option<String>>,
-    properties: Option<Map<String, Value>>,
+    pub(crate) r#type: Option<Option<String>>,
+    pub(crate) properties: Option<Map<String, Value>>,
 }
 
 /// The raw state of a note's properties after a write: `{ type_id, props, version }`.
@@ -744,21 +760,26 @@ pub async fn patch_note(
     Path(id): Path<String>,
     Json(body): Json<PropsBody>,
 ) -> ApiResult<Json<Value>> {
-    let id = parse_id(&id).ok_or(AppError::NotFound)?;
-    crate::tree::require_note(&state, &me.id, &id, crate::perms::Role::Editor).await?;
+    Ok(Json(patch_note_for(&state, &me, &id, body, None).await?))
+}
+
+/// Sets a note's type and values as `me`, who must be able to edit it; `by` names an API key.
+pub async fn patch_note_for(state: &AppState, me: &User, id: &str, body: PropsBody, by: Option<&crate::rooms::ByKey<'_>>) -> ApiResult<Value> {
+    let id = parse_id(id).ok_or(AppError::NotFound)?;
+    crate::tree::require_note(state, &me.id, &id, crate::perms::Role::Editor).await?;
     if body.r#type.is_none() && body.properties.is_none() {
         return bad("Send type, properties or both");
     }
-    let writes = prepare(&state, &me, &id, body.r#type.as_ref().map(|t| t.as_deref()), body.properties.as_ref()).await?;
+    let writes = prepare(state, me, &id, body.r#type.as_ref().map(|t| t.as_deref()), body.properties.as_ref()).await?;
     let note = uuid::Uuid::parse_str(&id).map_err(|_| AppError::NotFound)?;
     if !writes.is_empty() {
-        crate::rooms::write_doc_by(&state, note, &me.id, None, None, |_, map| {
+        crate::rooms::write_doc_by(state, note, &me.id, by, None, |_, map| {
             writes.apply(map)?;
             Ok(None)
         })
         .await?;
     }
-    Ok(Json(state_json(&state, &id).await?))
+    state_json(state, &id).await
 }
 
 // ---- relations ------------------------------------------------------------------------------

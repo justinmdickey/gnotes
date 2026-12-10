@@ -74,6 +74,9 @@
       case "notebook_created": return "newfolder";
       case "notebook_renamed": return "rename";
       case "notebook_moved": return "move";
+      case "notebook_default_type": return "newfolder";
+      case "type_created": case "type_updated": return "kind_choice";
+      case "props_set": return "table";
       default: return "sparkle";
     }
   }
@@ -107,6 +110,7 @@
 
   /** Opens the note or notebook an action touched; task actions, at the task's line. */
   function openAction(a: AskAction) {
+    if (a.kind.startsWith("type_")) return;
     if (a.kind.startsWith("notebook_")) return navigate({ kind: "notebook", id: a.note });
     if (a.line != null) app.jump = { note: a.note, line: a.line };
     openNote(a.note);

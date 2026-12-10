@@ -9,7 +9,7 @@
   import { toast } from "./lib/ui.svelte";
   import type { LoroDoc } from "loro-crdt";
 
-  let { doc, noteId, state: ctx }: { doc: LoroDoc; noteId: string; state: { props: NoteProps; canEdit: boolean } } = $props();
+  let { doc, noteId, state: ctx, panel = false }: { doc: LoroDoc; noteId: string; state: { props: NoteProps; canEdit: boolean }; panel?: boolean } = $props();
 
   const type = $derived(typeById(ctx.props.type_id));
   const shown = $derived(type && !type.deleted ? type : undefined);
@@ -103,7 +103,7 @@
 
 {#if shown}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-  <div class="props" role="group" aria-label="{shown.name} properties" onclick={(e) => e.stopPropagation()}>
+  <div class="props" class:panel role="group" aria-label="{shown.name} properties" onclick={(e) => e.stopPropagation()}>
     {#each shown.properties as p (p.id)}
       <div class="prop-label"><Icon name={KIND_ICON[p.kind]} size={14} /><span>{p.name}</span></div>
       <div class="prop-value">
@@ -254,6 +254,9 @@
     font-size: var(--text-md);
     font-family: var(--font-ui, inherit);
     line-height: 1.4;
+  }
+  .props.panel {
+    grid-template-columns: 96px minmax(0, 1fr);
   }
   .prop-label {
     display: flex;

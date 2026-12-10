@@ -3248,7 +3248,19 @@ async fn fake_tools(reject_tools: bool) -> (String, std::sync::Arc<std::sync::Mu
             if body.get("tools").is_none() {
                 return axum::Json(json!({ "choices": [{ "message": { "role": "assistant", "content": "Answer only." } }] })).into_response();
             }
-            let (name, args) = if content.contains("rename") {
+            let (name, args) = if content.contains("kind called") {
+                ("create_type", json!({ "name": "Recipe", "icon": "recipe", "properties": [
+                    { "name": "Time", "kind": "number", "unit": "min" },
+                    { "name": "Mood", "kind": "choice", "options": ["Easy", "Hard"] } ] }))
+            } else if content.contains("start with") {
+                ("set_notebook_default_type", json!({ "notebook": "Home", "type": "recipe" }))
+            } else if content.contains("fill in") {
+                ("set_note_props", json!({ "note": content.split_whitespace().last().unwrap(), "type": "Recipe", "properties": { "Time": 25, "Effort": "Hard" } }))
+            } else if content.contains("add a Serves") {
+                ("update_type", json!({ "type": "Recipe", "properties": [ { "name": "Serves", "kind": "number" }, { "name": "Mood", "new_name": "Effort" } ] }))
+            } else if content.contains("list my kinds") {
+                ("list_types", json!({}))
+            } else if content.contains("rename") {
                 ("rename_notebook", json!({ "notebook": "home", "name": "🏠 Home" }))
             } else if content.contains("nest") {
                 ("move_notebook", json!({ "notebook": "Garage", "into": "Home" }))
@@ -4603,4 +4615,493 @@ async fn links_are_written_as_wiki_links_in_the_markdown_header() {
         }
     }
     assert_eq!(seen, "---\ntype: \"Trip\"\nRelated: [\"[[Audi TT]]\", \"[[Golf]]\"]\n---\n# Trip\n");
+}
+
+/// A type with one property of every kind, and six notes of it with known values.
+async fn gadgets(alice: &User) -> (Value, Vec<String>) {
+    let t = alice
+        .post(
+            "/types",
+            json!({ "name": "Gadget", "properties": [
+                { "name": "Cost", "kind": "number" },
+                { "name": "Bought", "kind": "date" },
+                { "name": "Colour", "kind": "choice", "options": [ { "label": "Red" }, { "label": "Blue" }, { "label": "Green" } ] },
+                { "name": "Model", "kind": "text" },
+                { "name": "Stars", "kind": "rating" },
+                { "name": "Maker", "kind": "link" } ] }),
+        )
+        .await;
+    let maker = idv(&alice.post("/notes", json!({})).await);
+    let rows = [
+        ("Alpha", json!({ "Cost": 10, "Bought": "2026-01-05", "Colour": "Green", "Model": "Zed 100", "Stars": 5, "Maker": maker })),
+        ("bravo", json!({ "Cost": 30, "Bought": "2026-03-01", "Colour": "Red", "Model": "alpha_1%", "Stars": 3 })),
+        ("Charlie", json!({ "Cost": 20, "Bought": "2026-02-01", "Colour": "Blue", "Model": "Yak" })),
+        ("Delta\n#shop/online", json!({ "Cost": 20 })),
+        ("Echo", json!({ "Colour": "Red", "Stars": 1 })),
+        ("Foxtrot\n#shop", json!({})),
+    ];
+    let mut ids = vec![maker];
+    for (title, props) in rows {
+        let id = idv(&alice.post("/notes", json!({})).await);
+        let mut ws = alice.ws().await;
+        ws.join_and_sync(&id, None).await;
+        ws.send_frame(0x01, &id, &edit(&LoroDoc::new(), 0, &format!("# {title}"))).await;
+        let r = alice.send(reqwest::Method::PATCH, &format!("/notes/{id}/props"), json!({ "type": idv(&t), "properties": props })).await;
+        assert!(r.status().is_success(), "{title}: {}", r.status());
+        ids.push(id);
+    }
+    (t, ids)
+}
+
+fn titles(r: &Value) -> Vec<String> {
+    r["rows"].as_array().unwrap().iter().map(|x| x["title"].as_str().unwrap().to_owned()).collect()
+}
+
+#[tokio::test]
+async fn a_query_filters_sorts_and_pages_notes_of_one_type() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let (t, ids) = gadgets(&alice).await;
+    let tid = idv(&t);
+    let p = |name: &str| idv(prop(&t, name));
+    let run = |q: Value| {
+        let alice = &alice;
+        async move { alice.send(M::POST, "/query", json!({ "query": q })).await }
+    };
+    let ok = |q: Value| {
+        let run = run(q.clone());
+        async move {
+            let r = run.await;
+            assert!(r.status().is_success(), "{q}: {}", r.status());
+            r.json::<Value>().await.unwrap()
+        }
+    };
+    let names = |r: &Value| {
+        let mut v = titles(r);
+        v.sort();
+        v
+    };
+
+    // Plain: every Gadget, the maker note (untyped) is not one. type_total counts the type.
+    let all = ok(json!({ "type_id": tid })).await;
+    assert_eq!((all["total"].clone(), all["type_total"].clone()), (json!(6), json!(6)));
+    assert!(all["ignored"].as_array().unwrap().is_empty());
+
+    // Number operators; empties never match a comparison.
+    for (op, v, want) in [
+        ("eq", 20, vec!["Charlie", "Delta"]),
+        ("lt", 20, vec!["Alpha"]),
+        ("lte", 20, vec!["Alpha", "Charlie", "Delta"]),
+        ("gt", 20, vec!["bravo"]),
+        ("gte", 20, vec!["Charlie", "Delta", "bravo"]),
+    ] {
+        let r = ok(json!({ "type_id": tid, "where": [ { "field": p("Cost"), "op": op, "value": v } ] })).await;
+        assert_eq!(names(&r), want, "Cost {op} {v}");
+        assert_eq!((r["total"].clone(), r["type_total"].clone()), (json!(want.len()), json!(6)));
+    }
+    let empty = ok(json!({ "type_id": tid, "where": [ { "field": p("Cost"), "op": "empty" } ] })).await;
+    assert_eq!(names(&empty), ["Echo", "Foxtrot"]);
+    let full = ok(json!({ "type_id": tid, "where": [ { "field": p("Cost"), "op": "not_empty" } ] })).await;
+    assert_eq!(full["total"], 4);
+    // Rating is a number kind.
+    assert_eq!(names(&ok(json!({ "type_id": tid, "where": [ { "field": p("Stars"), "op": "gte", "value": 3 } ] })).await), ["Alpha", "bravo"]);
+
+    // Text: contains ignores case and treats % and _ as themselves; is is exact; empty counts "".
+    assert_eq!(names(&ok(json!({ "type_id": tid, "where": [ { "field": p("Model"), "op": "contains", "value": "ALPHA_1%" } ] })).await), ["bravo"]);
+    assert_eq!(names(&ok(json!({ "type_id": tid, "where": [ { "field": p("Model"), "op": "contains", "value": "a" } ] })).await), ["Charlie", "bravo"]);
+    assert_eq!(names(&ok(json!({ "type_id": tid, "where": [ { "field": p("Model"), "op": "is", "value": "Yak" } ] })).await), ["Charlie"]);
+    assert_eq!(ok(json!({ "type_id": tid, "where": [ { "field": p("Model"), "op": "empty" } ] })).await["total"], 3);
+
+    // Dates compare as text; today±N follows the asker's zone.
+    assert_eq!(names(&ok(json!({ "type_id": tid, "where": [ { "field": p("Bought"), "op": "before", "value": "2026-02-01" } ] })).await), ["Alpha"]);
+    assert_eq!(names(&ok(json!({ "type_id": tid, "where": [ { "field": p("Bought"), "op": "after", "value": "2026-02-01" } ] })).await), ["bravo"]);
+    assert_eq!(names(&ok(json!({ "type_id": tid, "where": [ { "field": p("Bought"), "op": "is", "value": "2026-02-01" } ] })).await), ["Charlie"]);
+    assert_eq!(ok(json!({ "type_id": tid, "where": [ { "field": p("Bought"), "op": "before", "value": "today" } ] })).await["total"], 3);
+    assert_eq!(ok(json!({ "type_id": tid, "where": [ { "field": p("Bought"), "op": "after", "value": "today-3650" } ] })).await["total"], 3);
+    assert_eq!(ok(json!({ "type_id": tid, "where": [ { "field": p("Bought"), "op": "after", "value": "today+1" } ] })).await["total"], 0);
+    // Pin the zone to one where it is already tomorrow: the same instant, a different "today".
+    let day = |tz: &str| {
+        let zone = jiff::tz::TimeZone::get(tz).unwrap();
+        zone.to_datetime(jiff::Timestamp::now()).date().to_string()
+    };
+    let (east, west) = (day("Pacific/Kiritimati"), day("Pacific/Pago_Pago"));
+    for (zone, mine, theirs) in [("Pacific/Kiritimati", &east, &west), ("Pacific/Pago_Pago", &west, &east)] {
+        assert!(alice.send(M::PUT, "/me/tz", json!({ "tz": zone })).await.status().is_success());
+        // Notes edited just now were updated on today's date in the asker's zone, and not on the other's.
+        let on = |d: &str, op: &str| {
+            let q = json!({ "type_id": tid, "where": [ { "field": "updated", "op": op, "value": d } ] });
+            async { ok(q).await["total"].clone() }
+        };
+        assert_eq!(on(mine, "is").await, 6, "{zone}");
+        assert_eq!(on("today", "is").await, 6, "{zone}");
+        assert_eq!(on(theirs, "is").await, 0, "{zone}");
+    }
+    assert_ne!(east, west, "the two zones disagree about the date");
+    alice.send(M::PUT, "/me/tz", json!({ "tz": "UTC" })).await;
+
+    // Choice: by option id or any of a list; is_not includes the ones with none.
+    let colour = prop(&t, "Colour");
+    let opt = |label: &str| colour["options"].as_array().unwrap().iter().find(|o| o["label"] == label).unwrap()["id"].clone();
+    assert_eq!(names(&ok(json!({ "type_id": tid, "where": [ { "field": p("Colour"), "op": "is", "value": opt("Red") } ] })).await), ["Echo", "bravo"]);
+    assert_eq!(names(&ok(json!({ "type_id": tid, "where": [ { "field": p("Colour"), "op": "is", "value": [opt("Red"), opt("Blue")] } ] })).await), ["Charlie", "Echo", "bravo"]);
+    assert_eq!(ok(json!({ "type_id": tid, "where": [ { "field": p("Colour"), "op": "is_not", "value": opt("Red") } ] })).await["total"], 4);
+
+    // Link, title, pinned, tag and notebook.
+    assert_eq!(names(&ok(json!({ "type_id": tid, "where": [ { "field": p("Maker"), "op": "is", "value": ids[0] } ] })).await), ["Alpha"]);
+    assert_eq!(ok(json!({ "type_id": tid, "where": [ { "field": p("Maker"), "op": "not_empty" } ] })).await["total"], 1);
+    assert_eq!(names(&ok(json!({ "type_id": tid, "where": [ { "field": "title", "op": "contains", "value": "LTA" } ] })).await), ["Delta"]);
+    assert_eq!(ok(json!({ "type_id": tid, "where": [ { "field": "title", "op": "not_empty" } ] })).await["total"], 6);
+    alice.send(M::PUT, &format!("/notes/{}/pin", ids[2]), json!({ "pinned": true })).await;
+    assert_eq!(names(&ok(json!({ "type_id": tid, "where": [ { "field": "pinned", "op": "is", "value": true } ] })).await), ["bravo"]);
+    let nb = idv(&alice.post("/notebooks", json!({ "name": "Shed" })).await);
+    let inner = idv(&alice.post("/notebooks", json!({ "name": "Drawer", "parent_id": nb })).await);
+    alice.send(M::PATCH, &format!("/notes/{}", ids[3]), json!({ "notebook_id": inner })).await;
+    let r = ok(json!({ "type_id": tid, "where": [ { "field": "notebook", "op": "in", "value": nb } ] })).await;
+    assert_eq!(names(&r), ["Charlie"], "includes the notebooks inside");
+    // A tag matches the tags nested under it.
+    assert_eq!(names(&ok(json!({ "type_id": tid, "where": [ { "field": "tag", "op": "is", "value": "#Shop" } ] })).await), ["Delta", "Foxtrot"]);
+    assert_eq!(names(&ok(json!({ "type_id": tid, "where": [ { "field": "tag", "op": "is", "value": "shop/online" } ] })).await), ["Delta"]);
+
+    // Sorting: each kind both ways, empties last either way, ties by title.
+    let sorted = |field: String, dir: &str| {
+        let q = json!({ "type_id": tid, "sort": [ { "field": field, "dir": dir } ] });
+        async move { titles(&ok(q).await) }
+    };
+    assert_eq!(sorted(p("Cost"), "asc").await, ["Alpha", "Charlie", "Delta", "bravo", "Echo", "Foxtrot"]);
+    assert_eq!(sorted(p("Cost"), "desc").await, ["bravo", "Charlie", "Delta", "Alpha", "Echo", "Foxtrot"]);
+    assert_eq!(sorted(p("Bought"), "asc").await[..3], ["Alpha", "Charlie", "bravo"]);
+    assert_eq!(sorted(p("Bought"), "desc").await[..3], ["bravo", "Charlie", "Alpha"]);
+    assert_eq!(sorted(p("Model"), "asc").await[..3], ["bravo", "Charlie", "Alpha"], "text sorts ignoring case: alpha_1, Yak, Zed");
+    assert_eq!(sorted(p("Stars"), "desc").await[..3], ["Alpha", "bravo", "Echo"]);
+    // Choice sorts by its options' order (Red, Blue, Green), not by the label.
+    assert_eq!(sorted(p("Colour"), "asc").await[..4], ["bravo", "Echo", "Charlie", "Alpha"]);
+    assert_eq!(sorted(p("Colour"), "desc").await[..4], ["Alpha", "Charlie", "bravo", "Echo"]);
+    assert_eq!(sorted("title".into(), "asc").await[..3], ["Alpha", "bravo", "Charlie"]);
+    // Two keys: colour, then cost (descending) inside it.
+    let two = ok(json!({ "type_id": tid, "sort": [ { "field": p("Colour"), "dir": "asc" }, { "field": p("Cost"), "dir": "desc" } ] })).await;
+    assert_eq!(titles(&two)[..2], ["bravo", "Echo"]);
+    // No sort: newest edit first.
+    assert_eq!(titles(&all), sorted("updated".into(), "desc").await);
+
+    // Paging and the shape of a row.
+    let page = ok(json!({ "type_id": tid, "sort": [ { "field": "title" } ] })).await;
+    assert_eq!(titles(&page).len(), 6);
+    let r = alice.send(M::POST, "/query", json!({ "query": { "type_id": tid, "sort": [ { "field": "title" } ] }, "limit": 2, "offset": 1 })).await.json::<Value>().await.unwrap();
+    assert_eq!((titles(&r), r["total"].clone()), (vec!["bravo".to_owned(), "Charlie".to_owned()], json!(6)));
+    let alpha = &page["rows"][0];
+    assert_eq!((alpha["props"][p("Cost")].clone(), alpha["props"][p("Maker")].clone()), (json!(10.0), json!(ids[0])));
+    assert_eq!(alpha["props"][p("Colour")], opt("Green"));
+    assert!(page["links"][&ids[0]].is_string(), "the link target's title is listed");
+
+    // Refused: unknown field, wrong operator for the kind, wrong value type, too many, no type, unknown option, bad date.
+    for bad in [
+        json!({ "type_id": tid, "where": [ { "field": "nope", "op": "is", "value": 1 } ] }),
+        json!({ "type_id": tid, "where": [ { "field": p("Cost"), "op": "contains", "value": "1" } ] }),
+        json!({ "type_id": tid, "where": [ { "field": p("Cost"), "op": "lt", "value": "x" } ] }),
+        json!({ "type_id": tid, "where": [ { "field": p("Model"), "op": "contains" } ] }),
+        json!({ "type_id": tid, "where": [ { "field": p("Colour"), "op": "is", "value": "not-an-option" } ] }),
+        json!({ "type_id": tid, "where": [ { "field": p("Bought"), "op": "is", "value": "2026-02-30" } ] }),
+        json!({ "type_id": tid, "where": [ { "field": p("Bought"), "op": "is", "value": "tomorrow" } ] }),
+        json!({ "type_id": tid, "where": [ { "field": "tag", "op": "contains", "value": "x" } ] }),
+        json!({ "type_id": tid, "where": [ { "field": "pinned", "op": "is", "value": "yes" } ] }),
+        json!({ "type_id": tid, "where": vec![json!({ "field": "title", "op": "not_empty" }); 11] }),
+        json!({ "type_id": tid, "sort": [ { "field": "tag" } ] }),
+        json!({ "type_id": tid, "sort": [ { "field": "title", "dir": "up" } ] }),
+        json!({ "type_id": tid, "sort": vec![json!({ "field": "title" }); 3] }),
+        json!({ "type_id": Uuid::now_v7().to_string() }),
+        json!({ "where": [] }),
+    ] {
+        assert_eq!(run(bad.clone()).await.status(), 400, "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn saved_views_are_private_and_obey_sharing_and_the_trash() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let bob = user(&server, "bob").await;
+    let (t, ids) = gadgets(&alice).await;
+    let tid = idv(&t);
+    let cost = idv(prop(&t, "Cost"));
+    let stars = idv(prop(&t, "Stars"));
+    let mut ws = alice.ws().await;
+
+    // Create: the layout defaults to every property, then tags; the count is the view's total.
+    let q = json!({ "type_id": tid, "where": [ { "field": cost, "op": "gte", "value": 20 } ], "sort": [ { "field": cost, "dir": "desc" } ] });
+    let v = alice.post("/views", json!({ "name": "  Pricey  ", "query": q })).await;
+    ws.control("views_changed").await;
+    assert_eq!((v["name"].clone(), v["count"].clone(), v["position"].clone()), (json!("Pricey"), json!(3), json!(0)));
+    let cols: Vec<&str> = v["layout"]["columns"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
+    assert_eq!((cols.len(), cols[6]), (7, "tags"));
+    let vid = idv(&v);
+    let second = alice.post("/views", json!({ "name": "Rated", "query": { "type_id": tid }, "layout": { "kind": "table", "columns": [ stars, "updated" ] } })).await;
+    assert_eq!(second["position"], 1);
+    let listed = alice.get("/views").await;
+    assert_eq!(listed["views"].as_array().unwrap().iter().map(|v| v["name"].as_str().unwrap()).collect::<Vec<_>>(), ["Pricey", "Rated"]);
+    let run = alice.get(&format!("/views/{vid}/notes")).await;
+    assert_eq!((titles(&run), run["total"].clone()), (vec!["bravo".to_owned(), "Charlie".into(), "Delta".into()], json!(3)));
+    assert_eq!(alice.get(&format!("/views/{vid}/notes?limit=1&offset=2")).await["rows"][0]["title"], "Delta");
+
+    // Refused: a bad name, query or layout; a column of another type; more than 30; a body of the wrong shape.
+    for body in [
+        json!({ "name": "", "query": { "type_id": tid } }),
+        json!({ "name": "x".repeat(61), "query": { "type_id": tid } }),
+        json!({ "name": "A", "query": { "type_id": tid, "where": [ { "field": "zzz", "op": "is" } ] } }),
+        json!({ "name": "A", "query": { "type_id": tid }, "layout": { "kind": "board", "columns": [] } }),
+        json!({ "name": "A", "query": { "type_id": tid }, "layout": { "kind": "table", "columns": [ Uuid::now_v7().to_string() ] } }),
+        json!({ "name": "A", "query": { "type_id": tid }, "layout": { "kind": "table", "columns": vec!["tags"; 2] } }),
+        json!({ "name": "A" }),
+        json!({ "name": "A", "query": { "type_id": tid }, "surprise": 1 }),
+    ] {
+        assert_eq!(alice.send(M::POST, "/views", body.clone()).await.status(), 400, "{body}");
+    }
+
+    // Rename, move, change the query: PATCH answers the view as it is now.
+    let p = alice.send(M::PATCH, &format!("/views/{vid}"), json!({ "name": "Costly", "position": 5, "query": { "type_id": tid, "where": [ { "field": cost, "op": "gt", "value": 20 } ] } })).await;
+    let p = p.json::<Value>().await.unwrap();
+    assert_eq!((p["name"].clone(), p["position"].clone(), p["count"].clone()), (json!("Costly"), json!(5), json!(1)));
+    assert_eq!(alice.send(M::PATCH, &format!("/views/{vid}"), json!({})).await.status(), 400);
+    assert_eq!(alice.send(M::PATCH, &format!("/views/{vid}"), json!({ "query": { "type_id": tid, "where": [ { "field": "zzz", "op": "is" } ] } })).await.status(), 400);
+
+    // Only the owner reaches a view.
+    for (m, path) in [(M::GET, format!("/views/{vid}/notes")), (M::PATCH, format!("/views/{vid}")), (M::DELETE, format!("/views/{vid}"))] {
+        assert_eq!(bob.send(m, &path, json!({ "name": "mine" })).await.status(), 404);
+    }
+    assert_eq!(bob.get("/views").await["views"], json!([]));
+
+    // A removed property still runs: the condition and the sort key are ignored and listed.
+    let kept: Vec<Value> = t["properties"].as_array().unwrap().iter().filter(|x| x["name"] != "Cost").cloned().collect();
+    let t2 = alice.send(M::PATCH, &format!("/types/{tid}"), json!({ "properties": kept.iter().map(|x| json!({ "id": x["id"] })).collect::<Vec<_>>() })).await;
+    assert!(t2.status().is_success());
+    let run = alice.get(&format!("/views/{vid}/notes")).await;
+    assert_eq!(run["total"], 6);
+    assert_eq!(run["ignored"], json!([ { "field": cost, "in": "where" } ]));
+    // A deleted type can't be run, and its view says nothing for a count.
+    alice.send(M::DELETE, &format!("/views/{}", idv(&second)), json!({})).await;
+    assert_eq!(alice.get("/views").await["views"].as_array().unwrap().len(), 1);
+
+    // Sharing and the trash: a note shared with Bob shows in his view of the type; trashed, it doesn't.
+    let bq = json!({ "type_id": tid });
+    assert_eq!(bob.send(M::POST, "/query", json!({ "query": bq })).await.status(), 400, "a type you can't see");
+    alice.post("/shares", json!({ "resource_type": "note", "resource_id": ids[1], "username": "bob", "role": "viewer" })).await;
+    let r = bob.post("/query", json!({ "query": bq })).await;
+    assert_eq!((titles(&r), r["total"].clone(), r["type_total"].clone()), (vec!["Alpha".to_owned()], json!(1), json!(1)));
+    let nb = idv(&alice.post("/notebooks", json!({ "name": "Shared" })).await);
+    alice.send(M::PATCH, &format!("/notes/{}", ids[2]), json!({ "notebook_id": nb })).await;
+    alice.post("/shares", json!({ "resource_type": "notebook", "resource_id": nb, "username": "bob", "role": "viewer" })).await;
+    assert_eq!(bob.post("/query", json!({ "query": bq })).await["total"], 2, "a note in a shared notebook");
+    alice.send(M::DELETE, &format!("/notes/{}", ids[1]), json!({})).await;
+    assert_eq!(bob.post("/query", json!({ "query": bq })).await["total"], 1, "trashed notes drop out");
+    assert_eq!(alice.post("/query", json!({ "query": bq })).await["total"], 5);
+
+    // The 30 limit, and a deleted view is gone.
+    let more = alice.post("/views", json!({ "name": "n", "query": bq })).await;
+    for i in 0..28 {
+        alice.post("/views", json!({ "name": format!("v{i}"), "query": bq })).await;
+    }
+    assert_eq!(alice.send(M::POST, "/views", json!({ "name": "one too many", "query": bq })).await.status(), 409);
+    assert_eq!(alice.send(M::DELETE, &format!("/views/{}", idv(&more)), json!({})).await.status(), 200);
+    assert_eq!(alice.send(M::GET, &format!("/views/{}/notes", idv(&more)), json!({})).await.status(), 404);
+}
+
+#[tokio::test]
+async fn the_agent_api_lists_and_runs_saved_views_inside_its_limit() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let (t, ids) = gadgets(&alice).await;
+    let tid = idv(&t);
+    let v = alice.post("/views", json!({ "name": "All", "query": { "type_id": tid, "sort": [ { "field": "title" } ] } })).await;
+    let vid = idv(&v);
+    let nb = idv(&alice.post("/notebooks", json!({ "name": "Shed" })).await);
+    alice.send(M::PATCH, &format!("/notes/{}", ids[1]), json!({ "notebook_id": nb })).await;
+
+    let reader = Agent::new(&alice, "read").await;
+    let listed = reader.ok(M::GET, "/views", None).await;
+    assert_eq!((listed["views"][0]["name"].clone(), listed["views"][0]["count"].clone()), (json!("All"), json!(6)));
+    assert!(listed["views"][0]["updated_at"].as_str().unwrap().ends_with('Z'), "RFC 3339 times");
+    let run = reader.ok(M::GET, &format!("/views/{vid}/notes"), None).await;
+    assert_eq!((run["total"].clone(), run["rows"][0]["title"].clone()), (json!(6), json!("Alpha")));
+    assert!(run["rows"][0]["updated_at"].as_str().unwrap().contains('T'));
+    // Read-only: no ad-hoc query, no writing.
+    assert_eq!(reader.call(M::POST, "/query", Some(json!({}))).await.0, 400);
+    assert_eq!(reader.call(M::POST, "/views", Some(json!({}))).await.0, 405, "views are read-only here");
+
+    // A key limited to a notebook counts and lists only inside it; another person's view is 404.
+    let limited = Agent::limited(&alice, "read", "scoped", Some(&nb)).await;
+    let listed = limited.ok(M::GET, "/views", None).await;
+    assert_eq!(listed["views"][0]["count"], 1);
+    let run = limited.ok(M::GET, &format!("/views/{vid}/notes"), None).await;
+    assert_eq!((run["total"].clone(), run["type_total"].clone(), run["rows"].as_array().unwrap().len()), (json!(1), json!(1), 1));
+    let bob = user(&server, "bob").await;
+    let bobs = Agent::new(&bob, "read").await;
+    assert_eq!(bobs.call(M::GET, &format!("/views/{vid}/notes"), None).await.0, 404);
+}
+
+
+#[tokio::test]
+async fn the_agent_api_makes_and_edits_types_for_full_keys_only() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let writer = Agent::new(&alice, "write").await;
+    let adder = Agent::new(&alice, "add").await;
+    let reader = Agent::new(&alice, "read").await;
+    let body = json!({ "name": "Recipe", "icon": "recipe", "properties": [
+        { "name": "Time", "kind": "number", "unit": "min" },
+        { "name": "Mood", "kind": "choice", "options": [ { "label": "Easy" }, { "label": "Hard" } ] } ] });
+
+    // Scope: only a full key makes, changes or removes types.
+    for agent in [&reader, &adder] {
+        let (status, msg) = agent.call(M::POST, "/types", Some(body.clone())).await;
+        assert!(status == 403 || status == 405, "{status} {msg}");
+    }
+    assert_eq!(alice.get("/types").await["types"].as_array().unwrap().len(), 0, "nothing was made");
+    let scoped_nb = idv(&alice.post("/notebooks", json!({ "name": "Home" })).await);
+    let limited = Agent::limited(&alice, "write", "limited", Some(&scoped_nb)).await;
+    assert_eq!(limited.call(M::POST, "/types", Some(body.clone())).await.0, 403, "types belong to the whole account");
+
+    // Create: the same validation as the app's route, and it shows in both lists.
+    let made = writer.ok(M::POST, "/types", Some(body.clone())).await;
+    let tid = made["id"].as_str().unwrap().to_owned();
+    assert_eq!((made["name"].clone(), made["properties"].as_array().unwrap().len()), (json!("Recipe"), 2));
+    assert_eq!(writer.ok(M::GET, "/types", None).await.as_array().unwrap().len(), 1);
+    assert_eq!(alice.get("/types").await["types"].as_array().unwrap().len(), 1);
+    assert_eq!(writer.call(M::POST, "/types", Some(body.clone())).await.0, 409, "a duplicate name");
+    assert_eq!(writer.call(M::POST, "/types", Some(json!({ "name": "Bad", "properties": [ { "name": "X", "kind": "wobble" } ] }))).await.0, 400);
+    assert_eq!(writer.call(M::POST, "/types", Some(json!({ "name": "Odd", "nonsense": 1 }))).await.0, 400);
+
+    // Update: add a property, keep the others.
+    let mood = made["properties"][1]["id"].as_str().unwrap().to_owned();
+    let time = made["properties"][0]["id"].clone();
+    let kept = json!([ { "id": time }, { "id": mood }, { "name": "Serves", "kind": "number" } ]);
+    let upd = writer.ok(M::PATCH, &format!("/types/{tid}"), Some(json!({ "properties": kept, "name": "Recipes" }))).await;
+    assert_eq!((upd["name"].clone(), upd["properties"].as_array().unwrap().len()), (json!("Recipes"), 3));
+    assert_eq!(reader.call(M::PATCH, &format!("/types/{tid}"), Some(json!({ "name": "x" }))).await.0, 403);
+    assert_eq!(adder.call(M::PATCH, &format!("/types/{tid}"), Some(json!({ "name": "x" }))).await.0, 403);
+    assert_eq!(limited.call(M::PATCH, &format!("/types/{tid}"), Some(json!({ "name": "x" }))).await.0, 403);
+    // Another person's type is not yours to change.
+    let bob = user(&server, "bob").await;
+    let bobs = Agent::new(&bob, "write").await;
+    assert_eq!(bobs.call(M::PATCH, &format!("/types/{tid}"), Some(json!({ "name": "mine" }))).await.0, 403);
+    assert_eq!(bobs.call(M::DELETE, &format!("/types/{tid}"), None).await.0, 403);
+
+    // A notebook's default type through the agent API: owner, full key, inside the key's notebook.
+    let nb = scoped_nb;
+    assert_eq!(adder.call(M::PATCH, &format!("/notebooks/{nb}"), Some(json!({ "default_type_id": tid }))).await.0, 403);
+    assert_eq!(reader.call(M::PATCH, &format!("/notebooks/{nb}"), Some(json!({ "default_type_id": tid }))).await.0, 403);
+    let other = idv(&alice.post("/notebooks", json!({ "name": "Elsewhere" })).await);
+    assert_eq!(limited.call(M::PATCH, &format!("/notebooks/{other}"), Some(json!({ "default_type_id": tid }))).await.0, 404, "outside the key's notebook");
+    writer.ok(M::PATCH, &format!("/notebooks/{nb}"), Some(json!({ "default_type_id": tid }))).await;
+    let tree = alice.get("/tree").await;
+    let home = tree["notebooks"].as_array().unwrap().iter().find(|n| n["id"] == json!(nb)).unwrap().clone();
+    assert_eq!(home["default_type_id"], json!(tid));
+    assert_eq!(writer.call(M::PATCH, &format!("/notebooks/{nb}"), Some(json!({ "default_type_id": "not-a-type" }))).await.0, 400);
+    let made_in = writer.ok(M::POST, "/notes", Some(json!({ "text": "# Soup", "notebook_id": nb }))).await;
+    assert_eq!(made_in["type"]["name"], "Recipes", "a new note starts with the default type: {made_in}");
+    writer.ok(M::PATCH, &format!("/notebooks/{nb}"), Some(json!({ "default_type_id": null }))).await;
+
+    // PATCH /notes/{id}/props: needs a full key on that note's notebook.
+    let note = idv(&writer.ok(M::POST, "/notes", Some(json!({ "text": "# Stew", "notebook_id": nb }))).await);
+    let set = writer.ok(M::PATCH, &format!("/notes/{note}/props"), Some(json!({ "type": "Recipes", "properties": { "Time": 40, "Mood": "Hard" } }))).await;
+    assert_eq!(set["type_id"], json!(tid));
+    assert_eq!(set["props"].as_object().unwrap().len(), 2, "{set}");
+    let read = writer.ok(M::GET, &format!("/notes/{note}"), None).await;
+    assert_eq!(read["properties"][0]["value"], 40, "{read}");
+    assert_eq!(writer.call(M::PATCH, &format!("/notes/{note}/props"), Some(json!({ "properties": { "Time": "soon" } }))).await.0, 400, "a bad value writes nothing");
+    assert_eq!(writer.call(M::PATCH, &format!("/notes/{note}/props"), Some(json!({}))).await.0, 400);
+    for agent in [&reader, &adder] {
+        let (status, _) = agent.call(M::PATCH, &format!("/notes/{note}/props"), Some(json!({ "properties": { "Time": 1 } }))).await;
+        assert_eq!(status, 403);
+    }
+    let out_of_reach = idv(&alice.post("/notes", json!({})).await);
+    assert_eq!(limited.call(M::PATCH, &format!("/notes/{out_of_reach}/props"), Some(json!({ "properties": {} }))).await.0, 404);
+    assert_eq!(bobs.call(M::PATCH, &format!("/notes/{note}/props"), Some(json!({ "properties": { "Time": 1 } }))).await.0, 404, "someone else's note");
+
+    // Delete: a tombstone; the note keeps its values.
+    assert_eq!(adder.call(M::DELETE, &format!("/types/{tid}"), None).await.0, 403);
+    assert_eq!(limited.call(M::DELETE, &format!("/types/{tid}"), None).await.0, 403);
+    writer.ok(M::DELETE, &format!("/types/{tid}"), None).await;
+    let listed = writer.ok(M::GET, "/types", None).await;
+    assert_eq!(listed[0]["deleted"], true, "{listed}");
+    assert_eq!(writer.call(M::DELETE, &format!("/types/{tid}"), None).await.0, 404);
+}
+
+#[tokio::test]
+async fn scribe_makes_a_type_and_sets_it_as_a_notebook_default() {
+    let _serial = SCRIBE_LOCK.lock().await;
+    let (fake_url, seen) = fake_tools(false).await;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    auth::create_user(&server.state.db, "root", "", "password123", true).await.unwrap();
+    let root = login(&server.base, "root").await;
+    let alice = user(&server, "alice").await;
+    root.send(reqwest::Method::PUT, "/admin/settings/embed", json!({ "url": fake_url, "model": "fake-embed" })).await;
+    root.send(reqwest::Method::PUT, "/admin/settings/summary", json!({ "url": fake_url, "model": "fake-chat" })).await;
+    let home = idv(&alice.post("/notebooks", json!({ "name": "Home" })).await);
+    let props_of = |u: &User, id: &str| {
+        let (u, path) = (u.http.clone(), u.url(&format!("/notes/{id}/props")));
+        async move { u.patch(path).json(&json!({ "properties": {} })).send().await.unwrap().json::<Value>().await.unwrap() }
+    };
+
+    // Add level (the default): can make a type, can't change anything that exists.
+    assert_eq!(alice.get("/me").await["scribe_access"], "add");
+    let (actions, _) = scribe(&alice, "make a kind called Recipe").await;
+    assert_eq!((actions[0]["kind"].clone(), actions[0]["title"].clone()), (json!("type_created"), json!("Recipe")));
+    let types = alice.get("/types").await["types"].clone();
+    let recipe = types.as_array().unwrap().iter().find(|t| t["name"] == "Recipe").unwrap().clone();
+    assert_eq!(recipe["icon"], "recipe");
+    let names: Vec<_> = recipe["properties"].as_array().unwrap().iter().map(|p| p["name"].clone()).collect();
+    assert_eq!(names, vec![json!("Time"), json!("Mood")]);
+    assert_eq!(recipe["properties"][1]["options"].as_array().unwrap().len(), 2, "a choice's options came through");
+    let (denied, done) = scribe(&alice, "make Home start with Recipe notes").await;
+    assert!(denied.is_empty(), "a set-default tool is above the Add level: {denied:?}");
+    assert_eq!(done["answer"], "Done.");
+    let default_of = |tree: &Value| tree["notebooks"].as_array().unwrap().iter().find(|n| n["id"] == json!(home)).unwrap()["default_type_id"].clone();
+    assert_eq!(default_of(&alice.get("/tree").await), Value::Null);
+
+    // Full level: sets the default, edits the type, fills in a note's values; each can be undone.
+    alice.send(reqwest::Method::PATCH, "/me/scribe", json!({ "access": "full" })).await;
+    let (actions, _) = scribe(&alice, "make Home start with Recipe notes").await;
+    assert!(!actions.is_empty(), "no action; the model was told: {}", seen.lock().unwrap().last().unwrap());
+    assert_eq!((actions[0]["kind"].clone(), actions[0]["text"].clone()), (json!("notebook_default_type"), json!("Recipe")));
+    assert_eq!(default_of(&alice.get("/tree").await), recipe["id"]);
+    let default_action = actions[0].clone();
+
+    let (actions, _) = scribe(&alice, "add a Serves property").await;
+    assert_eq!(actions[0]["kind"], "type_updated");
+    let after = alice.get("/types").await["types"].clone();
+    let props = after.as_array().unwrap().iter().find(|t| t["name"] == "Recipe").unwrap()["properties"].clone();
+    let names: Vec<_> = props.as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(names, vec!["Time", "Effort", "Serves"], "a rename keeps the property, a new one is added");
+    let update_action = actions[0].clone();
+
+    let note = idv(&alice.post("/notes", json!({ "text": "# Stew" })).await);
+    let (actions, _) = scribe(&alice, &format!("fill in {note}")).await;
+    assert_eq!(actions[0]["kind"], "props_set");
+    let state = props_of(&alice, &note).await;
+    assert_eq!(state["type_id"], recipe["id"], "{state}");
+    assert_eq!(state["props"].as_object().unwrap().len(), 2);
+    let props_action = actions[0].clone();
+
+    // list_types answers from the account's types.
+    let (_, done) = scribe(&alice, "list my kinds").await;
+    assert_eq!(done["answer"], "Done.");
+
+    // Undo puts each back.
+    for a in [&props_action, &update_action, &default_action] {
+        let res = alice.send(reqwest::Method::POST, "/ask/undo", json!({ "action": a })).await;
+        assert!(res.status().is_success(), "undo {}: {}", a["kind"], res.status());
+    }
+    assert_eq!(default_of(&alice.get("/tree").await), Value::Null);
+    assert_eq!(props_of(&alice, &note).await["type_id"], Value::Null);
+    let restored = alice.get("/types").await["types"].clone();
+    let names: Vec<_> = restored.as_array().unwrap().iter().find(|t| t["name"] == "Recipe").unwrap()["properties"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(names, vec!["Time", "Mood"], "the update is undone");
 }

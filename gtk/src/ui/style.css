@@ -261,3 +261,24 @@
 .relations-row label {
   font-weight: 400;
 }
+
+/* Properties beside the note on wide windows (docs/design 6.3): a 280px panel that scrolls on its own. */
+.props-side-pane {
+  border-left: 1px solid var(--gnotes-border);
+}
+
+.props-summary {
+  min-height: 0;
+  padding: var(--gnotes-space-2xs) var(--gnotes-space-md);
+  border-radius: var(--gnotes-radius-pill);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.value-chip {
+  padding: 1px var(--gnotes-space-md);
+  border-radius: var(--gnotes-radius-pill);
+  background: var(--gnotes-button-bg);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}

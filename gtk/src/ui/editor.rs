@@ -74,6 +74,9 @@ pub struct Editor {
     props_panel: Rc<super::props::Panel>,
     /// "Linked by Property": notes whose link properties point here, under the text.
     relations_box: gtk::Box,
+    /// The same list in the wide side panel.
+    relations_side: gtk::Box,
+    props_side: gtk::ScrolledWindow,
     relations_last: RefCell<Vec<crate::api::RelationGroup>>,
     undo_button: gtk::Button,
     redo_button: gtk::Button,
@@ -411,8 +414,11 @@ impl Editor {
         // The chip and grid sit above the text, in a column as wide as the text's.
         let props_panel = super::props::Panel::new();
         let props_clamp = adw::Clamp::builder().maximum_size(700).tightening_threshold(600).child(&props_panel.root).margin_start(18).margin_end(18).margin_top(8).build();
-        let note_box = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
-        note_box.append(&props_clamp);
+        let note_box = gtk::Box::builder().orientation(gtk::Orientation::Vertical).hexpand(true).build();
+        // Narrow-only parts live in wrappers the breakpoint hides; nothing else touches their visibility.
+        let narrow_props = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
+        narrow_props.append(&props_clamp);
+        note_box.append(&narrow_props);
         note_box.append(&overlay);
         // Under the text, quiet, and hidden while nothing points here.
         let relations_box = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).build();
@@ -423,8 +429,33 @@ impl Editor {
             .max_content_height(150)
             .visible(false)
             .build();
-        note_box.append(&relations_scroll);
-        views.add_titled_with_icon(&note_box, Some("note"), "Note", "accessories-text-editor-symbolic");
+        let narrow_relations = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
+        narrow_relations.append(&relations_scroll);
+        note_box.append(&narrow_relations);
+        // At least 1100sp wide, the properties and Linked by Property move into a 280px panel that scrolls on its own.
+        let relations_side = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).margin_top(12).build();
+        props_panel.side_inner.append(&relations_side);
+        let side = gtk::ScrolledWindow::builder()
+            .child(&props_panel.side)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .width_request(280)
+            .min_content_width(280)
+            .max_content_width(280)
+            .hexpand(false)
+            .visible(false)
+            .css_classes(["props-side-pane"])
+            .build();
+        let note_row = gtk::Box::builder().orientation(gtk::Orientation::Horizontal).build();
+        note_row.append(&note_box);
+        note_row.append(&side);
+        let note_bin = adw::BreakpointBin::builder().width_request(300).height_request(200).child(&note_row).build();
+        let wide = adw::Breakpoint::new(adw::BreakpointCondition::parse("min-width: 1100px").expect("breakpoint"));
+        wide.add_setter(&side, "visible", Some(&true.to_value()));
+        wide.add_setter(&props_panel.summary_slot, "visible", Some(&false.to_value()));
+        wide.add_setter(&props_panel.inline_slot, "visible", Some(&false.to_value()));
+        wide.add_setter(&narrow_relations, "visible", Some(&false.to_value()));
+        note_bin.add_breakpoint(wide);
+        views.add_titled_with_icon(&note_bin, Some("note"), "Note", "accessories-text-editor-symbolic");
         views.add_titled_with_icon(&summary.page, Some("summary"), "Summary", "starred-symbolic");
         toolbar.set_content(Some(&views));
         // The Summary view has its own bar under it, in place of the format bar.
@@ -473,6 +504,8 @@ impl Editor {
             banner,
             props_panel: props_panel.clone(),
             relations_box: relations_box.clone(),
+            relations_side: relations_side.clone(),
+            props_side: side.clone(),
             relations_last: RefCell::new(Vec::new()),
             undo_button: undo_button.clone(),
             redo_button: redo_button.clone(),
@@ -828,33 +861,36 @@ impl Editor {
             if *e.relations_last.borrow() == groups {
                 return;
             }
-            while let Some(c) = e.relations_box.first_child() {
-                e.relations_box.remove(&c);
-            }
-            if !groups.is_empty() {
-                let head = gtk::Box::builder().spacing(6).build();
-                head.append(&gtk::Image::from_icon_name("insert-link-symbolic"));
-                head.append(&gtk::Label::builder().label("Linked by Property").css_classes(["dim-label", "relations-title"]).build());
-                e.relations_box.append(&head);
-                for g in &groups {
-                    e.relations_box.append(&gtk::Label::builder().label(format!("{} · {}", g.type_name, g.prop_name)).xalign(0.0).css_classes(["dim-label", "relations-group"]).build());
-                    for n in &g.notes {
-                        let title = if n.title.is_empty() { "New Note" } else { n.title.as_str() };
-                        let b = gtk::Button::builder().css_classes(["flat", "relations-row"]).halign(gtk::Align::Start).build();
-                        b.set_child(Some(&gtk::Label::builder().label(title).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build()));
-                        let (main, nid) = (e.main.clone(), n.id.clone());
-                        b.connect_clicked(move |_| {
-                            if let Some(m) = main.upgrade() {
-                                m.open_note(&nid, false);
-                            }
-                        });
-                        e.relations_box.append(&b);
+            for target in [&e.relations_box, &e.relations_side] {
+                while let Some(c) = target.first_child() {
+                    target.remove(&c);
+                }
+                if !groups.is_empty() {
+                    let head = gtk::Box::builder().spacing(6).build();
+                    head.append(&gtk::Image::from_icon_name("insert-link-symbolic"));
+                    head.append(&gtk::Label::builder().label("Linked by Property").css_classes(["dim-label", "relations-title"]).build());
+                    target.append(&head);
+                    for g in &groups {
+                        target.append(&gtk::Label::builder().label(format!("{} · {}", g.type_name, g.prop_name)).xalign(0.0).css_classes(["dim-label", "relations-group"]).build());
+                        for n in &g.notes {
+                            let title = if n.title.is_empty() { "New Note" } else { n.title.as_str() };
+                            let b = gtk::Button::builder().css_classes(["flat", "relations-row"]).halign(gtk::Align::Start).build();
+                            b.set_child(Some(&gtk::Label::builder().label(title).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build()));
+                            let (main, nid) = (e.main.clone(), n.id.clone());
+                            b.connect_clicked(move |_| {
+                                if let Some(m) = main.upgrade() {
+                                    m.open_note(&nid, false);
+                                }
+                            });
+                            target.append(&b);
+                        }
                     }
                 }
             }
             if let Some(scroll) = e.relations_box.ancestor(gtk::ScrolledWindow::static_type()) {
                 scroll.set_visible(!groups.is_empty());
             }
+            e.props_panel.set_relations(!groups.is_empty());
             e.relations_last.replace(groups);
         });
     }
@@ -891,6 +927,19 @@ impl Editor {
     }
 
     /// The type chip's text and the grid's rows, for driven runs.
+    /// Where the properties are for driven runs: the summary chips, whether the inline grid is open, whether
+    /// the wide side panel is showing and how wide it is.
+    pub fn props_layout(&self) -> serde_json::Value {
+        serde_json::json!({
+            "summary": self.props_panel.summary_text(),
+            "summary_shown": self.props_panel.summary_slot.is_visible(),
+            "inline_open": self.props_panel.inline_open(),
+            "side_shown": self.props_side.is_visible() && self.props_side.is_mapped(),
+            "side_width": self.props_side.width(),
+            "pane_width": self.props_side.ancestor(adw::BreakpointBin::static_type()).map_or(0, |b| b.width()),
+        })
+    }
+
     pub fn props_shown(&self) -> (String, Vec<String>) {
         (self.props_panel.chip_text(), self.props_panel.rows())
     }

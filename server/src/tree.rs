@@ -504,7 +504,7 @@ pub async fn update_notebook(
 
 /// Sets the type new notes in a notebook start with. Only the notebook's owner, and only to one of
 /// their live types (or `None`).
-async fn set_default_type(state: &AppState, me: &str, id: &str, type_id: Option<&str>) -> ApiResult<()> {
+pub(crate) async fn set_default_type(state: &AppState, me: &str, id: &str, type_id: Option<&str>) -> ApiResult<()> {
     require_notebook(state, me, id, Role::Owner).await?;
     if let Some(t) = type_id {
         let ok: Option<i64> = sqlx::query_scalar("SELECT 1 FROM note_types WHERE id = ? AND owner_id = ? AND deleted_at IS NULL")

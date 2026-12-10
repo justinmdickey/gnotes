@@ -122,37 +122,101 @@ pub struct Hooks {
     pub link: Rc<dyn Fn(&PropDef)>,
 }
 
+/// Where the properties show. Wide windows (the editor's breakpoint, 1100sp) put the grid in a side
+/// panel and keep only the chip above the text; narrower ones show a one-line summary that opens
+/// the grid inline. Every part is built for both, and the breakpoint decides which is visible.
 pub struct Panel {
+    /// Above the text: the type chip, then (narrow only) the summary line and the inline grid.
     pub root: gtk::Box,
+    /// The chip's row, and the narrow-only parts beside and under it.
+    chip_slot: gtk::Box,
+    pub summary_slot: gtk::Box,
+    pub inline_slot: gtk::Box,
+    /// The side panel's content: the grid, then Linked by Property.
+    pub side: gtk::Box,
+    side_grid: gtk::Box,
+    /// Hides the side panel while there is neither a grid nor relations.
+    pub side_inner: gtk::Box,
     last: RefCell<Option<Shown>>,
+    inline_grid: RefCell<Option<gtk::Widget>>,
+    has_grid: std::cell::Cell<bool>,
+    has_relations: std::cell::Cell<bool>,
+}
+
+fn pref_file() -> std::path::PathBuf {
+    crate::cache::config_dir().join("props-open")
+}
+
+/// Whether the inline grid is open, remembered per device (not per note). Collapsed by default.
+pub fn open_pref() -> bool {
+    std::fs::read_to_string(pref_file()).map(|s| s.trim() == "1").unwrap_or(false)
+}
+
+fn save_open_pref(open: bool) {
+    let _ = std::fs::create_dir_all(crate::cache::config_dir());
+    let _ = std::fs::write(pref_file(), if open { "1" } else { "0" });
 }
 
 impl Panel {
     pub fn new() -> Rc<Panel> {
         let root = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).css_classes(["props-panel"]).build();
-        Rc::new(Panel { root, last: RefCell::new(None) })
+        let chip_slot = gtk::Box::builder().spacing(6).build();
+        let summary_slot = gtk::Box::builder().build();
+        let row = gtk::Box::builder().spacing(6).build();
+        row.append(&chip_slot);
+        row.append(&summary_slot);
+        let inline_slot = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
+        root.append(&row);
+        root.append(&inline_slot);
+        let side = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).css_classes(["props-side"]).build();
+        let side_grid = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
+        let side_inner = gtk::Box::builder().orientation(gtk::Orientation::Vertical).margin_top(16).margin_bottom(16).margin_start(16).margin_end(16).build();
+        side_inner.append(&side_grid);
+        side.append(&side_inner);
+        Rc::new(Panel { root, chip_slot, summary_slot, inline_slot, side, side_grid, side_inner, last: RefCell::new(None), inline_grid: RefCell::new(None), has_grid: Default::default(), has_relations: Default::default() })
     }
 
-    /// Draws the chip and grid for `shown`, unless they're already as it says.
+    /// Draws the chip, summary and grids for `shown`, unless they're already as it says.
     pub fn show(&self, shown: Shown, hooks: &Hooks) {
         if self.last.borrow().as_ref() == Some(&shown) {
             return;
         }
-        while let Some(c) = self.root.first_child() {
-            self.root.remove(&c);
+        for b in [&self.chip_slot, &self.summary_slot, &self.inline_slot, &self.side_grid] {
+            while let Some(c) = b.first_child() {
+                b.remove(&c);
+            }
         }
-        self.root.append(&chip(&shown, hooks));
+        self.chip_slot.append(&chip(&shown, hooks));
+        self.inline_grid.replace(None);
         if let Some(ty) = &shown.ty {
-            self.root.append(&grid(ty, &shown, hooks));
-            self.root.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+            let inline = grid(ty, &shown, hooks);
+            let revealer = gtk::Revealer::builder().child(&inline).reveal_child(open_pref()).transition_type(gtk::RevealerTransitionType::SlideDown).build();
+            self.inline_slot.append(&revealer);
+            self.inline_grid.replace(Some(inline));
+            self.summary_slot.append(&summary_button(ty, &shown, &revealer));
+            let side = grid(ty, &shown, hooks);
+            stack_rows(&side);
+            self.side_grid.append(&side);
         }
+        self.has_grid.set(shown.ty.is_some());
+        self.sync_side();
         self.last.replace(Some(shown));
+    }
+
+    /// The side panel shows only while it has a grid or relations to list.
+    pub fn set_relations(&self, any: bool) {
+        self.has_relations.set(any);
+        self.sync_side();
+    }
+
+    fn sync_side(&self) {
+        self.side_inner.set_visible(self.has_grid.get() || self.has_relations.get());
     }
 
     /// The grid's rows as "Name: value", for driven checks.
     pub fn rows(&self) -> Vec<String> {
         let mut out = Vec::new();
-        if let Some(grid) = self.root.first_child().and_then(|c| c.next_sibling()) {
+        if let Some(grid) = self.inline_grid.borrow().as_ref() {
             let mut child = grid.first_child();
             while let Some(c) = child {
                 if let Some(row) = c.downcast_ref::<gtk::Box>().filter(|b| b.has_css_class("prop-row")) {
@@ -168,6 +232,82 @@ impl Panel {
     pub fn chip_text(&self) -> String {
         self.last.borrow().as_ref().map(|s| s.ty.as_ref().map_or("No type".to_owned(), |t| t.name.clone())).unwrap_or_default()
     }
+
+    /// The summary line's chips, for driven checks.
+    pub fn summary_text(&self) -> Vec<String> {
+        self.last.borrow().as_ref().and_then(|s| s.ty.as_ref().map(|t| summary_chips(t, s))).unwrap_or_default()
+    }
+
+    /// Whether the inline grid is open.
+    pub fn inline_open(&self) -> bool {
+        self.inline_slot.first_child().and_downcast::<gtk::Revealer>().is_some_and(|r| r.reveals_child())
+    }
+}
+
+/// The side panel is 280px wide: each row puts its name above its value rather than beside it.
+fn stack_rows(grid: &gtk::Widget) {
+    let mut child = grid.first_child();
+    while let Some(c) = child {
+        if c.has_css_class("prop-row")
+            && let Some(row) = c.downcast_ref::<gtk::Box>()
+        {
+            row.set_orientation(gtk::Orientation::Vertical);
+            row.set_spacing(0);
+            if let Some(label) = row.first_child() {
+                label.set_width_request(-1);
+            }
+        }
+        child = c.next_sibling();
+    }
+}
+
+/// The first three values that are set, as short text: "Done", "★★★★★", "Alexandre Dumas".
+fn summary_chips(ty: &NoteType, shown: &Shown) -> Vec<String> {
+    let title = |id: &str| shown.titles.iter().find(|(i, _)| i == id).map(|(_, t)| t.clone()).unwrap_or_default();
+    let mut out = Vec::new();
+    for p in &ty.properties {
+        let Some(v) = shown.props.values.get(&p.id) else { continue };
+        let text = match (p.kind.as_str(), v) {
+            ("rating", PropValue::Number(n)) => "★".repeat(*n as usize),
+            ("number", PropValue::Number(n)) => show_number(*n, p),
+            ("date", PropValue::Text(s)) => show_date(s),
+            ("choice", PropValue::Text(id)) => p.options.iter().flatten().find(|o| &o.id == id).map(|o| o.label.clone()).unwrap_or_default(),
+            ("link", PropValue::Text(id)) => title(id),
+            ("link", PropValue::List(l)) => l.iter().map(|i| title(i)).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", "),
+            (_, PropValue::Text(s)) => s.clone(),
+            _ => String::new(),
+        };
+        if !text.is_empty() {
+            out.push(text);
+        }
+        if out.len() == 3 {
+            break;
+        }
+    }
+    out
+}
+
+fn summary_button(ty: &NoteType, shown: &Shown, revealer: &gtk::Revealer) -> gtk::Button {
+    let inner = gtk::Box::builder().spacing(6).build();
+    let chips = summary_chips(ty, shown);
+    for c in &chips {
+        inner.append(&gtk::Label::builder().label(c).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["value-chip"]).build());
+    }
+    if chips.is_empty() {
+        inner.append(&gtk::Label::builder().label("Properties").css_classes(["dim-label"]).build());
+    }
+    let arrow = gtk::Image::from_icon_name(if revealer.reveals_child() { "pan-up-symbolic" } else { "pan-down-symbolic" });
+    inner.append(&arrow);
+    let button = gtk::Button::builder().child(&inner).css_classes(["flat", "props-summary"]).tooltip_text("Show or hide properties").build();
+    button.update_property(&[gtk::accessible::Property::Label("Properties")]);
+    let revealer = revealer.clone();
+    button.connect_clicked(move |_| {
+        let open = !revealer.reveals_child();
+        revealer.set_reveal_child(open);
+        arrow.set_icon_name(Some(if open { "pan-up-symbolic" } else { "pan-down-symbolic" }));
+        save_open_pref(open);
+    });
+    button
 }
 
 fn chip(shown: &Shown, hooks: &Hooks) -> gtk::Widget {

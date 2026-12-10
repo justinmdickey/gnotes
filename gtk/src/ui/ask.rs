@@ -85,7 +85,9 @@ fn action_icon(kind: &str) -> &'static str {
         "trashed" => "user-trash-symbolic",
         "notebook_created" => "folder-new-symbolic",
         "notebook_renamed" => "document-edit-symbolic",
-        "notebook_moved" => "folder-symbolic",
+        "notebook_moved" | "notebook_default_type" => "folder-symbolic",
+        "type_created" | "type_updated" => "view-list-symbolic",
+        "props_set" => "view-list-symbolic",
         _ => "starred-symbolic",
     }
 }
@@ -407,10 +409,11 @@ impl Ask {
                     row.set_subtitle(&glib::markup_escape_text(&text));
                     row.set_subtitle_lines(2);
                 }
-                let (m, note, line, notebook) = (self.main.clone(), a.note.clone(), a.line, a.kind.starts_with("notebook_"));
+                let (m, note, line, notebook, type_only) = (self.main.clone(), a.note.clone(), a.line, a.kind.starts_with("notebook_"), a.kind.starts_with("type_"));
                 row.connect_activated(move |_| {
                     if let Some(m) = m.upgrade() {
-                        if notebook {
+                        if type_only {
+                        } else if notebook {
                             m.sidebar().unfold(&note);
                         } else if let Some(line) = line {
                             m.open_task(&note, line as usize);

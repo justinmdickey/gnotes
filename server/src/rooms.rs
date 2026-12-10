@@ -107,6 +107,11 @@ impl Hub {
         }
     }
 
+    /// Tells one person's apps that their saved views changed.
+    pub fn views_changed(&self, user: &str) {
+        self.send_user(user, control(json!({ "t": "views_changed" })));
+    }
+
     /// Tells every client to refetch /types after a type was made, changed or deleted.
     pub fn types_changed(&self) {
         let msg = control(json!({ "t": "types_changed" }));
