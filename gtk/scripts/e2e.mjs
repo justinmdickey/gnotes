@@ -657,6 +657,52 @@ check("a new server's first account is made from sign-in", code === 0 && setupDu
   await ann.call("PATCH", "/me/daily", { notebook_id: null });
 }
 
+// Typed notes: the app gives a note a type and fills its properties; the server holds them, and
+// a value changed through the API shows in the app.
+{
+  await ann.call("POST", "/types/starter", {});
+  const book = await ann.note();
+  await demo.write(ann, book, "# The Overstory\n\nTrees.");
+  const runTyped = demo.runApp({
+    env: {
+      GNOTES_DRIVE: [
+        "wait-tree",
+        "open note:The Overstory",
+        "wait-loaded",
+        "wait-type No type",
+        "set-type Book",
+        "wait-type Book",
+        "set-prop Author=Richard Powers",
+        "set-prop Status=Reading",
+        "set-prop Rating=4",
+        "wait-prop Author: Richard Powers",
+        "wait-prop Status: Reading",
+        `signal ${f("typed-set")}`,
+        `wait-file ${f("typed-api")}`,
+        "wait-prop Author: Hal Clement",
+        `dump ${f("typed.json")}`,
+        "quit",
+      ].join("\n"),
+    },
+  });
+  await waitFile("typed-set");
+  let typed;
+  for (let t = 0; t < 8000; t += 200) {
+    typed = await ann.call("PATCH", `/notes/${book}/props`, { properties: {} });
+    if (Object.keys(typed.props ?? {}).length >= 3) break;
+    await sleep(200);
+  }
+  const bookType = (await ann.call("GET", "/types")).types.find((t) => t.name === "Book");
+  check("a type given in the app reaches the server", typed.type_id === bookType.id, typed);
+  const values = Object.values(typed.props ?? {});
+  check("values filled in the app reach the server", values.includes("Richard Powers") && values.includes(4) && Object.keys(typed.props).length === 3, typed.props);
+  check("setting a type leaves the note's text alone", (await demo.read(ann, book)).startsWith("# The Overstory"), await demo.read(ann, book));
+  await ann.call("PATCH", `/notes/${book}/props`, { properties: { Author: "Hal Clement" } });
+  signal("typed-api");
+  ({ code, stderr } = await runTyped);
+  check("a value changed through the API shows in the app", code === 0, { code, stderr });
+}
+
 // Notes on this computer: no server to set up, then moved to one.
 ({ code, stderr } = await demo.runApp({
   signedIn: false,

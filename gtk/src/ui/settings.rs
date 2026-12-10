@@ -1,7 +1,7 @@
 //! Settings, like web/src/Settings.svelte: your account, notes import, devices and API keys; for
 //! admins, people and invites, and the optional AI services (web/src/ServiceForm.svelte).
 
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
@@ -58,6 +58,26 @@ pub fn open_at(main: &Rc<Main>, page: &str) {
     }
     if main.store.user().is_admin {
         dialog.add(&services_page(main, &dialog));
+    }
+    let types = super::types::page(main);
+    dialog.add(&types);
+    {
+        // The list follows changes made while Settings is open.
+        let (d, m, current) = (dialog.clone(), main.clone(), Rc::new(RefCell::new(types)));
+        main.store.on_types(move || {
+            if !d.is_mapped() {
+                return false;
+            }
+            let fresh = super::types::page(&m);
+            let visible = d.visible_page_name();
+            d.remove(&*current.borrow());
+            d.add(&fresh);
+            if let Some(v) = visible {
+                d.set_visible_page_name(&v);
+            }
+            *current.borrow_mut() = fresh;
+            true
+        });
     }
     dialog.set_visible_page_name(page);
     dialog.present(Some(&main.window));

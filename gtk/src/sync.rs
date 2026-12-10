@@ -39,6 +39,8 @@ pub enum Event {
     TreeChanged,
     /// Some note's checkboxes changed; refetch `/tasks` if they're showing.
     TasksChanged,
+    /// A note type was made, changed or deleted.
+    TypesChanged,
     /// Your own account changed on another device; refetch `/me`.
     MeChanged,
     /// A task's reminder time came.
@@ -98,6 +100,9 @@ fn parse_control(text: &str) -> Option<Event> {
         "tree_changed" => Event::TreeChanged,
         "tasks_changed" => Event::TasksChanged,
         "me_changed" => Event::MeChanged,
+        "types_changed" => Event::TypesChanged,
+        // Some note's values changed; nothing here lists them yet, so it is read and ignored.
+        "props_changed" => return None,
         "reminder" => Event::Reminder(serde_json::from_value(msg).ok()?),
         "joined" => {
             let bytes = STANDARD.decode(msg["version"].as_str()?).ok()?;
@@ -278,6 +283,8 @@ mod tests {
         assert!(matches!(parse_control(r#"{"t":"tree_changed"}"#), Some(Event::TreeChanged)));
         assert!(matches!(parse_control(r#"{"t":"tasks_changed"}"#), Some(Event::TasksChanged)));
         assert!(matches!(parse_control(r#"{"t":"me_changed"}"#), Some(Event::MeChanged)));
+        assert!(matches!(parse_control(r#"{"t":"types_changed"}"#), Some(Event::TypesChanged)));
+        assert!(parse_control(r#"{"t":"props_changed"}"#).is_none());
         let ev = parse_control(r#"{"t":"reminder","note":"n","line":2,"text":"Tea","title":"Inbox","due":"2026-12-10","time":"14:30","repeat":null,"can_tick":true}"#);
         assert!(matches!(ev, Some(Event::Reminder(r)) if r.text == "Tea" && r.line == 2 && r.time.as_deref() == Some("14:30") && r.can_tick));
         let ev = parse_control(r#"{"t":"error","note":"n","code":"out_of_sync"}"#);

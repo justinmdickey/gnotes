@@ -70,6 +70,8 @@ pub struct Editor {
     summary: super::ai::SummaryPane,
     peers_box: gtk::Box,
     banner: adw::Banner,
+    /// The type chip and property grid above the text.
+    props_panel: Rc<super::props::Panel>,
     undo_button: gtk::Button,
     redo_button: gtk::Button,
     format_bar: gtk::Widget,
@@ -401,9 +403,15 @@ impl Editor {
         for w in [rec_dot.upcast_ref::<gtk::Widget>(), rec_time.upcast_ref(), rec_status.upcast_ref(), rec_cancel.upcast_ref(), rec_stop.upcast_ref()] {
             rec_bar.append(w);
         }
-        let overlay = gtk::Overlay::builder().child(&scroll).build();
+        let overlay = gtk::Overlay::builder().child(&scroll).vexpand(true).build();
         overlay.add_overlay(&rec_bar);
-        views.add_titled_with_icon(&overlay, Some("note"), "Note", "accessories-text-editor-symbolic");
+        // The chip and grid sit above the text, in a column as wide as the text's.
+        let props_panel = super::props::Panel::new();
+        let props_clamp = adw::Clamp::builder().maximum_size(700).tightening_threshold(600).child(&props_panel.root).margin_start(18).margin_end(18).margin_top(8).build();
+        let note_box = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
+        note_box.append(&props_clamp);
+        note_box.append(&overlay);
+        views.add_titled_with_icon(&note_box, Some("note"), "Note", "accessories-text-editor-symbolic");
         views.add_titled_with_icon(&summary.page, Some("summary"), "Summary", "starred-symbolic");
         toolbar.set_content(Some(&views));
         // The Summary view has its own bar under it, in place of the format bar.
@@ -450,6 +458,7 @@ impl Editor {
             summary,
             peers_box,
             banner,
+            props_panel: props_panel.clone(),
             undo_button: undo_button.clone(),
             redo_button: redo_button.clone(),
             format_bar: bar_scroll.upcast(),
@@ -513,8 +522,25 @@ impl Editor {
         editor.show_title();
         editor.refresh_editable();
         editor.refresh_history();
+        editor.refresh_props();
 
         {
+            let weak = Rc::downgrade(&editor);
+            store.on_types(move || match weak.upgrade() {
+                Some(e) if !e.closed.get() => {
+                    e.refresh_props();
+                    true
+                }
+                _ => false,
+            });
+            let weak = Rc::downgrade(&editor);
+            store.on_status(move || match weak.upgrade() {
+                Some(e) if !e.closed.get() => {
+                    e.refresh_props();
+                    true
+                }
+                _ => false,
+            });
             let weak = Rc::downgrade(&editor);
             editor.completer.on_pick(move |pick| {
                 if let Some(e) = weak.upgrade() {
@@ -674,6 +700,71 @@ impl Editor {
         self.share_button.set_visible(owner && !self.lost.get());
         self.place_switcher();
         self.menu_button.set_menu_model(Some(&self.menu(note.map(|n| n.role))));
+    }
+
+    /// Redraws the type chip and property grid from the doc.
+    fn refresh_props(&self) {
+        use super::props::{Hooks, Shown};
+        let Some(main) = self.main.upgrade() else { return };
+        let props = self.doc.borrow().props();
+        let all = self.store.types.borrow().clone();
+        let ty = props.type_id.as_deref().and_then(|id| all.iter().find(|t| t.id == id && !t.deleted).cloned());
+        let shown = Shown { ty, all, props, can_edit: self.can_edit(), online: self.store.status.get() == crate::sync::Status::Online };
+        let weak = self.me.clone();
+        let set_value: Rc<dyn Fn(&str, Option<crate::note::PropValue>)> = Rc::new({
+            let weak = weak.clone();
+            move |id, v| {
+                if let Some(e) = weak.upgrade() {
+                    e.doc.borrow().set_value(id, v);
+                    e.take_outbox();
+                    e.refresh_props();
+                }
+            }
+        });
+        let pick: Rc<dyn Fn()> = Rc::new(move || {
+            if let Some(e) = weak.upgrade()
+                && let Some(main) = e.main.upgrade()
+            {
+                let current = e.doc.borrow().props().type_id;
+                let w = e.me.clone();
+                super::types::pick(&main, current, move |id| {
+                    if let Some(e) = w.upgrade() {
+                        e.set_type(id.as_deref());
+                    }
+                });
+            }
+        });
+        self.props_panel.show(shown, &Hooks { main, set_value, pick });
+    }
+
+    pub fn open_type_picker(&self) {
+        if let Some(main) = self.main.upgrade() {
+            let w = self.me.clone();
+            let current = self.doc.borrow().props().type_id;
+            super::types::pick(&main, current, move |id| {
+                if let Some(e) = w.upgrade() {
+                    e.set_type(id.as_deref());
+                }
+            });
+        }
+    }
+
+    /// Gives the note a type, or none.
+    pub fn set_type(&self, id: Option<&str>) {
+        self.doc.borrow().set_type(id);
+        self.take_outbox();
+        self.refresh_props();
+    }
+
+    pub fn set_prop(&self, id: &str, v: Option<crate::note::PropValue>) {
+        self.doc.borrow().set_value(id, v);
+        self.take_outbox();
+        self.refresh_props();
+    }
+
+    /// The type chip's text and the grid's rows, for driven runs.
+    pub fn props_shown(&self) -> (String, Vec<String>) {
+        (self.props_panel.chip_text(), self.props_panel.rows())
     }
 
     fn refresh_menu(&self) {
@@ -959,6 +1050,7 @@ impl Editor {
             }
         };
         self.apply_ops(changes, true);
+        self.refresh_props();
         if first {
             self.refresh_editable();
             if self.focus_when_ready.get() {

@@ -22,7 +22,7 @@ fn decode64(s: &str) -> Option<Vec<u8>> {
 }
 
 use crate::{
-    api::{Api, Features, Role, Tree, TreeNotebook, TreeNote, User},
+    api::{Api, Features, NoteType, Role, Tree, TreeNotebook, TreeNote, User},
     bg,
     cache::{Cache, Queued, Session},
     note::NoteDoc,
@@ -66,6 +66,9 @@ pub struct Store {
     pub cache: Cache,
     pub sync: SyncClient,
     pub tree: RefCell<Tree>,
+    /// Note types, kept beside the tree and on this computer.
+    pub types: RefCell<Vec<NoteType>>,
+    types_watchers: RefCell<Vec<Watcher>>,
     pub status: Cell<Status>,
     notes: RefCell<HashMap<String, Rc<dyn NoteHandler>>>,
     tree_watchers: RefCell<Vec<Watcher>>,
@@ -99,6 +102,7 @@ impl Store {
             let _rt = crate::runtime().enter();
             SyncClient::start(api.clone())
         };
+        let types = cache.types();
         let mut tree = cache.tree().unwrap_or_default();
         add_queued(&mut tree, &cache.queued());
         let store = Rc::new(Store {
@@ -110,6 +114,8 @@ impl Store {
             cache,
             sync,
             tree: RefCell::new(tree),
+            types: RefCell::new(types),
+            types_watchers: Default::default(),
             status: Cell::new(Status::Connecting),
             notes: Default::default(),
             tree_watchers: Default::default(),
@@ -126,6 +132,7 @@ impl Store {
             fresh: Default::default(),
         });
         store.refresh_features();
+        store.refresh_types();
         // Reminder times are wall-clock times here, so the server learns where here is.
         if let Some(tz) = time_zone() {
             let api = store.api.clone();
@@ -171,6 +178,35 @@ impl Store {
         });
     }
 
+    /// Calls `f` when the note types change, until it returns false.
+    pub fn on_types(&self, f: impl Fn() -> bool + 'static) {
+        self.types_watchers.borrow_mut().push(Rc::new(f));
+    }
+
+    pub fn refresh_types(self: &Rc<Self>) {
+        let store = self.clone();
+        glib::spawn_future_local(async move {
+            let api = store.api.clone();
+            if let Ok(list) = bg(async move { api.types().await }).await {
+                store.cache.save_types(&list);
+                *store.types.borrow_mut() = list;
+                notify(&store.types_watchers);
+            }
+        });
+    }
+
+    /// The type with this id, if you can see it.
+    pub fn type_by_id(&self, id: &str) -> Option<NoteType> {
+        self.types.borrow().iter().find(|t| t.id == id).cloned()
+    }
+
+    /// Your own live types, in the order you set.
+    pub fn my_types(&self) -> Vec<NoteType> {
+        let mut v: Vec<NoteType> = self.types.borrow().iter().filter(|t| t.mine && !t.deleted).cloned().collect();
+        v.sort_by(|a, b| a.position.cmp(&b.position).then_with(|| a.name.cmp(&b.name)));
+        v
+    }
+
     pub fn toast(&self, msg: &str) {
         if let Some(t) = &*self.toast.borrow() {
             t(msg);
@@ -207,12 +243,14 @@ impl Store {
                 notify(&self.status_watchers);
                 if s == Status::Online {
                     self.refresh_features();
+                    self.refresh_types();
                     let store = self.clone();
                     glib::spawn_future_local(async move { store.back_online().await });
                 }
             }
             Event::TreeChanged => self.refresh_tree(),
             Event::TasksChanged => notify(&self.tasks_watchers),
+            Event::TypesChanged => self.refresh_types(),
             Event::MeChanged => {
                 let (store, api) = (self.clone(), self.api.clone());
                 glib::spawn_future_local(async move {
@@ -572,6 +610,7 @@ pub fn title_and_preview(text: &str) -> (String, String) {
 
 fn placeholder(id: &str, notebook_id: Option<String>, user: &User) -> TreeNote {
     TreeNote {
+        type_id: None,
         id: id.to_owned(),
         notebook_id,
         title: String::new(),

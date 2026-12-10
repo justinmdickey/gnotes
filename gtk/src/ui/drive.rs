@@ -141,6 +141,11 @@ pub fn open_screen(main: &Rc<Main>, target: &str) {
                 });
             }
         }
+        "picktype" => {
+            if let Some(e) = main.editor() {
+                e.open_type_picker();
+            }
+        }
         "settings" => super::settings::open_at(main, if arg.is_empty() { "account" } else { arg }),
         "menu" => {
             // Once the window has settled; a popover asked for sooner doesn't open.
@@ -319,6 +324,32 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
                 e.run_undo(cmd == "redo");
             }
         }
+        "set-type" => {
+            // By the type's name, or "none".
+            if let Some(e) = editor() {
+                let id = main.store.my_types().into_iter().find(|t| t.name == arg).map(|t| t.id);
+                e.set_type(if arg == "none" { None } else { id.as_deref() });
+            }
+        }
+        "set-prop" => {
+            // "Name=value": the value as the property's kind reads it; empty clears it.
+            if let (Some(e), Some((name, value))) = (editor(), arg.split_once('=')) {
+                let (chip, _) = e.props_shown();
+                let ty = main.store.my_types().into_iter().find(|t| t.name == chip);
+                if let Some(p) = ty.and_then(|t| t.properties.into_iter().find(|p| p.name == name)) {
+                    use crate::note::PropValue;
+                    let v = match p.kind.as_str() {
+                        _ if value.is_empty() => None,
+                        "number" | "rating" => value.parse().ok().map(PropValue::Number),
+                        "choice" => p.options.as_ref().and_then(|o| o.iter().find(|o| o.label == value)).map(|o| PropValue::Text(o.id.clone())),
+                        _ => Some(PropValue::Text(value.to_owned())),
+                    };
+                    e.set_prop(&p.id, v);
+                }
+            }
+        }
+        "wait-type" => until(&format!("type chip {arg:?}"), || editor().is_some_and(|e| e.props_shown().0 == arg)).await,
+        "wait-prop" => until(&format!("property row {arg:?}"), || editor().is_some_and(|e| e.props_shown().1.iter().any(|r| r == arg))).await,
         "wait-menu" => until("the menu", || editor().is_some_and(|e| e.menu_open())).await,
         "pick" => {
             if !editor().is_some_and(|e| e.pick_from_menu(arg)) {
