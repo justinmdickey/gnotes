@@ -40,6 +40,8 @@ fun SearchScreen(container: AppContainer, selectedNote: String? = null, asTab: B
     var retry by remember { mutableStateOf(0) }
     var semantic by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+    val tree by container.tree.state.collectAsState()
+    val books = remember(tree) { val n = tree.notebooks.associate { it.id to it.name }; tree.notes.associate { it.id to (n[it.notebookId] ?: "") } }
 
     LaunchedEffect(Unit) {
         if (!asTab) focus.requestFocus()
@@ -76,7 +78,7 @@ fun SearchScreen(container: AppContainer, selectedNote: String? = null, asTab: B
                 error != null -> EmptyState("Couldn't search", error ?: "", GIcon["offline"], "Try again") { retry++ }
                 results.isEmpty() && !busy -> EmptyState("No results")
                 else -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                    items(results, key = { it.note + (it.file ?: "") + it.source }) { r -> ResultRow(r, r.note == selectedNote) { nav.openNote(r.note) } }
+                    items(results, key = { it.note + (it.file ?: "") + it.source }) { r -> ResultRow(r, books[r.note].orEmpty(), r.note == selectedNote) { nav.openNote(r.note) } }
                 }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter), color = Gnotes.colors.accentBg, trackColor = Gnotes.colors.hairline)
@@ -84,14 +86,22 @@ fun SearchScreen(container: AppContainer, selectedNote: String? = null, asTab: B
     }
 }
 
-/** One result: the title, one snippet line with the matched words brighter, and "similar" at the end when only meaning found it. */
+/** One result: the title, then a muted line with the matching words in the text (highlighted a little) and the notebook; "similar" at the end when only meaning found it. */
 @Composable
-private fun ResultRow(r: SearchResult, selected: Boolean, onClick: () -> Unit) {
-    val (text, hits) = SearchLogic.flatten(r.snippet)
+private fun ResultRow(r: SearchResult, notebook: String, selected: Boolean, onClick: () -> Unit) {
+    val title = TreeLogic.displayTitle(r.title)
+    val (raw, hits) = SearchLogic.flatten(r.snippet)
+    // A snippet that is just the title again says nothing.
+    val repeat = raw.trim().trimStart('#', ' ').equals(title.trim(), ignoreCase = true)
     val fg = Gnotes.colors.fg
     val styled: AnnotatedString = buildAnnotatedString {
-        append(text)
-        hits.forEach { addStyle(SpanStyle(color = fg, fontWeight = FontWeight.Medium), it.first, it.last + 1) }
+        if (!repeat) {
+            append(raw.trim())
+            val lead = raw.length - raw.trimStart().length
+            hits.forEach { h -> val a = (h.first - lead).coerceAtLeast(0); val b = (h.last + 1 - lead).coerceAtMost(raw.trim().length); if (b > a) addStyle(SpanStyle(color = fg.copy(alpha = 0.85f), fontWeight = FontWeight.Medium), a, b) }
+            if (notebook.isNotEmpty()) append("  \u00b7  ")
+        }
+        append(notebook)
     }
-    ListRow(TreeLogic.displayTitle(r.title), subtitle = styled, trailing = if (r.source == "meaning") "similar" else null, selected = selected, onClick = onClick)
+    ListRow(title, subtitle = styled.takeIf { it.isNotEmpty() }, trailing = if (r.source == "meaning") "similar" else null, selected = selected, onClick = onClick)
 }

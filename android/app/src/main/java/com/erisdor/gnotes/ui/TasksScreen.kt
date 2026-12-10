@@ -73,17 +73,8 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
         containerColor = MaterialTheme.colorScheme.background, contentWindowInsets = WindowInsets(0),
         topBar = {
             Column(Modifier.background(Gnotes.colors.headerbarBg)) {
-                TopAppBar(
-                    windowInsets = WindowInsets(0), colors = TopAppBarDefaults.topAppBarColors(containerColor = Gnotes.colors.headerbarBg),
-                    title = {
-                        Column {
-                            Text("Tasks", style = MaterialTheme.typography.titleLarge)
-                            val line = TasksLogic.counts(st.items, today)
-                            if (line.isNotEmpty()) Text(line, color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall)
-                        }
-                    },
-                    actions = { AccountMenu(displayName, baseUrl, container.updates, { nav.go(com.erisdor.gnotes.ui.nav.Routes.SETTINGS) }, onSignOut); Spacer(Modifier.width(GnotesTokens.Space.lg)) },
-                )
+                AppHeader("Tasks", actions = { AccountMenu(displayName, baseUrl, container.updates, { nav.go(com.erisdor.gnotes.ui.nav.Routes.SETTINGS) }, onSignOut) })
+                TasksLogic.counts(st.items, today).takeIf { it.isNotEmpty() }?.let { Text(it, Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp), color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall) }
                 SearchField(query, { query = it }, "Search tasks", Modifier.padding(horizontal = GnotesTokens.Space.xl).padding(bottom = GnotesTokens.Space.md))
                 if (board.scopes.isNotEmpty()) LazyRow(
                     contentPadding = PaddingValues(horizontal = GnotesTokens.Space.xl), horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.md),
@@ -91,7 +82,6 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
                 ) {
                     items(board.scopes, key = { it.id }) { s -> Pill(s.label, board.showing == s.id) { picked = s.id; container.ui.tasksScope = s.id } }
                 }
-                HorizontalDivider(color = Gnotes.colors.border)
             }
         },
         floatingActionButton = {

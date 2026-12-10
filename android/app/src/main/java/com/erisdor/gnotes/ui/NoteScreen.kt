@@ -8,7 +8,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -154,15 +153,16 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Gnotes.colors.headerbarBg),
                 navigationIcon = { if (showBack) IconButton(onClick = { vm.editor.flush(); onBack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 title = {
-                    Column {
-                        Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        val status = com.erisdor.gnotes.data.EditorStatus.text(st)
-                        if (status != null) Text(status, style = MaterialTheme.typography.bodySmall, color = if (com.erisdor.gnotes.data.EditorStatus.isError(st)) MaterialTheme.colorScheme.error else Gnotes.colors.dimFg, maxLines = 2)
-                        else notebookName(summary?.notebookId).takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg, maxLines = 1) }
+                    // Saving is automatic: a quiet ring while it saves, a tick when saved, the reason when it can't.
+                    val status = com.erisdor.gnotes.data.EditorStatus.text(st)
+                    when {
+                        com.erisdor.gnotes.data.EditorStatus.isError(st) -> Text(status.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 2)
+                        st.dirty -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Gnotes.colors.dimFg)
+                        !st.loading && st.error == null && st.canEdit && editing -> GIconView("check", tint = Gnotes.colors.dimFg, size = 16, desc = "Saved")
+                        !st.canEdit && !st.loading -> Text("View only", style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg)
                     }
                 },
                 actions = {
-                    if (editing && st.canEdit && !st.loading && st.error == null) IconButton(onClick = { doneEditing() }) { GIconView("check", tint = Gnotes.colors.accent, desc = "Done") }
                     Box {
                         IconButton(onClick = { menu = true }) { GIconView("more", desc = "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -174,6 +174,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                                 item("camera", "Photo…") { pickPhoto.launch("image/*") }
                                 item("mic", "Voice memo…") { recording = true }
                                 item("file", "File…") { pickFile.launch("*/*") }
+                                item("calendar", "Due date…") { pickDue = true }
                                 HorizontalDivider(color = Gnotes.colors.border)
                             }
                             if (features.summaries) item("sparkle", "Summary") { sheet = "summary" }
@@ -183,6 +184,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                                 item("broom", "Tidy up") { sheet = "tidy" }
                             }
                             if (features.summaries) HorizontalDivider(color = Gnotes.colors.border)
+                            if (st.canEdit) item("note", if (st.type == null) "Type…" else "Change type…") { sheet = "type" }
                             item("link", "Linked from…") { sheet = "links" }
                             if (st.canEdit && summary != null && (summary.hideTasks || com.erisdor.gnotes.data.TasksLogic.hasChecklist(st.text)))
                                 item("checklist", if (summary.hideTasks) "Show in Tasks" else "Hide from Tasks") { ops.hideTasks(summary, !summary.hideTasks) }
@@ -213,6 +215,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
           val wide = maxWidth >= PANEL_MIN_WIDTH && !st.loading && st.error == null && (host.hasGrid() || relations.isNotEmpty())
           val head: @Composable () -> Unit = {
               if (!st.loading && st.error == null && (st.canEdit || st.type != null)) Column(Modifier.fillMaxWidth().padding(top = GnotesTokens.Space.md)) {
+                  notebookName(summary?.notebookId).takeIf { it.isNotBlank() }?.let { Text(it, Modifier.clickable(enabled = st.canEdit) { nav.showDialog(DialogSpec.Move("note", vm.noteId, title)) }.padding(vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg, maxLines = 1) }
                   if (!(wide && host.hasGrid())) PropsHead(host, propsOpen) { propsOpen = !propsOpen; vm.container.ui.propsOpen = propsOpen }
                   if (!wide && host.hasGrid() && propsOpen) { PropGrid(host); HorizontalDivider(color = Gnotes.colors.border, modifier = Modifier.padding(top = GnotesTokens.Space.sm, bottom = GnotesTokens.Space.lg)) }
               }
@@ -419,39 +422,17 @@ private fun RichBar(
     inList: Boolean, heading: Int, onBlock: (String) -> Unit, onInline: (String) -> Unit, onIndent: (Int) -> Unit, onList: () -> Unit,
     onLink: () -> Unit, onPhoto: () -> Unit, onVoice: () -> Unit, onFile: () -> Unit, onDue: () -> Unit, onHide: () -> Unit,
 ) {
-    var styles by remember { mutableStateOf(false) }
-    var more by remember { mutableStateOf(false) }
     Surface(color = Gnotes.colors.headerbarBg) {
         Column {
             HorizontalDivider(color = Gnotes.colors.hairline)
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box {
-                    TextButton(onClick = { styles = true }, modifier = Modifier.semantics { contentDescription = "Text style" }) {
-                        Text("Aa", color = if (heading > 0) Gnotes.colors.accent else Gnotes.colors.fg, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
-                    }
-                    DropdownMenu(expanded = styles, onDismissRequest = { styles = false }) {
-                        listOf("Title" to "# ", "Heading" to "## ", "Subheading" to "### ", "Body" to "", "Quote" to "> ", "Numbered list" to "1. ").forEach { (n, mark) ->
-                            DropdownMenuItem(text = { Text(n) }, onClick = { styles = false; onBlock(mark) })
-                        }
-                    }
+                TextButton(onClick = { onBlock(when (heading) { 0 -> "# "; 1 -> "## "; 2 -> "### "; else -> "" }) }, modifier = Modifier.semantics { contentDescription = "Text style" }) {
+                    Text("Aa", color = if (heading > 0) Gnotes.colors.accent else Gnotes.colors.fg, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                 }
                 FBtn("bold", "Bold") { onInline("**") }
                 FBtn("italic", "Italic") { onInline("*") }
                 FBtn("checklist", "List") { onList() }
-                if (inList) { TextButton(onClick = { onIndent(-1) }, modifier = Modifier.semantics { contentDescription = "Outdent" }) { Text("\u2190", color = Gnotes.colors.fg) }
-                    TextButton(onClick = { onIndent(1) }, modifier = Modifier.semantics { contentDescription = "Indent" }) { Text("\u2192", color = Gnotes.colors.fg) } }
-                Box {
-                    FBtn("link", "Attach or link") { more = true }
-                    DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                        DropdownMenuItem(text = { Text("Link\u2026") }, onClick = { more = false; onLink() })
-                        DropdownMenuItem(text = { Text("Photo\u2026") }, onClick = { more = false; onPhoto() })
-                        DropdownMenuItem(text = { Text("Voice memo\u2026") }, onClick = { more = false; onVoice() })
-                        DropdownMenuItem(text = { Text("File\u2026") }, onClick = { more = false; onFile() })
-                        DropdownMenuItem(text = { Text("Due date\u2026") }, onClick = { more = false; onDue() })
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = onHide) { Icon(Icons.Filled.KeyboardArrowDown, "Hide keyboard") }
+                FBtn("link", "Link") { onLink() }
             }
         }
     }

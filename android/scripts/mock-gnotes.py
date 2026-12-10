@@ -78,6 +78,13 @@ def tree_json():
             "shared": []}
 
 
+def snip(text, q):
+    body = " ".join(l for l in text.splitlines()[1:] if l.strip()) or text
+    k = body.lower().find(q)
+    if k < 0: return [{"text": body[:80], "hit": False}]
+    return [{"text": body[:k], "hit": False}, {"text": body[k:k + len(q)], "hit": True}, {"text": body[k + len(q):][:60], "hit": False}]
+
+
 class H(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
@@ -97,9 +104,9 @@ class H(BaseHTTPRequestHandler):
         with LOCK:
             if p.startswith("/api/search"):
                 q = self.path.split("q=")[-1].replace("%20", " ").lower()
-                hits = [(i, t) for i, b, t, x in EXTRA_NOTES if q and (q in t.lower() or q in x.lower())]
+                hits = [(i, t, x) for i, b, t, x in EXTRA_NOTES if q and (q in t.lower() or q in x.lower())]
                 kind = "meaning" if "meaning" in p else "text"
-                return self.send(200, {"results": [{"note": i, "title": t, "snippet": [{"text": t, "hit": True}], "source": kind} for i, t in hits]})
+                return self.send(200, {"results": [{"note": i, "title": t, "snippet": snip(x, q), "source": kind} for i, t, x in hits]})
             if p == "/api/health": return self.send(200, {"ok": True})
             if p == "/_mock/note": return self.send(200, {"text": HISTORY[-1], "version": f"v{len(HISTORY) - 1}"})
             if p == "/api/tree": return self.send(200, tree_json())
