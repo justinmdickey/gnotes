@@ -41,14 +41,15 @@ Findings:
 | Recent (bucketed by day) | Recent screen, grouped like the web | done |
 | Today daily note | Shortcut, notes menu and launcher shortcut | partial (in the notes list; no launcher shortcut yet) |
 | Pinned notes | Pin / unpin, pinned group | done |
-| Row actions (pin, move, share, rename, export, trash) | Swipe actions and long-press sheet | partial (pin, move, rename, trash; share and export not built) |
+| Row actions (pin, move, share, rename, export, trash) | Swipe actions and long-press sheet | done |
 | Move dialog (notes and notebooks) | Move sheet with notebook tree | done |
 | New / rename / delete notebook | Dialogs and menu | done |
-| Export notebook as zip | Saved through the system file picker | planned |
+| Export notebook as zip | Saved through the system file picker | done (built, unit-tested; picker not seen on screen) |
 | Search (words) | Search screen, snippets with highlighted words | done |
 | Search by meaning | Meaning toggle when the server has semantic search | done (unit-tested; demo server has no semantic search, not seen live) |
 | Tags list and tag pages | Tags screen, `#tag` chips on a note | done |
-| Linked From (backlinks) | Section under a note | planned |
+| Linked From (backlinks) | Note menu sheet | done (seen on screen) |
+| Note history with restore | Note menu sheet | done |
 | Trash: list, restore, delete forever, empty | Trash screen | done |
 
 ## Editor
@@ -109,9 +110,9 @@ Findings:
 
 | Web feature | Android | Status |
 | --- | --- | --- |
-| Share dialog (people picker, roles, remove) | Share sheet | planned |
-| Shared tab | Shared screen | planned |
-| Invites (create link, unused list, revoke) | Share sheet and Settings | planned |
+| Share dialog (people picker, roles, remove) | Share sheet | done (people list not seen with a second user: the demo has one) |
+| Shared tab | Shared screen | done |
+| Invites (create link, unused list, revoke) | Share sheet | partial (create link and send; unused list and revoke not built) |
 | Join an invite link | Open `.../join/<token>` in the app | planned |
 
 ## Settings and admin
@@ -119,7 +120,7 @@ Findings:
 | Web feature | Android | Status |
 | --- | --- | --- |
 | Account (name, password, sign out others) | Settings | planned |
-| API keys (list, create, revoke) | Settings | planned |
+| API keys (list, create, revoke) | Settings | planned. TODO: another branch adds scoped keys (add-only, one-notebook). Build the screen against today's API, then add those options when that lands. |
 | Import markdown / zip / Evernote | Settings, file picker | planned |
 | People (admin: make admin, disable, reset password) | Settings | planned |
 | AI Services (ServiceForm: url, model, key, test) | Settings | planned |
