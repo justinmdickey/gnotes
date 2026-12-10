@@ -357,7 +357,7 @@ fun ViewScreen(container: AppContainer, id: String) {
                                             onNew = if (type.mine) ({ o -> newInColumn(o, g) }) else null,
                                             onOpen = { nav.openNote(it) },
                                         )
-                                        val hint: @Composable (Modifier) -> Unit = { m -> Text(ViewsLogic.boardHint(type.name, g, !wide), color = c.dimFg, fontSize = GnotesTokens.Text.sm, lineHeight = GnotesTokens.Text.smLine, modifier = m) }
+                                        val hint: @Composable (Modifier) -> Unit = { m -> Text(ViewsLogic.boardHint(type.name, g, narrow = true /* Android has no drag yet; Move to is the only way on every width */), color = c.dimFg, fontSize = GnotesTokens.Text.sm, lineHeight = GnotesTokens.Text.smLine, modifier = m) }
                                         if (!wide) item("hint") { hint(Modifier.padding(bottom = 8.dp)) }
                                         item("board") {
                                             val n = ViewsLogic.boardColumns(rows, g).size
