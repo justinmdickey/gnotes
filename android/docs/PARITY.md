@@ -40,5 +40,5 @@ Findings:
 
 - Hold-+ on the Notes list offers New note, New notebook and New task; the web's Voice Memo and Photo entries are reached from inside a note on Android (format bar and attachment sheet).
 - A note draws as a page when not being edited (real headings, tables, code cards, pictures and players); tapping it switches to the plain highlighted editor. Tables and embeds are therefore read-only in the drawn view and edited as text.
-- Saved views need a connection (the last result is shown dimmed as "Offline" when the server cannot be reached). The board layout is on the `android-0.10` branch, in review; see the ledger.
+- Saved views need a connection (the last result is shown dimmed as "Offline" when the server cannot be reached). The board layout ships in 0.10.0 (Move to from the card menu; no drag yet).
 - Scribe access, reminders, the share target, shortcuts, widget, Material You colours and the updater are Android-only surfaces; the ledger lists them under "Native extras".

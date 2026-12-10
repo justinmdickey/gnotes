@@ -1,10 +1,9 @@
 # Parity: web, Linux (GTK) and Android
 
-Verified against the code on main on 2026-12-10 (greps of `web/src`, `gtk/src`, `android/app/src/main`); two Android branches not on main yet are marked "in review".
+Verified against the code on main on 2026-12-10 (greps of `web/src`, `gtk/src`, `android/app/src/main`); updated 2026-12-10 when Android 0.10.0 merged the editor fixes and the board.
 
 The ledger of DESIGN-SYSTEM.md section 8: one row per feature, one column per client. A feature is not finished until its row is filled in for all three. States: **✓** built, **partial** (what is missing), **planned**, **n/a** (does not make sense on that client). Android-only notes, the Android architecture and its blockers are in `android/docs/PARITY.md`.
 
-**In review (not on main):** `android-editor-fix` (merge of typing onto the server's text on save, an honest "save refused" status, refresh when the app returns to the foreground, caret mapping) and `android-0.10` (the Android board layout, which also contains the editor fix). Rows touched by them say "in review"; they become ✓ when merged.
 
 ## Navigation and lists
 
@@ -40,7 +39,7 @@ The ledger of DESIGN-SYSTEM.md section 8: one row per feature, one column per cl
 | Undo / redo | ✓ | ✓ | n/a (system text field undo) |
 | Who wrote what (blame bars) | ✓ | ✓ | planned (needs Loro peers) |
 | Hide from Tasks / Clear Done (note menu) | ✓ | ✓ | ✓ |
-| Typing survives a save that raced another writer; honest "save refused" status | ✓ (Loro merge) | ✓ (Loro merge) | in review (`android-editor-fix`; REST text merge) |
+| Typing survives a save that raced another writer; honest "save refused" status | ✓ (Loro merge) | ✓ (Loro merge) | ✓ (0.10.0; REST text merge) |
 
 ## Typed notes and properties
 
@@ -65,10 +64,10 @@ The ledger of DESIGN-SYSTEM.md section 8: one row per feature, one column per cl
 | Sort menu | ✓ (one key; "Newest edit first" default) | ✓ (one key) | ✓ (one key) |
 | Columns picker | ✓ | ✓ | ✓ |
 | Table on wide screens, cards on narrow | ✓ | ✓ | ✓ |
-| Board layout: group by a choice property, column per option | ✓ | ✓ | in review (`android-0.10`; Table/Board switch, Group by chip, up to 500 rows) |
-| Board: move a card to another column | ✓ (drag) | ✓ (drag on a wide pane, card menu on a narrow one) | in review (`android-0.10`; card menu "Move to", no drag) |
-| Board: New <Type> at the foot of a column | ✓ | ✓ | in review (`android-0.10`) |
-| Board: viewers get no move controls | ✓ | ✓ | in review (`android-0.10`) |
+| Board layout: group by a choice property, column per option | ✓ | ✓ | ✓ (0.10.0; Table/Board switch, Group by chip, up to 500 rows) |
+| Board: move a card to another column | ✓ (drag) | ✓ (drag on a wide pane, card menu on a narrow one) | ✓ (0.10.0; card menu "Move to", no drag) |
+| Board: New <Type> at the foot of a column | ✓ | ✓ | ✓ (0.10.0) |
+| Board: viewers get no move controls | ✓ | ✓ | ✓ (0.10.0) |
 | "Not saved yet" / "Edited" bar, Save view, Save as new | ✓ | ✓ | ✓ |
 | Rename, Delete view | ✓ | ✓ | ✓ |
 | New <Type> from a view | ✓ | ✓ | ✓ |

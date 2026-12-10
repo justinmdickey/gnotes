@@ -170,4 +170,72 @@ class ViewsLogicTest {
             assertEquals("""{"name":"Shelf"}""", p.body!!.utf8())
         } finally { server.close() }
     }
+    // --- the board ---
+
+    private val reading = PropDef("s", "Status", "choice", options = listOf(PropOption("o0", "To read", "plain"), PropOption("o2", "Reading", "accent"), PropOption("o1", "Done", "strong")))
+    private fun brow(id: String, status: String?, vararg extra: Pair<String, JsonElement>) =
+        ViewRow(id, id, "n1", 0, false, emptyList(), (status?.let { mapOf("s" to JsonPrimitive(it)) } ?: emptyMap()) + extra)
+
+    @Test fun boardColumnsFollowOptionOrderAndAddNoValueOnlyWhenNeeded() {
+        val rows = listOf(brow("a", "o1"), brow("b", "o0"), brow("c", "o1"))
+        val cols = ViewsLogic.boardColumns(rows, reading)
+        assertEquals(listOf("To read", "Reading", "Done"), cols.map { it.label })
+        assertEquals(listOf(1, 0, 2), cols.map { it.rows.size })
+        val loose = ViewsLogic.boardColumns(rows + brow("d", null) + brow("e", "gone"), reading)
+        assertEquals("No Status", loose.first().label); assertNull(loose.first().id); assertEquals(listOf("d", "e"), loose.first().rows.map { it.id })
+    }
+
+    @Test fun boardLayoutHasNoColumnsAndIsRecognised() {
+        val l = ViewsLogic.boardLayout("s")
+        assertTrue(ViewsLogic.isBoard(l)); assertEquals(emptyList<String>(), ViewsLogic.columnIds(l)); assertEquals("s", (l["group_by"] as JsonPrimitive).content)
+        assertFalse(ViewsLogic.isBoard(ViewsLogic.defaultLayout(book)))
+        assertEquals("s", ViewsLogic.groupProp(l, book)?.id)
+        assertNull(ViewsLogic.groupProp(ViewsLogic.boardLayout("a"), book)) // a text property is not a choice
+        assertEquals(listOf("s"), ViewsLogic.choiceProps(book).map { it.id })
+    }
+
+    @Test fun cardPropsDefaultToTheFirstTwoThatAreNotTheGroup() {
+        val l = ViewsLogic.boardLayout("s")
+        assertEquals(listOf("a", "r"), ViewsLogic.cardProps(l, book, status).map { it.id })
+        val own = ViewsLogic.boardLayout("s", listOf("p"))
+        assertEquals(listOf("p"), ViewsLogic.cardProps(own, book, status).map { it.id })
+    }
+
+    @Test fun boardCardShowsLeadThenStarsThenFoot() {
+        val run = ViewRun()
+        val r = brow("a", "o1", "a" to JsonPrimitive("Richard Powers"), "r" to JsonPrimitive(4.0), "d" to JsonPrimitive("2026-11-12"))
+        val c = ViewsLogic.boardCard(r, listOf(author, rating, started), run, today, L)
+        assertEquals("Richard Powers", c.lead); assertEquals(4, c.stars); assertEquals(listOf("Started Nov 12"), c.foot)
+        val bare = ViewsLogic.boardCard(brow("b", "o1"), listOf(author, rating), run, today, L)
+        assertNull(bare.lead); assertNull(bare.stars); assertTrue(bare.foot.isEmpty())
+    }
+
+    @Test fun onlyOwnersAndEditorsCanMoveACard() {
+        val notes = listOf(NoteSummary("a", "n1", role = "viewer"), NoteSummary("b", "n1", role = "editor"), NoteSummary("c", null, role = "owner"))
+        val nbs = listOf(Notebook("n1", null, "Library", role = "viewer"), Notebook("n9", null, "Mine", role = "owner"))
+        assertFalse(ViewsLogic.canMove(brow("a", null), notes, nbs))
+        assertTrue(ViewsLogic.canMove(brow("b", null), notes, nbs))
+        assertTrue(ViewsLogic.canMove(brow("c", null), notes, nbs))
+        // Not in the tree: the notebook's role decides.
+        assertFalse(ViewsLogic.canMove(brow("z", null), notes, nbs))
+        assertTrue(ViewsLogic.canMove(ViewRow("z", "z", "n9"), notes, nbs))
+        assertFalse(ViewsLogic.canMove(ViewRow("q", "q", null), notes, nbs))
+    }
+
+    @Test fun movingACardSetsOrClearsTheGroupValue() {
+        val rows = listOf(brow("a", "o1"), brow("b", "o0"))
+        assertEquals("o2", (ViewsLogic.withValue(rows, "a", reading, "o2")[0].props["s"] as JsonPrimitive).content)
+        assertFalse("s" in ViewsLogic.withValue(rows, "a", reading, null)[0].props)
+        assertEquals(rows[1], ViewsLogic.withValue(rows, "a", reading, "o2")[1])
+    }
+
+    @Test fun boardHintFollowsWidth() {
+        assertEquals("Use \u22ee \u203a Move to to change a book's status.", ViewsLogic.boardHint("Book", status, true))
+        assertEquals("Dragging a card to another column changes that book's status. Nothing else in the note changes.", ViewsLogic.boardHint("Book", status, false))
+    }
+
+    @Test fun backToATableKeepsItsColumnsOrUsesTheDefault() {
+        assertEquals(listOf("a", "s"), ViewsLogic.columnIds(ViewsLogic.tableLayout(book, listOf("a", "s"))))
+        assertEquals(ViewsLogic.defaultLayout(book), ViewsLogic.tableLayout(book, null))
+    }
 }

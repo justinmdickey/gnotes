@@ -72,4 +72,15 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
   server only (no local cache), so with no connection the Views group is dimmed and shows what was last loaded.
 - Holding + on the Notes list offers New note, New notebook and New task (task goes to the Inbox). The web also offers Voice memo
   and Photo; Android does not here (it has its own share and capture paths).
-- Layout is kept as raw JSON so a board view's keys survive a save from here, but boards are not drawn.
+- Layout is kept as raw JSON so unknown keys survive a save from here.
+
+## 0.10.0 notes (board layout)
+
+- **Not yet looked at on an emulator.** Ghost's disk filled up during the work, so only unit tests, the debug build and the minified
+  release build (plus the dex check) ran. The emulator pass (phone light and dark, tablet, Move to menu, New Book from a column, a
+  viewer's board) is still to do before shipping.
+- The Table/Board switch sits in the top bar beside New and the view menu, as on the web. Phone columns are 85% of the width and
+  scroll sideways with the hint ("Use ⋮ › Move to to change a book's status.") above them; wide screens put the columns side by
+  side with the drag sentence below. There is no drag on Android: Move to is the only way to move a card.
+- A board asks for 500 rows (a table 200). Moving a card writes the property over REST and refetches; a failed write puts the card
+  back with a toast. Offline, the menus say "Needs a connection". Viewers get no card menu (role from the notes tree).
