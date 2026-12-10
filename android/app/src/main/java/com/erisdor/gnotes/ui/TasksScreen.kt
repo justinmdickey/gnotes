@@ -55,6 +55,7 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
         if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         container.tasks.refresh()
     }
+    RefreshOnForeground(container)
     LaunchedEffect(st.error) { st.error?.let { toast.show(it, null, null); container.tasks.dismissError() } }
 
     val board = remember(st.items, tree.notebooks, tree.notes, picked, query, now) { TasksLogic.board(st.items, tree.notebooks, tree.notes, picked, query, now) }

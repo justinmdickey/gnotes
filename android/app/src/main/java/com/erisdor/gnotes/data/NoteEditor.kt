@@ -25,12 +25,34 @@ data class EditorState(
     val revision: Int = 0,
     val dirty: Boolean = false,
     val saveFailed: Boolean = false,
+    /** Set when the server refused the save for good (the note is gone, access was withdrawn, the key stopped working); no retry follows. */
+    val saveBlocked: SaveBlock? = null,
     /** The note's type and every property of it, as last read or as just changed here. */
     val type: TypeRef? = null,
     val properties: List<PropertyValue> = emptyList(),
     /** Set when a type or property change was refused; the screen shows it once and calls [NoteEditor.clearPropsError]. */
     val propsError: String? = null,
 )
+
+/** Why a save will never succeed by trying again. */
+enum class SaveBlock { Gone, SignedOut }
+
+/** The one line under the title for the state of saving, or null when there is nothing to say. */
+object EditorStatus {
+    const val CANT_SAVE_GONE = "Can't save: this note was deleted or you no longer have access"
+    const val CANT_SAVE_SIGNED_OUT = "Can't save: you were signed out. Sign in again."
+
+    fun text(st: EditorState): String? = when {
+        st.saveBlocked == SaveBlock.Gone -> CANT_SAVE_GONE
+        st.saveBlocked == SaveBlock.SignedOut -> CANT_SAVE_SIGNED_OUT
+        st.saveFailed -> "Couldn't save, trying again…"
+        st.dirty -> "Saving…"
+        !st.canEdit -> "View only"
+        else -> null
+    }
+
+    fun isError(st: EditorState) = st.saveFailed || st.saveBlocked != null
+}
 
 /**
  * One open note: loads it, saves typing a moment after it stops, and sends the `version` it was based on so the server
@@ -151,16 +173,26 @@ class NoteEditor(
         try {
             val n = save(noteId, sent.text, version)
             version = n.version
+            var rebased = false
             _state.update { cur ->
                 if (cur.text == sent.text) {
                     // Nothing typed meanwhile: take the server's merge if edits from elsewhere came in.
-                    if (n.text != sent.text) cur.copy(text = n.text, revision = cur.revision + 1, dirty = false, saveFailed = false)
-                    else cur.copy(dirty = false, saveFailed = false)
-                } else cur.copy(saveFailed = false)
+                    if (n.text != sent.text) cur.copy(text = n.text, revision = cur.revision + 1, dirty = false, saveFailed = false, saveBlocked = null)
+                    else cur.copy(dirty = false, saveFailed = false, saveBlocked = null)
+                } else {
+                    // Typed during the save. The server's text holds what we sent plus other writers' edits, and the next save is
+                    // diffed against its version, so the text must hold those edits too or that save would delete them. Lay the
+                    // typing (sent -> now) on top of the server's text. Still dirty: the typing is not saved yet.
+                    val merged = TextMerge.merge(sent.text, cur.text, n.text)
+                    rebased = merged != cur.text
+                    cur.copy(text = merged, revision = if (rebased) cur.revision + 1 else cur.revision, saveFailed = false, saveBlocked = null)
+                }
             }
         } catch (e: GnotesException) {
-            _state.update { it.copy(saveFailed = true) }
-            if (!e.unauthorized && e.status != 403 && e.status != 404) schedule(retryMs)
+            // 401, 403 and 404 are answers, not hiccups: asking again changes nothing, so say so and stop (typing tries once more).
+            val block = when { e.unauthorized || e.status == 401 -> SaveBlock.SignedOut; e.status == 403 || e.status == 404 -> SaveBlock.Gone; else -> null }
+            if (block != null) _state.update { it.copy(saveFailed = false, saveBlocked = block) }
+            else { _state.update { it.copy(saveFailed = true) }; schedule(retryMs) }
         }
     }
 }

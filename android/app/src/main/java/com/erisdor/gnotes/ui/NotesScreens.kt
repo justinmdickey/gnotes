@@ -48,7 +48,8 @@ fun NoteListScreen(
     val toast = LocalToast.current
     val tree by container.tree.state.collectAsState()
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { container.tree.refresh() }          // show what we have, refresh behind it
+    LaunchedEffect(Unit) { container.tree.refresh(); container.foregroundRefresh.mark() }          // show what we have, refresh behind it
+    RefreshOnForeground(container)
     val views by container.views.state.collectAsState()
     val allTypes by container.types.types.collectAsState()
     var viewsOffline by remember { mutableStateOf(false) }

@@ -12,6 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
@@ -79,8 +81,10 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     // Text replaced from outside the keyboard (first load, a server merge): take it, keep the cursor if we can.
     LaunchedEffect(st.revision) {
         if (st.revision > 0 && st.text != value.text) {
-            val at = value.selection.start.coerceAtMost(st.text.length)
-            value = TextFieldValue(st.text, androidx.compose.ui.text.TextRange(if (value.text.isEmpty()) st.text.length else at))
+            val old = value.text
+            val sel = value.selection
+            value = TextFieldValue(st.text, if (old.isEmpty()) TextRange(st.text.length)
+                else TextRange(com.erisdor.gnotes.data.TextMerge.mapOffset(old, st.text, sel.start), com.erisdor.gnotes.data.TextMerge.mapOffset(old, st.text, sel.end)))
         }
     }
     // A brand new note opens with the keyboard up.
@@ -148,13 +152,8 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                 title = {
                     Column {
                         Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                        val status = when {
-                            st.saveFailed -> "Couldn't save, trying again…"
-                            st.dirty -> "Saving…"
-                            !st.canEdit -> "View only"
-                            else -> null
-                        }
-                        if (status != null) Text(status, style = MaterialTheme.typography.bodySmall, color = if (st.saveFailed) MaterialTheme.colorScheme.error else Gnotes.colors.dimFg)
+                        val status = com.erisdor.gnotes.data.EditorStatus.text(st)
+                        if (status != null) Text(status, style = MaterialTheme.typography.bodySmall, color = if (com.erisdor.gnotes.data.EditorStatus.isError(st)) MaterialTheme.colorScheme.error else Gnotes.colors.dimFg, maxLines = 2)
                         else notebookName(summary?.notebookId).takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg, maxLines = 1) }
                     }
                 },
@@ -366,8 +365,8 @@ private fun FormatBar(onInline: (String) -> Unit, onBlock: (String) -> Unit, onI
                 FBtn("numbers", "Numbered list") { onBlock("1. ") }
                 FBtn("calendar", "Due date") { onDue() }
                 FBtn("quote", "Quote") { onBlock("> ") }
-                TextButton(onClick = { onIndent(-1) }) { Text("←", color = Gnotes.colors.fg) }
-                TextButton(onClick = { onIndent(1) }) { Text("→", color = Gnotes.colors.fg) }
+                TextButton(onClick = { onIndent(-1) }, modifier = Modifier.semantics { contentDescription = "Outdent" }) { Text("←", color = Gnotes.colors.fg) }
+                TextButton(onClick = { onIndent(1) }, modifier = Modifier.semantics { contentDescription = "Indent" }) { Text("→", color = Gnotes.colors.fg) }
             }
         }
     }

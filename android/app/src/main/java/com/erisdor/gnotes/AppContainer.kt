@@ -41,6 +41,8 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
     private val _session = MutableStateFlow<SessionState>(SessionState.Loading)
     val session: StateFlow<SessionState> = _session
 
+    /** Lets the lists refresh when the app comes back to the front, but not more than every 30 seconds. */
+    val foregroundRefresh = com.erisdor.gnotes.data.RefreshGate()
     val tree by lazy { TreeRepository(api, appApi, ::currentSession, ::signedOut) }
     val types by lazy { TypesRepository({ tree.read { a, s -> a.types(s) } }, { tree.read { a, s -> a.starterTypes(s) } },
         { t, n, k, m -> tree.change { a, s -> a.addProperty(s, t, n, k, m) } }) }
