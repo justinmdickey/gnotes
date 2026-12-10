@@ -233,7 +233,7 @@ private fun NoteRow(n: NoteSummary, me: String, today: LocalDate, selected: Bool
                 if (shared) GIconView("person", tint = Gnotes.colors.shared, size = 14, desc = "Shared")
             }
             Text(
-                if (n.owner != me && n.owner.isNotBlank()) n.owner else n.preview.ifBlank { "No additional text" },
+                if (n.owner != me && n.owner.isNotBlank()) n.owner else com.erisdor.gnotes.data.TreeRepository.stripMarks(n.preview).ifBlank { "No additional text" },
                 color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (where != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.xs)) {

@@ -155,6 +155,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                             else -> null
                         }
                         if (status != null) Text(status, style = MaterialTheme.typography.bodySmall, color = if (st.saveFailed) MaterialTheme.colorScheme.error else Gnotes.colors.dimFg)
+                        else notebookName(summary?.notebookId).takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg, maxLines = 1) }
                     }
                 },
                 actions = {
@@ -209,7 +210,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
           val head: @Composable () -> Unit = {
               if (!st.loading && st.error == null && (st.canEdit || st.type != null)) Column(Modifier.fillMaxWidth().padding(top = GnotesTokens.Space.md)) {
                   if (!(wide && host.hasGrid())) PropsHead(host, propsOpen) { propsOpen = !propsOpen; vm.container.ui.propsOpen = propsOpen }
-                  if (!wide && host.hasGrid() && propsOpen) { PropGrid(host); HorizontalDivider(color = Gnotes.colors.border, modifier = Modifier.padding(top = GnotesTokens.Space.sm)) }
+                  if (!wide && host.hasGrid() && propsOpen) { PropGrid(host); HorizontalDivider(color = Gnotes.colors.border, modifier = Modifier.padding(top = GnotesTokens.Space.sm, bottom = GnotesTokens.Space.lg)) }
               }
           }
           val foot: @Composable () -> Unit = { if (!wide) RelationsBlock(relations, notebookName, { nav.openNote(it) }) }

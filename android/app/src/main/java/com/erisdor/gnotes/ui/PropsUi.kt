@@ -93,7 +93,7 @@ fun PropsHead(host: PropsHost, open: Boolean, onToggle: () -> Unit) {
                 val chips = PropsLogic.summary(host.values, host.def?.properties.orEmpty())
                 // One item, so FlowRow moves the whole line under the chip when it does not fit beside it (never half of it).
                 Row(
-                    Modifier.heightIn(min = 40.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = if (open) "Hide properties" else "Show properties", onClick = onToggle)
+                    Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = if (open) "Hide properties" else "Show properties", onClick = onToggle)
                         .padding(horizontal = GnotesTokens.Space.md).semantics { contentDescription = if (open) "Hide properties" else "Show properties" },
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.sm),
                 ) {
@@ -120,7 +120,7 @@ fun TypeChip(type: TypeRef?, canEdit: Boolean, onClick: () -> Unit) {
     val c = Gnotes.colors
     if (!canEdit && type == null) return
     val label = type?.name ?: "No type"
-    val base = Modifier.heightIn(min = 40.dp).clip(CircleShape)
+    val base = Modifier.heightIn(min = 48.dp).clip(CircleShape)
     Row(
         (if (canEdit) base.clickable(role = Role.Button, onClickLabel = "Change the note type", onClick = onClick) else base)
             .semantics { contentDescription = "Note type: $label" }
@@ -148,12 +148,12 @@ fun PropGrid(host: PropsHost, panel: Boolean = false, modifier: Modifier = Modif
     Column(modifier.fillMaxWidth()) {
         host.values.forEach { v ->
             val d = defs.firstOrNull { it.id == v.id }
-            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.Top) {
-                Row(Modifier.width(LABEL_WIDTH).heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.md)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.Top) {
+                Row(Modifier.width(LABEL_WIDTH).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.md)) {
                     GIconView(kindIcon(v.kind), tint = c.dimFg, size = 14)
                     Text(v.name, color = c.dimFg, fontSize = GnotesTokens.Text.sm, lineHeight = GnotesTokens.Text.smLine, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                Box(Modifier.weight(1f).heightIn(min = 44.dp).padding(start = GnotesTokens.Space.md), contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.weight(1f).heightIn(min = 48.dp).padding(start = GnotesTokens.Space.md), contentAlignment = Alignment.CenterStart) {
                     PropValueEditor(host, v, d, panel)
                 }
             }
@@ -162,7 +162,7 @@ fun PropGrid(host: PropsHost, panel: Boolean = false, modifier: Modifier = Modif
     }
 }
 
-private val ADD_KINDS = listOf("text" to "Text", "number" to "Number", "date" to "Date", "choice" to "Select", "rating" to "Rating", "link" to "Link")
+private val ADD_KINDS = listOf("text" to "Text", "number" to "Number", "date" to "Date", "choice" to "Choice", "rating" to "Rating", "link" to "Link to a note")
 
 /** "Add property": a name and a kind, added to the type for every note that uses it (the web's add popover). */
 @Composable
@@ -175,7 +175,7 @@ private fun AddPropertyRow(add: suspend (String, String, Boolean) -> String?) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    Row(Modifier.heightIn(min = 44.dp).clip(CircleShape).clickable(role = Role.Button) { open = true }.padding(end = GnotesTokens.Space.md), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.md)) {
+    Row(Modifier.heightIn(min = 48.dp).clip(CircleShape).clickable(role = Role.Button) { open = true }.padding(end = GnotesTokens.Space.md), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.md)) {
         GIconView("plus", tint = c.dimFg, size = 14); Text("Add property", color = c.dimFg, fontSize = GnotesTokens.Text.sm)
     }
     if (open) AlertDialog(
@@ -185,11 +185,11 @@ private fun AddPropertyRow(add: suspend (String, String, Boolean) -> String?) {
             Column {
                 OutlinedTextField(name, { name = it.take(40) }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth())
                 ADD_KINDS.forEach { (k, label) ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.RadioButton) { kind = k }, verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.RadioButton) { kind = k }, verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(kind == k, onClick = null); Spacer(Modifier.width(12.dp)); GIconView(kindIcon(k), tint = c.dimFg, size = 16); Spacer(Modifier.width(8.dp)); Text(label)
                     }
                 }
-                if (kind == "link") Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Checkbox) { multi = !multi }, verticalAlignment = Alignment.CenterVertically) { Checkbox(multi, { multi = it }); Text("Can hold several notes") }
+                if (kind == "link") Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Checkbox) { multi = !multi }, verticalAlignment = Alignment.CenterVertically) { Checkbox(multi, { multi = it }); Text("Can hold several notes") }
                 error?.let { Text(it, color = c.destructive, style = MaterialTheme.typography.bodySmall) }
             }
         },
@@ -224,11 +224,11 @@ private fun PropValueEditor(host: PropsHost, v: PropertyValue, d: PropDef?, pane
             var picking by remember { mutableStateOf(false) }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val shown = iso?.let { PropsLogic.formatDate(it) }
-                val base = Modifier.heightIn(min = 44.dp).wrapContentHeight(Alignment.CenterVertically)
+                val base = Modifier.heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically)
                 Box(if (edit) base.clickable(role = Role.Button, onClickLabel = "Choose a date") { picking = true }.semantics { contentDescription = "${v.name}: choose a date" } else base, contentAlignment = Alignment.CenterStart) {
                     if (shown != null) Text(shown, style = MaterialTheme.typography.bodyLarge) else Empty()
                 }
-                if (edit && iso != null) IconButton(onClick = { PropsLogic.setDate(v, null)?.let(host.onChange) }, Modifier.size(40.dp)) { GIconView("close", tint = c.dimFg, size = 14, desc = "Clear ${v.name}") }
+                if (edit && iso != null) IconButton(onClick = { PropsLogic.setDate(v, null)?.let(host.onChange) }, Modifier.size(48.dp)) { GIconView("close", tint = c.dimFg, size = 14, desc = "Clear ${v.name}") }
             }
             if (picking) {
                 val start = iso?.let { runCatching { java.time.LocalDate.parse(it).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli() }.getOrNull() }
@@ -245,7 +245,7 @@ private fun PropValueEditor(host: PropsHost, v: PropertyValue, d: PropDef?, pane
             var menu by remember { mutableStateOf(false) }
             Box {
                 Box(
-                    Modifier.heightIn(min = 44.dp).wrapContentHeight(Alignment.CenterVertically).then(if (edit && d != null) Modifier.clickable(role = Role.DropdownList, onClickLabel = "Choose") { menu = true } else Modifier)
+                    Modifier.heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically).then(if (edit && d != null) Modifier.clickable(role = Role.DropdownList, onClickLabel = "Choose") { menu = true } else Modifier)
                         .semantics { contentDescription = "${v.name}: choose" },
                     contentAlignment = Alignment.CenterStart,
                 ) { if (opt != null) OptionPill(opt) else Empty() }
@@ -262,12 +262,13 @@ private fun PropValueEditor(host: PropsHost, v: PropertyValue, d: PropDef?, pane
         }
         "rating" -> {
             val r = PropsLogic.rating(v)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.offset(x = (-8).dp).semantics { contentDescription = "${v.name}: ${if (r == 0) "not rated" else "$r of 5"}" }) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(verticalArrangement = Arrangement.Center, itemVerticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.offset(x = (-14).dp).semantics { contentDescription = "${v.name}: ${if (r == 0) "not rated" else "$r of 5"}" }) {
                     (1..5).forEach { n ->
                         val lit = n <= r
                         Box(
-                            Modifier.size(width = 36.dp, height = 44.dp).then(if (edit) Modifier.clickable(role = Role.RadioButton, onClickLabel = "$n ${if (n == 1) "star" else "stars"}") { PropsLogic.setRating(v, n)?.let(host.onChange) } else Modifier),
+                            Modifier.size(width = 48.dp, height = 48.dp).then(if (edit) Modifier.clickable(role = Role.RadioButton, onClickLabel = "$n ${if (n == 1) "star" else "stars"}") { PropsLogic.setRating(v, n)?.let(host.onChange) } else Modifier),
                             contentAlignment = Alignment.Center,
                         ) { GIconView(if (lit) "star_filled" else "star", tint = if (lit) c.fg else c.active, size = 20) }
                     }
@@ -297,7 +298,7 @@ private fun TextEditor(name: String, value: String, keyboard: KeyboardType, comm
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     BasicTextField(
         text, { text = it.take(PropsLogic.TEXT_MAX).replace("\n", " ") },
-        modifier.fillMaxWidth().heightIn(min = 44.dp).wrapContentHeight(Alignment.CenterVertically)
+        modifier.fillMaxWidth().heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically)
             .onFocusChanged { if (focused && !it.isFocused) commit(text); focused = it.isFocused }
             .semantics { contentDescription = name },
         singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.fg), cursorBrush = SolidColor(c.accentBg),
@@ -320,7 +321,7 @@ private fun NumberEditor(name: String, value: Double?, def: PropDef?, toast: (St
     }
     BasicTextField(
         text, { text = it },
-        Modifier.fillMaxWidth().heightIn(min = 44.dp).wrapContentHeight(Alignment.CenterVertically)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically)
             .onFocusChanged {
                 if (it.isFocused && !focused) text = value?.let { n -> if (n % 1.0 == 0.0) n.toLong().toString() else n.toString() }.orEmpty()
                 if (focused && !it.isFocused) { done(); }
@@ -343,18 +344,18 @@ private fun LinkEditor(host: PropsHost, v: PropertyValue, d: PropDef?) {
         links.forEach { l ->
             Row(Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(GnotesTokens.Radius.md)).background(c.buttonBg), verticalAlignment = Alignment.CenterVertically) {
                 Row(
-                    Modifier.heightIn(min = 32.dp).clickable(role = Role.Button, onClickLabel = "Open") { host.onOpenNote(l.id) }.padding(start = 10.dp, end = if (host.canEdit) 4.dp else 10.dp),
+                    Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Open") { host.onOpenNote(l.id) }.padding(start = 10.dp, end = if (host.canEdit) 4.dp else 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     GIconView("note", tint = c.dimFg, size = 14)
                     Text(l.title.ifBlank { "New Note" }, fontSize = GnotesTokens.Text.sm, lineHeight = GnotesTokens.Text.smLine, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
                 }
-                if (host.canEdit) Box(Modifier.size(32.dp).clickable(role = Role.Button, onClickLabel = "Remove") { PropsLogic.setLinks(v, d, links - l)?.let(host.onChange) }, Alignment.Center) { GIconView("close", tint = c.dimFg, size = 12, desc = "Remove ${l.title}") }
+                if (host.canEdit) Box(Modifier.size(48.dp).clickable(role = Role.Button, onClickLabel = "Remove") { PropsLogic.setLinks(v, d, links - l)?.let(host.onChange) }, Alignment.Center) { GIconView("close", tint = c.dimFg, size = 12, desc = "Remove ${l.title}") }
             }
         }
         if (host.canEdit && (multi || links.isEmpty())) {
-            if (multi) Box(Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Link a note") { host.onPickLink(v) }.semantics { contentDescription = "Add a note to ${v.name}" }, Alignment.Center) { GIconView("plus", tint = c.dimFg, size = 16) }
-            else Box(Modifier.heightIn(min = 44.dp).clickable(role = Role.Button) { host.onPickLink(v) }.semantics { contentDescription = "${v.name}: choose a note" }, Alignment.CenterStart) { Empty() }
+            if (multi) Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Link a note") { host.onPickLink(v) }.semantics { contentDescription = "Add a note to ${v.name}" }, Alignment.Center) { GIconView("plus", tint = c.dimFg, size = 16) }
+            else Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { host.onPickLink(v) }.semantics { contentDescription = "${v.name}: choose a note" }, Alignment.CenterStart) { Empty() }
         } else if (links.isEmpty()) Empty()
     }
 }
@@ -374,7 +375,7 @@ fun RelationsBlock(groups: List<RelationGroup>, notebookName: (String?) -> Strin
         groups.forEach { g ->
             Text("${g.typeName} · ${g.propName}", color = c.dimFg, fontSize = GnotesTokens.Text.xs, lineHeight = GnotesTokens.Text.xsLine, modifier = Modifier.padding(top = GnotesTokens.Space.sm, bottom = 2.dp))
             g.notes.forEach { n ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button, onClickLabel = "Open") { onOpen(n.id) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Open") { onOpen(n.id) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(n.title.ifBlank { "New Note" }, Modifier.weight(1f, fill = false), color = c.accent, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     val nb = notebookName(n.notebookId)
                     if (nb.isNotEmpty()) Text(nb, Modifier.padding(start = 12.dp), color = c.dimFg, fontSize = GnotesTokens.Text.sm, maxLines = 1)
@@ -394,7 +395,7 @@ fun PropsPanel(host: PropsHost, notebookName: (String?) -> String, modifier: Mod
         VerticalDivider(color = c.border)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = GnotesTokens.Space.xl, vertical = GnotesTokens.Space.lg)) {
             if (host.hasGrid() && host.type != null) {
-                val base = Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(GnotesTokens.Radius.sm))
+                val base = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(GnotesTokens.Radius.sm))
                 Row(
                     (if (host.canEdit) base.clickable(role = Role.Button, onClickLabel = "Change the note type", onClick = host.onPickType) else base).semantics { contentDescription = "Note type: ${host.type.name}" },
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.md),

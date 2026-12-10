@@ -166,7 +166,7 @@ private fun ItemRow(b: MdBlock.Item, p: MdPalette, links: MdLinkHandler, canEdit
                 Alignment.CenterStart,
             ) { TickBox(done, p.c) }
         }
-        Text(
+        PillText(
             inline(b.text, p, links), Modifier.weight(1f).padding(vertical = if (b.kind == MdBlock.Item.Kind.Open || done) 2.dp else 0.dp).heightIn(min = 26.dp).wrapContentHeight(Alignment.CenterVertically),
             style = MdType.body.copy(textDecoration = if (done) TextDecoration.LineThrough else null), color = if (done) p.dim else p.fg,
         )
