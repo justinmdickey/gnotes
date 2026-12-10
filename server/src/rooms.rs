@@ -843,9 +843,17 @@ pub async fn seed<'c>(
     db: impl sqlx::SqliteExecutor<'c>,
     note: &str,
     body: &str,
+    props: &[(String, serde_json::Value)],
 ) -> anyhow::Result<()> {
     let doc = LoroDoc::new();
     doc.get_text("body").insert(0, body)?;
+    // The `props` map is only created when there is something to put in it.
+    if !props.is_empty() {
+        let map = doc.get_map("props");
+        for (key, value) in props {
+            crate::props::set_key(&map, key, Some(value))?;
+        }
+    }
     doc.commit();
     sqlx::query("INSERT INTO note_snapshots (note_id, snapshot, version, updated_at) VALUES (?, ?, ?, ?)")
         .bind(note)

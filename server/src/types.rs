@@ -668,6 +668,67 @@ fn coerce_link(p: &Property, v: &Value, note: &str, visible: &BTreeSet<String>) 
     })
 }
 
+/// A front-matter value as JSON for `p`: one line of YAML as `front_matter` writes it (a JSON string,
+/// a bare number or date, a one-line list) or as a person would type it (single quotes, bare words).
+fn front_value(raw: &str) -> Value {
+    let raw = raw.trim();
+    if raw.starts_with('"') || raw.starts_with('[') {
+        if let Ok(v) = serde_json::from_str::<Value>(raw) {
+            return v;
+        }
+    }
+    if let Some(inner) = raw.strip_prefix('\'').and_then(|r| r.strip_suffix('\'')) {
+        return Value::String(inner.to_owned());
+    }
+    if let Ok(n) = raw.parse::<f64>() {
+        if let Some(n) = serde_json::Number::from_f64(n) {
+            return if n.as_f64().is_some_and(|f| f.fract() == 0.0 && f.abs() < 1e15) { json!(n.as_f64().unwrap() as i64) } else { Value::Number(n) };
+        }
+    }
+    Value::String(raw.to_owned())
+}
+
+/// What an import makes of a note's front matter for type `t`: the `props` keys to write. A value
+/// that matches no live property or doesn't parse is dropped, as all front matter used to be.
+/// `resolve` maps a link's title to a note id when exactly one note has it.
+pub fn import_props(t: &TypeRow, entries: &[(String, String)], resolve: &mut dyn FnMut(&str) -> Option<String>) -> Vec<(String, Value)> {
+    let mut out = vec![("type".to_owned(), Value::String(t.id.clone()))];
+    for (key, raw) in entries {
+        let Some(p) = t.find(key.trim()) else { continue };
+        let v = front_value(raw);
+        let v = if matches!(p.kind.as_str(), "text" | "choice") && !v.is_string() { Value::String(raw.trim().to_owned()) } else { v };
+        let value = if p.kind == "link" {
+            let titles: Vec<String> = match &v {
+                Value::String(s) => vec![s.clone()],
+                Value::Array(a) => a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect(),
+                _ => continue,
+            };
+            let mut ids: Vec<String> = Vec::new();
+            for title in &titles {
+                let inner = title.trim().strip_prefix("[[").and_then(|x| x.strip_suffix("]]")).map(str::trim);
+                if let Some(id) = inner.and_then(&mut *resolve) {
+                    if !ids.contains(&id) {
+                        ids.push(id);
+                    }
+                }
+            }
+            ids.truncate(MAX_LINKS);
+            match (p.multi, ids.as_slice()) {
+                (_, []) => continue,
+                (false, [one, ..]) => Value::String(one.clone()),
+                (true, many) => json!(many),
+            }
+        } else {
+            match coerce(p, &v) {
+                Ok(Some(v)) => v,
+                _ => continue,
+            }
+        };
+        out.push((format!("p.{}", p.id), value));
+    }
+    out
+}
+
 /// The map keys a request sets (`None` deletes the key), checked and ready to write.
 pub struct PropWrites(Vec<(String, Option<Value>)>);
 
