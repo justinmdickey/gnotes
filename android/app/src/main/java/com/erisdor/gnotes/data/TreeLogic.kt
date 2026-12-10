@@ -12,6 +12,12 @@ object TreeLogic {
     fun notes(notes: List<NoteSummary>, folder: String?): List<NoteSummary> =
         notes.filter { it.notebookId == folder }.sortedByDescending { it.pinned }
 
+    /** Your own notes that sit in no notebook (none set, or one that no longer exists): they show at the top level, as on the web. */
+    fun looseNotes(notes: List<NoteSummary>, notebooks: List<Notebook>): List<NoteSummary> {
+        val ids = notebooks.map { it.id }.toSet()
+        return notes.filter { it.role == "owner" && (it.notebookId == null || it.notebookId !in ids) }.sortedByDescending { it.pinned }
+    }
+
     /** The chain from the top level down to [id], inclusive. Empty for the top level or an unknown id. */
     fun crumbs(notebooks: List<Notebook>, id: String?): List<Notebook> {
         val byId = notebooks.associateBy { it.id }

@@ -21,6 +21,13 @@ class TreeLogicTest {
     }
     @Test fun pinnedNotesFirstThenServerOrder() = assertEquals(listOf("c", "b", "e"), TreeLogic.notes(notes, "kit").map { it.id })
     @Test fun topLevelNotes() = assertEquals(listOf("a"), TreeLogic.notes(notes, null).map { it.id })
+    @Test fun looseNotesAreYourOwnOutsideAnyNotebook() {
+        val all = notes + listOf(
+            NoteSummary("orphan", "gone", "O"), NoteSummary("theirs", null, "T", role = "viewer"),
+            NoteSummary("pin", null, "P", pinned = true),
+        )
+        assertEquals(listOf("pin", "a", "orphan"), TreeLogic.looseNotes(all, nbs).map { it.id })
+    }
     @Test fun crumbsRunFromTopDown() = assertEquals(listOf("home", "kit", "deep"), TreeLogic.crumbs(nbs, "deep").map { it.id })
     @Test fun crumbsEmptyForTopOrUnknown() {
         assertEquals(emptyList<Notebook>(), TreeLogic.crumbs(nbs, null))
