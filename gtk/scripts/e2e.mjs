@@ -633,6 +633,30 @@ check("a new server's first account is made from sign-in", code === 0 && setupDu
   check("a dropped photo is still embedded as a photo", /!\[[^\]]*\]\(att:[0-9a-f-]+\)/.test(withFile), withFile.slice(-200));
 }
 
+// Today opens the day's note in "Daily", or in the notebook picked in Preferences once that changes.
+{
+  const dateTitle = new Date().toLocaleDateString("en-US", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+  const inNotebook = async (name) => {
+    const tree = await ann.tree();
+    const nb = tree.notebooks.find((n) => n.name === name && n.role === "owner");
+    return tree.notes.filter((n) => nb && n.notebook_id === nb.id && n.title === dateTitle).length;
+  };
+  const journal = await ann.notebook("Journal");
+  const todayRun = demo.runApp({
+    env: {
+      GNOTES_DRIVE: ["wait-tree", "wait-row Home", "today", "sleep 1500", `signal ${f("today-1")}`, `wait-file ${f("today-set")}`, "sleep 1000", "today", "sleep 1500", `signal ${f("today-2")}`, "quit"].join("\n"),
+    },
+  });
+  await waitFile("today-1");
+  check("Today makes the day's note in Daily when no notebook is picked", (await inNotebook("Daily")) === 1 && (await inNotebook("Journal")) === 0, await inNotebook("Daily"));
+  await ann.call("PATCH", "/me/daily", { notebook_id: journal });
+  signal("today-set");
+  await waitFile("today-2");
+  check("after the setting changes through the API, Today makes the note in the picked notebook", (await inNotebook("Journal")) === 1 && (await inNotebook("Daily")) === 1, { journal: await inNotebook("Journal"), daily: await inNotebook("Daily") });
+  await todayRun;
+  await ann.call("PATCH", "/me/daily", { notebook_id: null });
+}
+
 // Notes on this computer: no server to set up, then moved to one.
 ({ code, stderr } = await demo.runApp({
   signedIn: false,

@@ -139,6 +139,42 @@ fn account_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::Prefer
     });
     page.add(&scribe);
 
+    let today = adw::PreferencesGroup::builder().title("Today").build();
+    let mut ids: Vec<Option<String>> = vec![None];
+    let mut names = vec!["Default (Daily)".to_owned()];
+    {
+        let tree = main.store.tree.borrow();
+        for (id, name) in notebook_choices(main) {
+            if tree.notebooks.iter().any(|n| n.id == id && n.role == crate::api::Role::Owner) {
+                ids.push(Some(id));
+                names.push(name);
+            }
+        }
+    }
+    let picked = main.store.user().daily_notebook_id;
+    let index = ids.iter().position(|i| *i == picked).unwrap_or(0) as u32;
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let daily = adw::ComboRow::builder()
+        .title("Daily notebook")
+        .subtitle("Today opens a note for the day in this notebook.")
+        .model(&gtk::StringList::new(&names))
+        .selected(index)
+        .build();
+    let m = main.clone();
+    daily.connect_selected_notify(move |row| {
+        let Some(id) = ids.get(row.selected() as usize).cloned() else { return };
+        let m = m.clone();
+        glib::spawn_future_local(async move {
+            let api = m.store.api.clone();
+            if let Some(user) = call(&m, async move { api.set_daily_notebook(id.as_deref()).await }).await {
+                m.store.set_user(user);
+                m.toast("Saved");
+            }
+        });
+    });
+    today.add(&daily);
+    page.add(&today);
+
     let devices = adw::PreferencesGroup::builder().title("Devices").build();
     let others = adw::ActionRow::builder().title("Other Devices").subtitle("Signs out everywhere but here").build();
     let out = button("Log Out Others");

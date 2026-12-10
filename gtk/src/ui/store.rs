@@ -22,7 +22,7 @@ fn decode64(s: &str) -> Option<Vec<u8>> {
 }
 
 use crate::{
-    api::{Api, Features, Role, Tree, TreeNote, User},
+    api::{Api, Features, Role, Tree, TreeNotebook, TreeNote, User},
     bg,
     cache::{Cache, Queued, Session},
     note::NoteDoc,
@@ -213,6 +213,16 @@ impl Store {
             }
             Event::TreeChanged => self.refresh_tree(),
             Event::TasksChanged => notify(&self.tasks_watchers),
+            Event::MeChanged => {
+                let (store, api) = (self.clone(), self.api.clone());
+                glib::spawn_future_local(async move {
+                    if let Ok(user) = bg(async move { api.me().await }).await
+                        && user.id == store.user().id
+                    {
+                        store.set_user(user);
+                    }
+                });
+            }
             Event::Reminder(r) => {
                 if let Some(f) = &*self.on_reminder.borrow() {
                     f(r);
@@ -522,6 +532,29 @@ impl Store {
     }
 }
 
+/// The notebook Today uses: the one picked in Preferences if you own it, else a top-level "Daily".
+pub fn daily_notebook<'a>(picked: Option<&str>, notebooks: &'a [TreeNotebook]) -> Option<&'a TreeNotebook> {
+    let owner = |n: &&TreeNotebook| n.role == Role::Owner;
+    picked
+        .and_then(|id| notebooks.iter().filter(owner).find(|n| n.id == id))
+        .or_else(|| notebooks.iter().filter(owner).find(|n| n.name == "Daily" && n.parent_id.is_none()))
+}
+
+/// Today's date as the web writes it: "Friday, December 4, 2026".
+pub fn today_title() -> String {
+    const DAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+    const MONTHS: [&str; 12] =
+        ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    let now = glib::DateTime::now_local().expect("a local time");
+    format!(
+        "{}, {} {}, {}",
+        DAYS[(now.day_of_week() - 1) as usize],
+        MONTHS[(now.month() - 1) as usize],
+        now.day_of_month(),
+        now.year()
+    )
+}
+
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -571,6 +604,7 @@ fn add_queued(tree: &mut Tree, queued: &[Queued]) {
                 display_name: String::new(),
                 is_admin: false,
                 scribe_access: None,
+                daily_notebook_id: None,
             });
             n.owner.clear();
             tree.notes.push(n);
@@ -638,6 +672,35 @@ impl NoteHandler for Flush {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn nb(id: &str, name: &str, parent: Option<&str>, role: Role) -> TreeNotebook {
+        TreeNotebook {
+            id: id.into(),
+            parent_id: parent.map(Into::into),
+            name: name.into(),
+            owner: String::new(),
+            role,
+            updated_at: 0,
+            shared: false,
+            shared_with: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn today_finds_the_picked_notebook_then_daily() {
+        let tree = [
+            nb("a", "Daily", None, Role::Owner),
+            nb("b", "Journal", None, Role::Owner),
+            nb("c", "Theirs", None, Role::Editor),
+            nb("d", "Daily", Some("b"), Role::Owner),
+        ];
+        let id = |p: Option<&str>| daily_notebook(p, &tree).map(|n| n.id.as_str());
+        assert_eq!(id(None), Some("a"));
+        assert_eq!(id(Some("b")), Some("b"));
+        assert_eq!(id(Some("c")), Some("a"), "one you can only edit doesn't count");
+        assert_eq!(id(Some("gone")), Some("a"));
+        assert_eq!(daily_notebook(None, &tree[1..]).map(|n| n.id.as_str()), None, "a nested Daily isn't the default");
+    }
 
     #[test]
     fn titles_skip_heading_marks() {

@@ -30,6 +30,9 @@ pub struct User {
     /// What Scribe may do: "read", "add" or "full"; absent from older servers.
     #[serde(default)]
     pub scribe_access: Option<String>,
+    /// The notebook Today uses; none means a top-level notebook named Daily.
+    #[serde(default)]
+    pub daily_notebook_id: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -929,6 +932,11 @@ impl Api {
     /// What Scribe may do with your notes; the server's answer, with the new level.
     pub async fn set_scribe_access(&self, access: &str) -> Result<User> {
         self.send(Method::PATCH, "/me/scribe", Some(json!({ "access": access }))).await
+    }
+
+    /// Picks the notebook Today uses; None goes back to the default. The server's answer is the user.
+    pub async fn set_daily_notebook(&self, notebook_id: Option<&str>) -> Result<User> {
+        self.send(Method::PATCH, "/me/daily", Some(json!({ "notebook_id": notebook_id }))).await
     }
 
     /// Takes one of Scribe's changes back (an `action` event's data).

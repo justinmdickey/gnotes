@@ -417,6 +417,54 @@ impl Main {
         });
     }
 
+    /// The Today action: opens today's note in the Daily notebook (or the one picked in Preferences),
+    /// making either when missing. A new note starts with the date as a heading.
+    pub fn open_today(self: &Rc<Self>) {
+        let main = self.clone();
+        glib::spawn_future_local(async move {
+            let title = super::store::today_title();
+            let find = |main: &Main| {
+                let tree = main.store.tree.borrow();
+                super::store::daily_notebook(main.store.user().daily_notebook_id.as_deref(), &tree.notebooks).map(|n| n.id.clone())
+            };
+            let nb = match find(&main) {
+                Some(id) => id,
+                None => {
+                    let api = main.store.api.clone();
+                    match crate::bg(async move { api.create_notebook("Daily", None).await }).await {
+                        Ok(id) => {
+                            // The tree learns of it on the next refresh; the note goes there either way.
+                            main.store.refresh_tree();
+                            id
+                        }
+                        Err(e) => return main.toast(&e.to_string()),
+                    }
+                }
+            };
+            let existing = main
+                .store
+                .tree
+                .borrow()
+                .notes
+                .iter()
+                .find(|n| n.notebook_id.as_deref() == Some(nb.as_str()) && n.role == crate::api::Role::Owner && n.title == title)
+                .map(|n| n.id.clone());
+            if let Some(id) = existing {
+                return main.open_note(&id, false);
+            }
+            let Some(id) = main.store.create_note(Some(nb)).await else { return };
+            main.open_note(&id, false);
+            // The heading goes in once the note has loaded, as typed.
+            for _ in 0..100 {
+                if let Some(e) = main.editor().filter(|e| e.id == id && e.loaded()) {
+                    e.type_text(&format!("# {title}\n"));
+                    break;
+                }
+                glib::timeout_future(std::time::Duration::from_millis(50)).await;
+            }
+        });
+    }
+
     /// Closes this account's window contents and opens `session` instead, e.g. after Move to a Server.
     pub fn switch_to(self: &Rc<Self>, session: Session) {
         if let Some(e) = self.editor.take() {

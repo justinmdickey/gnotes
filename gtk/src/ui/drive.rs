@@ -465,6 +465,17 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
                 e.format(arg);
             }
         }
+        "today" => {
+            let before = main.open_id();
+            main.open_today();
+            until("today's note", || main.open_id().is_some() && main.open_id() != before).await;
+        }
+        "refresh-me" => {
+            let (store, api) = (main.store.clone(), main.store.api.clone());
+            if let Ok(user) = crate::bg(async move { api.me().await }).await {
+                store.set_user(user);
+            }
+        }
         "new-note" => {
             let before = main.open_id();
             main.new_note();

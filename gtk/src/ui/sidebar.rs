@@ -25,6 +25,7 @@ enum Row {
     Search,
     Tasks,
     Recent,
+    Today,
     Heading,
     Notebook(String),
     Note(String),
@@ -231,6 +232,7 @@ impl Sidebar {
             Row::Search => main.show_place(Place::Search),
             Row::Tasks => main.show_place(Place::Tasks),
             Row::Recent => main.show_place(Place::Recent),
+            Row::Today => main.open_today(),
             Row::Shared => main.show_place(Place::Shared),
             Row::Trash => main.show_place(Place::Trash),
             Row::Note(id) => main.open_note(&id, false),
@@ -371,6 +373,7 @@ impl Sidebar {
         self.add_simple(Row::Search, "system-search-symbolic", "Search", None);
         self.add_simple(Row::Tasks, "checkbox-checked-symbolic", "Tasks", None);
         self.add_simple(Row::Recent, "document-open-recent-symbolic", "Recent", None);
+        self.add_simple(Row::Today, "x-office-calendar-symbolic", "Today", None);
         // What's shared with you, then what you've shared. Notes on this computer have no one to share with.
         if !main.store.local {
             self.add_simple(Row::Shared, "folder-publicshare-symbolic", "Shared", None);
