@@ -232,3 +232,13 @@ Done for **web and GTK**; Android is the Android agent's and is untouched here.
 ## Saved views: Table/Board switch (keep)
 
 The web puts the Table/Board switch in the top bar; GTK puts it beside the count in the page body, because a header bar holding the switch, New and the menu cut the view's name to "Boo…" at phone width. The design system leaves where a container sits to the platform ("Where the container sits (floating button, header, top bar) is the platform's choice: **keep**"), so the two stay different. The board hint also differs by width on both clients: the drag sentence on a wide pane, "Use ⋮ › Move to to change a book's status." above the board on a narrow one.
+
+## Android redesign (2026-12-10, branch android-redesign)
+
+Android-only decisions that deliberately differ from the generated tokens; the shared tokens are untouched.
+
+- **Two themes, dark only.** Settings has one choice, Theme: Adwaita or OLED, default Adwaita. Light theme, wallpaper colours and the avatar are gone. Layout is identical in both.
+- **Adwaita** is the existing dark token set (libadwaita 1.6+ dark surfaces: window #222226, view #1d1d20, cards and header bar #2e2e32) with the accent text/icon colour #78aeed (libadwaita blue 2 on dark). Accent fill is #3584e4 (blue 3) with white on it (about 3.8:1, large and bold text only). Values are in `Theme.kt`, checked in `ThemeContrastTest`.
+- **OLED** is pure black with neutral dark greys (cards #141414, borders #262626, text #F2F2F2) in `Theme.kt`; it is not in `tokens.json` because only Android has it.
+- **Editor.** One rich WYSIWYG mode over the unchanged Markdown string (`RichText`, `RichStyle`); tables are view-only there and shown as a text grid. "Edit as Markdown" (menu) and "Open notes in Markdown" (setting) switch to the raw view.
+- **Search** is one box: words and meaning run together and are merged on the client, exact titles first.

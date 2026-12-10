@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity() {
                 // One root background and ONE safeDrawing padding; nothing below adds insets of its own.
                 val tint = androidx.compose.runtime.remember { com.erisdor.gnotes.ui.BarTint() }
                 val density = androidx.compose.ui.platform.LocalDensity.current
-                val statusBar = WindowInsets.statusBars.getTop(density)
+                val statusBar = WindowInsets.safeDrawing.getTop(density)
                 val gestureBar = WindowInsets.navigationBars.getBottom(density)
                 Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
                     Box(

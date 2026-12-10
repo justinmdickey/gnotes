@@ -106,7 +106,7 @@ class H(BaseHTTPRequestHandler):
             for i, b, t, x in EXTRA_NOTES:
                 if p == f"/api/v1/notes/{i}": return self.send(200, {"id": i, "notebook_id": b, "title": t, "owner": "demo", "role": "owner", "updated_at": "2026-12-10T00:00:00Z", "pinned": False, "version": "v0", "text": x, "type": None, "properties": []})
             if p == f"/api/v1/notes/{NOTE_ID}": return self.send(200, note_json())
-            if p == "/api/me": return self.send(200, {"id": "u1", "username": "demo", "display_name": "Demo"})
+            if p == "/api/me": return self.send(200, {"id": "u1", "username": "demo", "display_name": "demo"})
             if p == "/api/features": return self.send(200, {"version": "mock", "semantic_search": True})
             if p in ("/api/tasks",): return self.send(200, {"tasks": []})
             if p in ("/api/types",): return self.send(200, {"types": []})
@@ -118,7 +118,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         p, b = self.path, self.body()
         with LOCK:
-            if p == "/api/auth/login": return self.send(200, {"id": "u1", "username": b.get("username", "demo"), "display_name": "Demo"}, {"Set-Cookie": "gnotes_session=mock; Path=/"})
+            if p == "/api/auth/login": return self.send(200, {"id": "u1", "username": b.get("username", "demo"), "display_name": "demo"}, {"Set-Cookie": "gnotes_session=mock; Path=/"})
             if p == "/api/me/keys": return self.send(200, {"token": "mock-token", "key": {"id": "k1"}})
             if p == "/_mock/remote":
                 t = HISTORY[-1]; at = t.find(b["find"]) + len(b["find"])
