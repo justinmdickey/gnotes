@@ -4,6 +4,9 @@
   import Icon from "./lib/Icon.svelte";
   import Menu from "./lib/Menu.svelte";
   import ServiceForm from "./ServiceForm.svelte";
+  import TypeEditor from "./TypeEditor.svelte";
+  import { myTypes, propSummary, refreshTypes, typeIcon } from "./lib/types.svelte";
+  import type { NoteType } from "./lib/api";
   import { app, colorFor, endSession, goBack, importable, importNotes, setUser } from "./lib/store.svelte";
   import { ask, media, scrollEdge, toast } from "./lib/ui.svelte";
   import { disablePush, enablePush, push } from "./lib/reminders.svelte";
@@ -49,6 +52,21 @@
   let embed = $state<ServiceSettings | null>(null);
 
   loadAdmin();
+
+  /** The Note Types page: the type being edited, or `true` for a new one. */
+  let typeEdit = $state<NoteType | true | null>(null);
+  let startersBusy = $state(false);
+  async function addStarters() {
+    startersBusy = true;
+    try {
+      await api.starterTypes();
+      await refreshTypes();
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : "Couldn't reach the server");
+    } finally {
+      startersBusy = false;
+    }
+  }
 
   let keys = $state<ApiKey[]>([]);
   /** The New API Key dialog: its form, then the key itself, shown once. */
@@ -294,6 +312,26 @@
             }}
           />
         </li>
+      </ul>
+
+      <h2 class="group-title">Note Types</h2>
+      <ul class="boxed types">
+        {#each myTypes() as t (t.id)}
+          <li>
+            <button class="row-btn" onclick={() => (typeEdit = t)} aria-label="Edit {t.name}">
+              <Icon name={typeIcon(t.icon)} />
+              <span class="label">{t.name}<span class="dim sub">{propSummary(t) || "No properties"}{t.note_count ? ` · ${t.note_count} ${t.note_count === 1 ? "note" : "notes"}` : ""}</span></span>
+              <Icon name="next" size={14} />
+            </button>
+          </li>
+        {/each}
+        <li>
+          <button class="row-btn accent" disabled={app.status !== "online"} onclick={() => (typeEdit = true)}><Icon name="plus" /><span class="label">New Type</span></button>
+        </li>
+        <li>
+          <button class="row-btn accent" disabled={app.status !== "online" || startersBusy} onclick={addStarters}><Icon name="plus" /><span class="label">Add Starter Types<span class="dim sub">Book, Recipe and Plant</span></span></button>
+        </li>
+        {#if app.status !== "online"}<li><span class="dim sub">Needs a connection</span></li>{/if}
       </ul>
 
       {#if app.features.ask}
@@ -581,6 +619,10 @@
       <button class="suggested" type="submit" form="change-password">Change</button>
     {/snippet}
   </Dialog>
+{/if}
+
+{#if typeEdit}
+  <TypeEditor type={typeEdit === true ? undefined : typeEdit} onclose={() => (typeEdit = null)} />
 {/if}
 
 {#if newKey}
@@ -878,6 +920,25 @@
   }
 
   /* The group under the profile has no title of its own on a phone. */
+  .row-btn {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 54px;
+    padding: 6px 0;
+    background: transparent;
+    justify-content: flex-start;
+    text-align: left;
+    font-weight: 500;
+  }
+  .row-btn .label {
+    flex: 1;
+  }
+  .row-btn.accent {
+    color: var(--accent);
+    min-height: 44px;
+  }
   .boxed.first {
     margin-top: 20px;
   }
