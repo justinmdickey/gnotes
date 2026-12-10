@@ -141,6 +141,8 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     val rich = remember(dim, accent) { RichStyle(dim, accent) }
     val style = remember(dim, accent) { MarkdownStyle(dim, accent) }
     var linkDialog by remember { mutableStateOf(false) }
+    // The "/" menu: closed by tapping the text or an item; reopens for the next slash.
+    var slashDismissed by remember { mutableStateOf(-1) }
     val title = TreeLogic.displayTitle(st.text.lineSequence().firstOrNull().orEmpty().trimStart('#', ' '))
 
     Scaffold(
@@ -272,6 +274,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                                 val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
                                 if (!st.canEdit || (up.position - down.position).getDistance() > 12f) return@awaitEachGesture
+                                slashDismissed = com.erisdor.gnotes.data.SlashMenu.query(value.text, value.selection.start)?.from ?: -1
                                 val at = layout?.getOffsetForPosition(up.position) ?: return@awaitEachGesture
                                 val off = if (mdMode) com.erisdor.gnotes.data.CollapseMap.of(value.text).toOriginal(at)
                                     else com.erisdor.gnotes.data.RichText.build(value.text).let { m -> m.boxAt(at)?.let { it.box + 1 } ?: m.toOriginal(at) }
@@ -307,26 +310,43 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                                 }
                             }
                         }
+                        val slash = remember(value.text, value.selection) { if (value.selection.collapsed) com.erisdor.gnotes.data.SlashMenu.query(value.text, value.selection.start) else null }
+                        if (slash != null && slash.from != slashDismissed) {
+                            val canAI = features.summaries && st.canEdit
+                            SlashPopup(com.erisdor.gnotes.data.SlashMenu.filter(slash.typed, canAI)) { item ->
+                                val removed = com.erisdor.gnotes.data.SlashMenu.remove(value.edit(), slash)
+                                val done = com.erisdor.gnotes.data.SlashMenu.apply(removed, item) ?: removed
+                                value = value.apply(done); vm.editor.edit(value.text)
+                                slashDismissed = -1
+                                when (item) {
+                                    com.erisdor.gnotes.data.SlashMenu.Item.Photo -> pickPhoto.launch("image/*")
+                                    com.erisdor.gnotes.data.SlashMenu.Item.File -> pickFile.launch("*/*")
+                                    com.erisdor.gnotes.data.SlashMenu.Item.Voice -> recording = true
+                                    com.erisdor.gnotes.data.SlashMenu.Item.Prompt -> sheet = "write"
+                                    com.erisdor.gnotes.data.SlashMenu.Item.Tidy -> sheet = "tidy"
+                                    else -> {}
+                                }
+                            }
+                        }
                         if (mdMode) FormatBar(
                             onInline = { m -> value = value.apply(MarkdownEdit.toggleInline(value.edit(), m)); vm.editor.edit(value.text) },
                             onBlock = { p -> value = value.apply(MarkdownEdit.setBlock(value.edit(), p)); vm.editor.edit(value.text) },
                             onIndent = { d -> value = value.apply(MarkdownEdit.indent(value.edit(), d)); vm.editor.edit(value.text) },
                             onDue = { pickDue = true },
-                        ) else RichBar(
-                            inList = com.erisdor.gnotes.data.RichEdit.inList(value.text, value.selection.start),
-                            onBlock = { p -> value = value.apply(MarkdownEdit.setBlock(value.edit(), p)); vm.editor.edit(value.text) },
-                            onInline = { m -> value = value.apply(com.erisdor.gnotes.data.RichEdit.toggleInline(value.edit(), m)); vm.editor.edit(value.text) },
-                            onIndent = { d -> value = value.apply(MarkdownEdit.indent(value.edit(), d)); vm.editor.edit(value.text) },
-                            onList = {
-                                val cur = com.erisdor.gnotes.data.RichEdit.blockAt(value.text, value.selection.start)
-                                val next = when (cur) { null -> "- "; "- " -> "- [ ] "; else -> "" }
-                                value = value.apply(MarkdownEdit.setBlock(value.edit(), next)); vm.editor.edit(value.text)
-                            },
-                            heading = com.erisdor.gnotes.data.RichEdit.headingAt(value.text, value.selection.start),
-                            onLink = { linkDialog = true },
-                            onPhoto = { pickPhoto.launch("image/*") }, onVoice = { recording = true }, onFile = { pickFile.launch("*/*") }, onDue = { pickDue = true },
-                            onHide = { focusManager.clearFocus(); keyboard?.hide() },
-                        )
+                        ) else {
+                            val rm = remember(value.text) { com.erisdor.gnotes.data.RichText.build(value.text) }
+                            val caret = value.selection.start
+                            RichBar(
+                                inList = com.erisdor.gnotes.data.RichEdit.inList(value.text, caret),
+                                heading = com.erisdor.gnotes.data.RichEdit.headingAt(value.text, caret),
+                                block = com.erisdor.gnotes.data.RichEdit.blockAt(value.text, caret),
+                                marks = remember(rm, caret) { rm.activeAt(caret) },
+                                onBlock = { p -> value = value.apply(MarkdownEdit.setBlock(value.edit(), p)); vm.editor.edit(value.text) },
+                                onInline = { m -> value = value.apply(com.erisdor.gnotes.data.RichEdit.toggleInline(value.edit(), m)); vm.editor.edit(value.text) },
+                                onIndent = { d -> value = value.apply(MarkdownEdit.indent(value.edit(), d)); vm.editor.edit(value.text) },
+                                onLink = { linkDialog = true },
+                            )
+                        }
                     }
                 }
             }
@@ -416,23 +436,74 @@ private fun Modifier.imePadding0() = this
 @Composable
 private fun FBtn(icon: String, desc: String, onClick: () -> Unit) { IconButton(onClick = onClick) { GIconView(icon, desc = desc, size = 22) } }
 
-/** The rich editor's bar above the keyboard: text style, bold, italic, list, attach and link, and a chevron that puts the keyboard away. Indent and outdent appear only inside a list. */
+/** The "/" menu card, above the keyboard: sections of items, narrowed as you type. */
+@Composable
+private fun SlashPopup(matches: List<com.erisdor.gnotes.data.SlashMenu.Match>, onPick: (com.erisdor.gnotes.data.SlashMenu.Item) -> Unit) {
+    if (matches.isEmpty()) return
+    Surface(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).heightIn(max = 260.dp),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp), color = Gnotes.colors.popoverBg, shadowElevation = 6.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Gnotes.colors.border),
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()).semantics { contentDescription = "Slash menu" }) {
+            var last: com.erisdor.gnotes.data.SlashMenu.Section? = null
+            matches.forEach { m ->
+                if (m.item.section != last) {
+                    last = m.item.section
+                    Text(m.item.section.title, Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp), style = MaterialTheme.typography.labelSmall, color = Gnotes.colors.dimFg)
+                }
+                Row(Modifier.fillMaxWidth().clickable { onPick(m.item) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    GIconView(m.item.icon, tint = Gnotes.colors.dimFg, size = 20)
+                    Text(m.item.label, Modifier.padding(start = 12.dp), color = Gnotes.colors.fg)
+                    m.via?.let { Text(it, Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg) }
+                }
+            }
+        }
+    }
+}
+
+/** The rich editor's bar above the keyboard, scrolling sideways: text style picker, marks, lists, quote, code, link; indent and outdent inside a list. What applies at the caret shows in the accent colour. */
 @Composable
 private fun RichBar(
-    inList: Boolean, heading: Int, onBlock: (String) -> Unit, onInline: (String) -> Unit, onIndent: (Int) -> Unit, onList: () -> Unit,
-    onLink: () -> Unit, onPhoto: () -> Unit, onVoice: () -> Unit, onFile: () -> Unit, onDue: () -> Unit, onHide: () -> Unit,
+    inList: Boolean, heading: Int, block: String?, marks: Set<com.erisdor.gnotes.data.RichText.Kind>,
+    onBlock: (String) -> Unit, onInline: (String) -> Unit, onIndent: (Int) -> Unit, onLink: () -> Unit,
 ) {
+    val on = Gnotes.colors.accent
+    val off = Gnotes.colors.fg
+    var styles by remember { mutableStateOf(false) }
+    @Composable fun tog(icon: String, desc: String, active: Boolean, click: () -> Unit) =
+        IconButton(onClick = click, modifier = Modifier.semantics { contentDescription = desc }) { GIconView(icon, tint = if (active) on else off, size = 22, desc = desc) }
     Surface(color = Gnotes.colors.headerbarBg) {
         Column {
             HorizontalDivider(color = Gnotes.colors.hairline)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { onBlock(when (heading) { 0 -> "# "; 1 -> "## "; 2 -> "### "; else -> "" }) }, modifier = Modifier.semantics { contentDescription = "Text style" }) {
-                    Text("Aa", color = if (heading > 0) Gnotes.colors.accent else Gnotes.colors.fg, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box {
+                    TextButton(onClick = { styles = true }, modifier = Modifier.semantics { contentDescription = "Text style" }) {
+                        Text("Aa", color = if (heading > 0) on else off, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                    }
+                    GMenu(styles, { styles = false }) {
+                        listOf("Title" to 1, "Heading" to 2, "Subheading" to 3, "Body" to 0).forEach { (name, level) ->
+                            val cur = if (level == 0) heading == 0 else heading == level
+                            DropdownMenuItem(
+                                text = { Text(name, color = if (cur) on else off, fontWeight = if (level == 0) androidx.compose.ui.text.font.FontWeight.Normal else androidx.compose.ui.text.font.FontWeight.SemiBold) },
+                                onClick = { styles = false; if (!(level == 0 && cur)) onBlock(if (level == 0) "" else "#".repeat(level) + " ") },
+                            )
+                        }
+                    }
                 }
-                FBtn("bold", "Bold") { onInline("**") }
-                FBtn("italic", "Italic") { onInline("*") }
-                FBtn("checklist", "List") { onList() }
-                FBtn("link", "Link") { onLink() }
+                tog("bold", "Bold", com.erisdor.gnotes.data.RichText.Kind.Bold in marks) { onInline("**") }
+                tog("italic", "Italic", com.erisdor.gnotes.data.RichText.Kind.Italic in marks) { onInline("*") }
+                tog("strikethrough", "Strikethrough", com.erisdor.gnotes.data.RichText.Kind.Strike in marks) { onInline("~~") }
+                tog("checklist", "Checklist", block == "- [ ] ") { onBlock("- [ ] ") }
+                tog("bullets", "Bulleted list", block == "- ") { onBlock("- ") }
+                tog("numbers", "Numbered list", block == "1. ") { onBlock("1. ") }
+                tog("quote", "Quote", block == "> ") { onBlock("> ") }
+                tog("code", "Code", com.erisdor.gnotes.data.RichText.Kind.Code in marks) { onInline("`") }
+                tog("link", "Link", com.erisdor.gnotes.data.RichText.Kind.Link in marks) { onLink() }
+                if (inList) {
+                    TextButton(onClick = { onIndent(-1) }, modifier = Modifier.semantics { contentDescription = "Outdent" }) { Text("←", color = off) }
+                    TextButton(onClick = { onIndent(1) }, modifier = Modifier.semantics { contentDescription = "Indent" }) { Text("→", color = off) }
+                }
             }
         }
     }

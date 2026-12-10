@@ -1,12 +1,12 @@
 package com.erisdor.gnotes.ui
 
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -23,6 +23,10 @@ import com.erisdor.gnotes.BuildConfig
 import com.erisdor.gnotes.update.UpdateManager
 import com.erisdor.gnotes.update.UpdateState
 
+private val DIALOG_WIDTH = 320.dp
+private val MESSAGE_HEIGHT = 96.dp
+private val DETAIL_HEIGHT = 120.dp
+
 /** "Check for updates": shows what the updater is doing and the one action that fits. */
 @Composable
 fun UpdateDialog(updates: UpdateManager, onDismiss: () -> Unit) {
@@ -37,9 +41,9 @@ fun UpdateDialog(updates: UpdateManager, onDismiss: () -> Unit) {
 }
 
 /**
- * The dialog itself, drawn from a state. Its parts keep their place while the updater works: the message always has room
- * for two lines, the progress line is always there (empty when idle), and the action button stays where it is, greyed out
- * while there is nothing to tap. So tapping "Check now" changes words, not the shape of the dialog.
+ * The dialog itself, drawn from a state. The dialog has one fixed size from the first frame: fixed width, a fixed-height message,
+ * a progress line (empty when idle), a fixed-height scrollable box for release notes, and a button that greys out instead of
+ * disappearing. Nothing animates, so tapping "Check now" changes words, never the shape.
  */
 @Composable
 fun UpdateDialogContent(state: UpdateState, onDismiss: () -> Unit, onAction: () -> Unit, onToken: (String) -> Unit) {
@@ -49,10 +53,13 @@ fun UpdateDialogContent(state: UpdateState, onDismiss: () -> Unit, onAction: () 
     if (action != null) lastAction = action
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.width(DIALOG_WIDTH),
         title = { Text("Gnotes ${BuildConfig.VERSION_NAME}") },
         text = {
-            Column(Modifier.fillMaxWidth().animateContentSize().verticalScroll(rememberScrollState())) {
-                Text(message, minLines = 2)
+            // Three regions of fixed size, so nothing moves or resizes as the state changes: message, progress bar, and a box for
+            // the release notes (or the token field). No animation; release notes show whole, at once, and scroll when long.
+            Column(Modifier.fillMaxWidth()) {
+                Box(Modifier.fillMaxWidth().height(MESSAGE_HEIGHT).verticalScroll(rememberScrollState())) { Text(message) }
                 Box(Modifier.fillMaxWidth().height(20.dp).testTag("update-progress"), contentAlignment = Alignment.Center) {
                     val s = state
                     when {
@@ -60,14 +67,16 @@ fun UpdateDialogContent(state: UpdateState, onDismiss: () -> Unit, onAction: () 
                         s is UpdateState.Downloading || s is UpdateState.Checking || s is UpdateState.Installing -> LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
                 }
-                if (state is UpdateState.NeedsToken) {
-                    OutlinedTextField(
-                        token, { token = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Read-only token") },
-                        visualTransformation = PasswordVisualTransformation(),
-                    )
-                }
-                if (state is UpdateState.Available && state.info.notes.isNotBlank()) {
-                    Text(state.info.notes.trim(), style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg)
+                Box(Modifier.fillMaxWidth().height(DETAIL_HEIGHT).verticalScroll(rememberScrollState()).testTag("update-detail")) {
+                    if (state is UpdateState.NeedsToken) {
+                        OutlinedTextField(
+                            token, { token = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Read-only token") },
+                            visualTransformation = PasswordVisualTransformation(),
+                        )
+                    }
+                    if (state is UpdateState.Available && state.info.notes.isNotBlank()) {
+                        Text(state.info.notes.trim(), style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg)
+                    }
                 }
             }
         },
