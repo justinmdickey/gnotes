@@ -17,6 +17,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.erisdor.gnotes.AppContainer
@@ -48,6 +49,17 @@ fun NoteListScreen(
     val tree by container.tree.state.collectAsState()
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { container.tree.refresh() }          // show what we have, refresh behind it
+    val views by container.views.state.collectAsState()
+    val allTypes by container.types.types.collectAsState()
+    var viewsOffline by remember { mutableStateOf(false) }
+    // Views and types are only asked for on the root list, where the Views group is.
+    LaunchedEffect(place) {
+        if (place is Place.Folder && place.id == null) {
+            try { container.types.refresh(); container.views.refresh(); viewsOffline = false } catch (_: com.erisdor.gnotes.data.GnotesException) { viewsOffline = true }
+        }
+    }
+    var fabMenu by remember { mutableStateOf(false) }
+    var addingTask by remember { mutableStateOf(false) }
     LaunchedEffect(tree.error) { tree.error?.let { toast.show(it, null, null); container.tree.dismissError() } }
 
     val today = remember { LocalDate.now() }
@@ -103,10 +115,7 @@ fun NoteListScreen(
             }
         },
         floatingActionButton = {
-            if (place !is Place.SharedWithYou) FloatingActionButton(
-                onClick = { ops.newNote(folder, onCreated = nav.openNote) }, modifier = Modifier.liftForToast(),
-                containerColor = Gnotes.colors.accentBg, contentColor = Gnotes.colors.accentFg,
-            ) { GIconView("plus", desc = "New note") }
+            if (place !is Place.SharedWithYou) NewFab(onClick = { ops.newNote(folder, onCreated = nav.openNote) }, onHold = { fabMenu = true }, modifier = Modifier.liftForToast())
         },
     ) { pad ->
         PullToRefreshBox(isRefreshing = tree.refreshing, onRefresh = { scope.launch { container.tree.refresh() } }, modifier = Modifier.padding(pad).fillMaxSize()) {
@@ -121,6 +130,7 @@ fun NoteListScreen(
             } else {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
                     if (isRoot) {
+                        viewsGroup(views.list, allTypes.any { it.mine && !it.deleted }, viewsOffline, onNew = { nav.go(Routes.NEW_VIEW) }) { v -> container.views.keepDraft(v.id, null); nav.go(Routes.view(v.id)) }
                         item {
                             PlaceRow("calendar", "Today", "Open today's note") { ops.openToday(nav.openNote) }
                         }
@@ -153,6 +163,63 @@ fun NoteListScreen(
         }
     }
     sheet?.let { (t, actions) -> ActionsSheet(t, actions, onDismiss = { sheet = null }) }
+    // Holding + offers what else can be made here, as the web's + does.
+    if (fabMenu) ActionsSheet("New", listOf(
+        SheetAction(GIcon["compose"], "New note") { ops.newNote(folder, onCreated = nav.openNote) },
+        SheetAction(GIcon["newfolder"], "New notebook") { nav.showDialog(DialogSpec.NewNotebook(folder)) },
+        SheetAction(GIcon["checklist"], "New task") { addingTask = true },
+    ), onDismiss = { fabMenu = false })
+    if (addingTask) AddTaskSheet(onDismiss = { addingTask = false }) { text, due, time, repeat ->
+        scope.launch {
+            try { container.tasks.add(text, due, time, repeat); toast.show("Added to Inbox", null, null) }
+            catch (e: Exception) { toast.show(e.message ?: "Couldn't add the task", null, null) }
+        }
+    }
+}
+
+/** The round blue + of the Notes list: a tap makes a note, holding it offers a notebook or a task as well. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NewFab(onClick: () -> Unit, onHold: () -> Unit, modifier: Modifier = Modifier) {
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    Surface(
+        modifier = modifier.size(GnotesTokens.Size.fabSize), shape = androidx.compose.foundation.shape.RoundedCornerShape(GnotesTokens.Radius.lg),
+        color = Gnotes.colors.accentBg, contentColor = Gnotes.colors.accentFg, shadowElevation = 6.dp,
+    ) {
+        Box(
+            Modifier.fillMaxSize().combinedClickable(
+                onClick = onClick, onLongClick = { haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress); onHold() },
+                onClickLabel = "New note", onLongClickLabel = "More new items", role = androidx.compose.ui.semantics.Role.Button,
+            ),
+            Alignment.Center,
+        ) { GIconView("plus", desc = "New note") }
+    }
+}
+
+/** The Views group at the top of the root list: a row per view with its count, or one "New view" row when there is a type but no view. */
+private fun androidx.compose.foundation.lazy.LazyListScope.viewsGroup(
+    list: List<com.erisdor.gnotes.model.SavedView>, hasType: Boolean, offline: Boolean, onNew: () -> Unit, onOpen: (com.erisdor.gnotes.model.SavedView) -> Unit,
+) {
+    if (list.isEmpty() && !hasType) return
+    item(key = "views-head") {
+        Row(Modifier.fillMaxWidth().padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            SectionHeader("Views", Modifier.weight(1f))
+            if (hasType) IconButton(onClick = onNew, Modifier.padding(top = 8.dp)) { GIconView("plus", tint = Gnotes.colors.accent, size = 20, desc = "New view") }
+        }
+    }
+    items(list, key = { "v" + it.id }) { v ->
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp).then(if (offline) Modifier.alpha(0.5f) else Modifier).clickable(onClick = { onOpen(v) }).padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            GIconView("table", tint = Gnotes.colors.accent)
+            Text(v.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            v.count?.let { Text("$it", color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodyMedium) }
+            Icon(ChevronIcon, null, tint = Gnotes.colors.dimFg, modifier = Modifier.size(16.dp))
+        }
+    }
+    if (list.isEmpty()) item(key = "views-new") { PlaceRow("table", "New view", "A saved question about one type of note", onNew) }
+    item(key = "views-rule") { HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Gnotes.colors.border) }
 }
 
 /** Where a note is, for a row in Recent or Shared: "Notes › Kitchen › Pantry". */

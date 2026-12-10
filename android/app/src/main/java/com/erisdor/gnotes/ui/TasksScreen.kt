@@ -170,7 +170,7 @@ private fun TaskRow(t: TaskItem, due: TasksLogic.Label?, onOpen: () -> Unit, onT
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun AddTaskSheet(onDismiss: () -> Unit, onAdd: (String, String?, String?, String?) -> Unit) {
+internal fun AddTaskSheet(onDismiss: () -> Unit, onAdd: (String, String?, String?, String?) -> Unit) {
     val today = remember { LocalDate.now() }
     var text by remember { mutableStateOf("") }
     var date by remember { mutableStateOf<LocalDate?>(null) }
