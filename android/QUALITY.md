@@ -43,7 +43,7 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
 - Holding + shows no menu with the web's new-item choices; Kanban notes are not drawn as boards; there is no offline line
   under the header.
 - Invite links create an account (as the web does); accepting an invite into an existing account is not offered.
-- The rating stars are spaced 48 dp apart for touch, so the row looks looser than the web's.
+- The rating stars are spaced 48 dp apart for touch (34 dp in the side panel, where five 48 dp stars do not fit), so the row looks looser than the web's. An unrated row shows five outline stars and no "Not rated yet" line, as on the web.
 - The editor still uses the value-based text field with a visual transformation, which the current Compose release marks
   deprecated (about 25 warnings). Moving to the state-based field is its own piece of work; long notes scroll and type
   smoothly on the emulator as they are.

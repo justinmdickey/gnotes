@@ -274,8 +274,6 @@ private fun PropValueEditor(host: PropsHost, v: PropertyValue, d: PropDef?, pane
                         ) { GIconView(if (lit) "star_filled" else "star", tint = if (lit) c.fg else c.active, size = 20) }
                     }
                 }
-                // Beside the text only: in the panel five outline stars say it and the hint doesn't fit.
-                if (r == 0 && !panel) Text("Not rated yet", color = c.dimFg, fontSize = GnotesTokens.Text.sm, modifier = Modifier.padding(start = 4.dp))
             }
         }
         "link" -> LinkEditor(host, v, d)

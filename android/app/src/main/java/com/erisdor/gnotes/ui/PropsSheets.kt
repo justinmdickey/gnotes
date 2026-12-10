@@ -76,7 +76,7 @@ fun TypePickerSheet(
             Text(hint, color = c.dimFg, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 TextButton(onClick = onDismiss) { Text("Cancel") }
-                Button(enabled = !unchanged && !busy, onClick = {
+                Button(enabled = !unchanged && !busy, colors = ButtonDefaults.buttonColors(disabledContainerColor = c.buttonBg, disabledContentColor = c.dimFg), onClick = {
                     scope.launch {
                         if (canDefault && notebook != null && chosen != null && wantDefault != defaultNow) {
                             busy = true
