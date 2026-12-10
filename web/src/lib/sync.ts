@@ -54,6 +54,7 @@ export class SyncClient {
   onTreeChanged = () => {};
   /** A note's tasks changed somewhere: the Tasks list refetches if it's showing. */
   onTasksChanged = () => {};
+  onMeChanged = () => {};
   /** A task's reminder time came (server/src/reminders.rs). */
   onReminder: (r: Reminder) => void = () => {};
   onStatus = (_: Status) => {};
@@ -252,6 +253,7 @@ export class SyncClient {
     const msg = JSON.parse(data);
     if (msg.t === "tree_changed") return this.onTreeChanged();
     if (msg.t === "tasks_changed") return this.onTasksChanged();
+    if (msg.t === "me_changed") return this.onMeChanged();
     if (msg.t === "reminder") return this.onReminder(msg);
     const h = msg.note ? this.notes.get(msg.note) : undefined;
     if (!h) return;

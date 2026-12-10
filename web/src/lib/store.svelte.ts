@@ -1,6 +1,6 @@
-import { api, ApiError, type Features, type Tree, type TreeNote, type User } from "./api";
+import { api, ApiError, type Features, type Tree, type TreeNote, type TreeNotebook, type User } from "./api";
 import { sync, type Status } from "./sync";
-import { cache, closeCache, flush, isQueued, loadQueue, openCache, queueNote, unreachable, uuidv7 } from "./offline";
+import { cache, closeCache, flush, isQueued, loadQueue, openCache, queueNote, rememberUser, unreachable, uuidv7 } from "./offline";
 import { media, toast } from "./ui.svelte";
 import { startReminders } from "./reminders.svelte";
 import { endChat, startChat } from "./ask.svelte";
@@ -117,6 +117,12 @@ export function todayTitle(): string {
   return new Date().toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
 }
 
+/** The notebook Today uses: the one picked in Settings if you own it, else a top-level "Daily". */
+export function dailyNotebook(picked: string | null | undefined, notebooks: TreeNotebook[]) {
+  const mine = notebooks.find((n) => n.id === picked && n.role === "owner");
+  return mine ?? notebooks.find((n) => n.name === "Daily" && n.role === "owner" && n.parent_id === null);
+}
+
 /**
  * The Today action: opens today's note in the "Daily" notebook, making either when missing. A new
  * note starts with the date as a heading, and the editor leaves the cursor on the line under it.
@@ -124,7 +130,7 @@ export function todayTitle(): string {
 export async function openToday() {
   const title = todayTitle();
   try {
-    const daily = () => app.tree.notebooks.find((n) => n.name === "Daily" && n.role === "owner" && n.parent_id === null);
+    const daily = () => dailyNotebook(app.user?.daily_notebook_id, app.tree.notebooks);
     let nb = daily();
     if (!nb) {
       await api.createNotebook("Daily", null);
@@ -234,6 +240,20 @@ function treeNoteIds() {
   return app.tree.notes.map((n) => n.id);
 }
 
+/** Fetches the signed-in user again, after another device changed a setting. */
+async function refreshMe() {
+  try {
+    const user = await api.me();
+    if (app.user?.id === user.id) setUser(user);
+  } catch {}
+}
+
+/** Replaces the signed-in user and keeps a copy for opening offline. */
+export function setUser(user: User) {
+  app.user = user;
+  rememberUser(user);
+}
+
 export function startSession(user: User) {
   app.user = user;
   openCache(user);
@@ -245,6 +265,7 @@ export function startSession(user: User) {
   void loadQueue();
   sync.onTreeChanged = () => void refreshTree(() => sync.saveAll(treeNoteIds));
   sync.onTasksChanged = () => void refreshTasks();
+  sync.onMeChanged = () => void refreshMe();
   startReminders((fn) => (sync.onReminder = fn));
   sync.onNotesSaved = (done, total, saving) => {
     app.notesSaved = { done, total, saving };

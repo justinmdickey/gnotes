@@ -4,7 +4,7 @@
   import Icon from "./lib/Icon.svelte";
   import Menu from "./lib/Menu.svelte";
   import ServiceForm from "./ServiceForm.svelte";
-  import { app, colorFor, endSession, goBack, importable, importNotes } from "./lib/store.svelte";
+  import { app, colorFor, endSession, goBack, importable, importNotes, setUser } from "./lib/store.svelte";
   import { ask, media, scrollEdge, toast } from "./lib/ui.svelte";
   import { disablePush, enablePush, push } from "./lib/reminders.svelte";
 
@@ -80,6 +80,14 @@
     return out;
   });
 
+  /** Notebooks you own, for the Today setting. */
+  const ownedChoices = $derived(notebookChoices.filter((nb) => app.tree.notebooks.find((n) => n.id === nb.id)?.role === "owner"));
+
+  async function saveDaily(e: Event & { currentTarget: HTMLSelectElement }) {
+    const id = e.currentTarget.value || null;
+    await run(async () => setUser(await api.setDailyNotebook(id)), "Saved");
+  }
+
   function newKeyDialog() {
     error = "";
     limited = false;
@@ -152,7 +160,7 @@
 
   async function saveScribe() {
     if (await run(async () => {
-      app.user = await api.setScribeAccess(scribe);
+      setUser(await api.setScribeAccess(scribe));
     }, "Scribe saved")) {
       // The empty page's line and the group's note follow the new level.
     }
@@ -315,6 +323,21 @@
           {/if}
         </ul>
       {/if}
+
+      <h2 class="group-title">Today</h2>
+      <ul class="boxed">
+        <li>
+          <label class="label" for="daily-notebook"
+            >Daily notebook<span class="dim sub">Today opens a note for the day in this notebook.</span></label
+          >
+          <select id="daily-notebook" class="daily-pick" value={app.user?.daily_notebook_id ?? ""} onchange={saveDaily}>
+            <option value="">Default (Daily)</option>
+            {#each ownedChoices as nb (nb.id)}
+              <option value={nb.id}>{"\u2003".repeat(nb.depth)}{nb.name}</option>
+            {/each}
+          </select>
+        </li>
+      </ul>
 
       <h2 class="group-title">Reminders</h2>
       <ul class="boxed">
@@ -929,6 +952,11 @@
     margin: 4px 4px -4px;
     font-size: var(--text-sm);
     font-weight: 600;
+  }
+
+  .daily-pick {
+    flex: 0 1 45%;
+    min-width: 0;
   }
 
   .pick-notebook {

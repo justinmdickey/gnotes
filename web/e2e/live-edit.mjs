@@ -2977,6 +2977,36 @@ try {
   }), today);
   check(after.hash === todayHash && after.rows === 1, `Today again opens the same note, making no second one (${after.hash} vs ${todayHash})`);
 
+  // The Daily notebook is a setting. Picking another one in Settings moves Today there, and "Daily" gets no new note.
+  const journal = await alice.evaluate(() =>
+    fetch("/api/notebooks", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Journal" }) }).then((r) => r.json()),
+  );
+  const notesIn = (name) =>
+    alice.evaluate(async (name, t) => {
+      const tree = await fetch("/api/tree").then((r) => r.json());
+      const nb = tree.notebooks.find((n) => n.name === name);
+      return tree.notes.filter((n) => n.notebook_id === nb?.id && n.title === t).length;
+    }, name, today);
+  await alice.evaluate(() => (location.hash = "#/settings"));
+  await alice.waitForSelector("#daily-notebook");
+  check(await alice.$eval("#daily-notebook", (s) => s.value === ""), "Settings starts with Today on the default notebook");
+  await alice.waitForFunction((id) => [...document.querySelectorAll("#daily-notebook option")].some((o) => o.value === id), { timeout: 8000 }, journal.id);
+  await alice.select("#daily-notebook", journal.id);
+  await alice.waitForFunction(() => [...document.querySelectorAll(".toast")].some((t) => t.textContent.includes("Saved")), { timeout: 5000 });
+  await alice.evaluate(() => (location.hash = "#/"));
+  await alice.waitForSelector(".pane.sidebar");
+  await clickToday();
+  await alice.waitForFunction(() => document.querySelector(".pane.editor .notebook-chip")?.textContent.includes("Journal"), { timeout: 8000 });
+  // The title reaches the server's tree once the heading's text has synced.
+  for (let i = 0; i < 50 && (await notesIn("Journal")) < 1; i++) await new Promise((r) => setTimeout(r, 100));
+  check((await notesIn("Journal")) === 1 && (await notesIn("Daily")) === 1, "Today makes the note in the picked notebook and leaves Daily alone");
+  // Trashing the picked notebook sends Today back to Daily, which already holds today's note.
+  await alice.evaluate((id) => fetch(`/api/notebooks/${id}`, { method: "DELETE" }), journal.id);
+  await alice.waitForFunction(() => ![...document.querySelectorAll(".pane.sidebar .row .label, .pane.list .label")].some((l) => l.textContent === "Journal"), { timeout: 8000 });
+  await clickToday();
+  await alice.waitForFunction(() => document.querySelector(".pane.editor .notebook-chip")?.textContent.includes("Daily"), { timeout: 8000 });
+  check((await notesIn("Daily")) === 1, "with the picked notebook trashed, Today falls back to Daily");
+
   console.log("all checks passed");
 } finally {
   await browser?.close();

@@ -35,6 +35,13 @@ export function openCache(user: User) {
   });
 }
 
+/** Keeps the signed-in user as last saved, after a setting changes. */
+export function rememberUser(user: User) {
+  try {
+    localStorage.setItem(USER_KEY, JSON.stringify(user));
+  } catch {}
+}
+
 /** Who was signed in last, so the app can open with no network. */
 export function cachedUser(): User | null {
   try {

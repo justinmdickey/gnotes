@@ -8,6 +8,8 @@ export interface User {
   is_admin: boolean;
   /** What Scribe may do with your notes. Absent from older servers. */
   scribe_access?: "read" | "add" | "full";
+  /** The notebook Today uses; null or absent means a top-level notebook named Daily. */
+  daily_notebook_id?: string | null;
 }
 
 export interface TreeNotebook {
@@ -383,6 +385,7 @@ export const api = {
   users: () => request<UserSummary[]>("GET", "/users"),
   updateMe: (display_name: string) => request<User>("PATCH", "/me", { display_name }),
   /** What Scribe may do with your notes. */
+  setDailyNotebook: (notebook_id: string | null) => request<User>("PATCH", "/me/daily", { notebook_id }),
   setScribeAccess: (access: User["scribe_access"]) => request<User>("PATCH", "/me/scribe", { access }),
   /** The note data this device's copies lack, for the ids asked about; `have` maps an id to the base64 version vector it has (empty for none). The reply holds a page; `rest` is what to ask for again. */
   noteSnapshots: (have: Record<string, string>) =>
