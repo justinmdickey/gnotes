@@ -89,60 +89,93 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
     val context = LocalContext.current
     val importPick = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris -> if (uris.isNotEmpty()) importFiles(context, container, scope, uris, toast) }
 
+    var showUpdates by remember { mutableStateOf(false) }
+    val updateState by container.updates.state.collectAsState()
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.surface, contentWindowInsets = WindowInsets(0),
+        containerColor = MaterialTheme.colorScheme.background, contentWindowInsets = WindowInsets(0),
         topBar = {
-            TopAppBar(
-                windowInsets = WindowInsets(0), colors = TopAppBarDefaults.topAppBarColors(containerColor = Gnotes.colors.headerbarBg),
-                navigationIcon = { IconButton(onClick = nav.back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-                title = { Text("Settings") },
-            )
+            Column {
+                TopAppBar(
+                    windowInsets = WindowInsets(0), colors = TopAppBarDefaults.topAppBarColors(containerColor = Gnotes.colors.headerbarBg),
+                    navigationIcon = { IconButton(onClick = nav.back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                    title = { Text("Settings", style = MaterialTheme.typography.titleLarge) },
+                )
+                HorizontalDivider(color = Gnotes.colors.border)
+            }
         },
     ) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
-            item { SectionHeader("Account") }
-            item { Line("Name", me?.displayName ?: displayName) { dialog = "name" } }
-            item { Line("Scribe may", SCRIBE_LEVELS.firstOrNull { it.first == me?.scribeAccess }?.second?.substringBefore(":") ?: "…") { dialog = "scribe" } }
-            item { Line("Today notebook", "Where the day's note is made") { nav.showDialog(DialogSpec.TodayNotebook) } }
-            if (UiPrefs.dynamicSupported(android.os.Build.VERSION.SDK_INT)) item {
-                val dynamic by container.ui.dynamicColor.collectAsState()
-                Line("Colours", if (dynamic) "Matching your wallpaper (Material You)" else "Gnotes blue. Tap to match your wallpaper") { container.ui.setDynamicColor(!dynamic) }
-            }
-            item { Line("Change password", null) { dialog = "password" } }
-            item { Line("Sign out other devices", null) { dialog = "others" } }
-            item { Line("Sign out", baseUrl) { onSignOut() } }
-
-            item { SectionHeader("API keys") }
-            item { Text("Keys let scripts and other apps reach your notes. A key can be limited to one notebook.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg) }
-            keys.forEach { k ->
-                item(key = "k${k.id}") {
-                    val sub = KeyScopes.label(k.scope) + (k.notebookName?.let { " · only $it" } ?: "") + (k.lastUsedAt?.let { " · used " + com.erisdor.gnotes.data.NoteGroups.whenLabel(it, java.time.LocalDate.now()) } ?: " · never used")
-                    Line(k.name.ifBlank { "Key" }, sub) { picked = k; dialog = "revoke" }
+        LazyColumn(Modifier.padding(pad).fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp)) {
+            item(key = "who") {
+                Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Avatar(me?.displayName ?: displayName, size = 52)
+                    Column(Modifier.weight(1f)) {
+                        Text(me?.displayName ?: displayName, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(baseUrl.removePrefix("https://").removePrefix("http://"), color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
                 }
             }
-            item { Line("New key…", null, accent = true) { dialog = "newkey" } }
-
-            if (invites.isNotEmpty()) {
-                item { SectionHeader("Pending invites") }
-                invites.forEach { i -> item(key = "i${i.id}") { Line(if (i.resourceType == null) "Join link" else "Share as ${i.role}", "Tap to revoke") { picked = i; dialog = "revokeInvite" } } }
+            item(key = "account") {
+                Group("Account") {
+                    Line("Name", me?.displayName ?: displayName, icon = "rename") { dialog = "name" }
+                    Line("Change password", null, icon = "key") { dialog = "password" }
+                    Line("Sign out other devices", null, icon = "shield") { dialog = "others" }
+                }
             }
-
-            item { SectionHeader("Import") }
-            item { Line("Import notes", "Markdown, text or a zip from another app") { importPick.launch("*/*") } }
-
+            item(key = "app") {
+                Group("App") {
+                    Line("Today notebook", "Where the day's note is made", icon = "calendar") { nav.showDialog(DialogSpec.TodayNotebook) }
+                    Line("Scribe may", SCRIBE_LEVELS.firstOrNull { it.first == me?.scribeAccess }?.second?.substringBefore(":") ?: "…", icon = "sparkle") { dialog = "scribe" }
+                    if (UiPrefs.dynamicSupported(android.os.Build.VERSION.SDK_INT)) {
+                        val dynamic by container.ui.dynamicColor.collectAsState()
+                        Line("Match my wallpaper", "Material You colours instead of Gnotes blue", icon = "emoji", trailing = { Switch(dynamic, null) }) { container.ui.setDynamicColor(!dynamic) }
+                    }
+                    Line(
+                        if (updateState is com.erisdor.gnotes.update.UpdateState.Available) "Update available" else "Check for updates",
+                        "Gnotes ${com.erisdor.gnotes.BuildConfig.VERSION_NAME}", icon = "download",
+                    ) { showUpdates = true; container.updates.checkNow() }
+                }
+            }
+            item(key = "keys") {
+                Group("API keys", "Keys let scripts and other apps reach your notes. A key can be limited to one notebook.") {
+                    keys.forEach { k ->
+                        val sub = KeyScopes.label(k.scope) + (k.notebookName?.let { " · only $it" } ?: "") + (k.lastUsedAt?.let { " · used " + com.erisdor.gnotes.data.NoteGroups.whenLabel(it, java.time.LocalDate.now()) } ?: " · never used")
+                        Line(k.name.ifBlank { "Key" }, sub, icon = "key") { picked = k; dialog = "revoke" }
+                    }
+                    Line("New key…", null, accent = true, icon = "plus") { dialog = "newkey" }
+                }
+            }
+            if (invites.isNotEmpty()) item(key = "invites") {
+                Group("Pending invites") {
+                    invites.forEach { i -> Line(if (i.resourceType == null) "Join link" else "Share as ${i.role}", "Tap to revoke", icon = "link") { picked = i; dialog = "revokeInvite" } }
+                }
+            }
+            item(key = "import") {
+                Group("Import") { Line("Import notes", "Markdown, text or a zip from another app", icon = "note") { importPick.launch("*/*") } }
+            }
             if (me?.isAdmin == true) {
-                item { SectionHeader("AI services (admin)") }
-                SERVICES.forEach { (kind, label) ->
-                    val st = services?.let { sv -> when (kind) { "summary" -> sv.summary; "vision" -> sv.vision; "whisper" -> sv.whisper; else -> sv.embed } }
-                    item(key = "s$kind") { Line(label, if (st == null) "…" else if (st.enabled) "On · ${st.model.ifBlank { st.url }}" else "Off") { picked = kind to label; dialog = "service" } }
+                item(key = "ai") {
+                    Group("AI services", "For everyone on this server.") {
+                        SERVICES.forEach { (kind, label) ->
+                            val st = services?.let { sv -> when (kind) { "summary" -> sv.summary; "vision" -> sv.vision; "whisper" -> sv.whisper; else -> sv.embed } }
+                            Line(label, if (st == null) "…" else if (st.enabled) "On · ${st.model.ifBlank { st.url }}" else "Off", icon = when (kind) { "summary" -> "sparkle"; "vision" -> "camera"; "whisper" -> "mic"; else -> "search" }) { picked = kind to label; dialog = "service" }
+                        }
+                    }
                 }
-                item { SectionHeader("People (admin)") }
-                users.forEach { u -> item(key = "u${u.id}") { Line(u.displayName.ifBlank { u.username }, listOfNotNull(if (u.isAdmin) "Admin" else null, if (u.disabled) "Disabled" else null).joinToString(" · ").ifBlank { "@${u.username}" }) { picked = u; dialog = "user" } } }
-                item { Line("Add person…", null, accent = true) { dialog = "newuser" } }
+                item(key = "people") {
+                    Group("People") {
+                        users.forEach { u -> Line(u.displayName.ifBlank { u.username }, listOfNotNull(if (u.isAdmin) "Admin" else null, if (u.disabled) "Disabled" else null).joinToString(" · ").ifBlank { "@${u.username}" }, icon = "people") { picked = u; dialog = "user" } }
+                        Line("Add person…", null, accent = true, icon = "person_add") { dialog = "newuser" }
+                    }
+                }
             }
-            item { Spacer(Modifier.height(32.dp)) }
+            item(key = "out") {
+                Spacer(Modifier.height(20.dp))
+                Group(null) { Line("Sign out", null, icon = "logout", destructive = true) { dialog = "signout" } }
+            }
         }
     }
+    if (showUpdates) UpdateDialog(container.updates, onDismiss = { showUpdates = false })
 
     fun close() { dialog = null; picked = null }
     when (dialog) {
@@ -159,6 +192,7 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
         "others" -> ConfirmDialog("Sign out other devices?", "Every other phone and browser signed in as you will need to sign in again.", "Sign out others", { close() }) {
             close(); call({ api, s -> api.logoutOthers(s) }) { toast.show("Other devices signed out", null, null) }
         }
+        "signout" -> ConfirmDialog("Sign out?", "You will need your server address and password to sign in again.", "Sign out", { close() }) { close(); onSignOut() }
         "newkey" -> NewKeyDialog(tree.notebooks, { close() }) { name, sc, nb ->
             close(); call({ api, s -> api.createApiKey(s, name, sc, nb) }) { newToken = it.token; load() }
         }
@@ -208,11 +242,31 @@ private fun importFiles(ctx: android.content.Context, container: AppContainer, s
     }
 }
 
+/** A boxed list like the web app's settings: a quiet title, then rows on a card with hairlines between them. */
 @Composable
-private fun Line(title: String, sub: String?, accent: Boolean = false, onClick: () -> Unit) {
-    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.Center) {
-        Text(title, color = if (accent) Gnotes.colors.accent else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
-        if (sub != null) Text(sub, color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+private fun Group(title: String?, hint: String? = null, rows: @Composable ColumnScope.() -> Unit) {
+    Column(Modifier.fillMaxWidth()) {
+        if (title != null) Text(title, Modifier.padding(start = 4.dp, top = 20.dp, bottom = if (hint == null) 8.dp else 2.dp), color = Gnotes.colors.dimFg, style = MaterialTheme.typography.labelLarge)
+        if (hint != null) Text(hint, Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp), color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall)
+        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface, border = androidx.compose.foundation.BorderStroke(1.dp, Gnotes.colors.border), modifier = Modifier.fillMaxWidth()) {
+            Column(content = rows)
+        }
+    }
+}
+
+@Composable
+private fun Line(title: String, sub: String?, accent: Boolean = false, icon: String? = null, destructive: Boolean = false, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    val color = when { destructive -> Gnotes.colors.destructive; accent -> Gnotes.colors.accent; else -> MaterialTheme.colorScheme.onSurface }
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (icon != null) GIconView(icon, tint = if (accent || destructive) color else Gnotes.colors.dimFg, size = 22)
+        Column(Modifier.weight(1f)) {
+            Text(title, color = color, style = MaterialTheme.typography.bodyLarge)
+            if (sub != null) Text(sub, color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+        trailing?.invoke()
     }
 }
 
@@ -305,7 +359,8 @@ private fun ServiceDialog(label: String, st: ServiceSettings, onDismiss: () -> U
             OutlinedTextField(model, { model = it }, singleLine = true, label = { Text("Model") })
             OutlinedTextField(key, { key = it }, singleLine = true, label = { Text(if (st.hasKey) "Key (leave empty to keep)" else "Key (optional)") }, visualTransformation = PasswordVisualTransformation())
             Row(verticalAlignment = Alignment.CenterVertically) { Switch(on, { on = it }); Spacer(Modifier.width(8.dp)); Text("On") }
-            result?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            // Always there, so the dialog keeps its size when Test answers.
+            Text(result ?: " ", style = MaterialTheme.typography.bodySmall, minLines = 2, maxLines = 2)
         } },
         confirmButton = { TextButton(onClick = { onSave(url.trim(), model.trim(), keyOrNull, on) }, enabled = url.isNotBlank()) { Text("Save") } },
         dismissButton = { Row { TextButton(onClick = { result = "Testing…"; onTest(url.trim(), model.trim(), keyOrNull) { result = it } }, enabled = url.isNotBlank()) { Text("Test") }; TextButton(onClick = onDismiss) { Text("Cancel") } } },

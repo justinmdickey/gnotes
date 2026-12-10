@@ -40,11 +40,11 @@ fun EmptyState(title: String, body: String, icon: ImageVector = NoteIcon) {
 }
 
 @Composable
-fun Avatar(name: String, onClick: () -> Unit) {
+fun Avatar(name: String, size: Int = 36, onClick: (() -> Unit)? = null) {
     Box(
-        Modifier.size(36.dp).clip(CircleShape).background(Gnotes.colors.accentBg).clickable(onClick = onClick),
+        Modifier.size(size.dp).clip(CircleShape).background(Gnotes.colors.accentBg).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         Alignment.Center,
-    ) { Text(name.firstOrNull()?.uppercase() ?: "?", color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleMedium) }
+    ) { Text(name.firstOrNull()?.uppercase() ?: "?", color = MaterialTheme.colorScheme.onPrimary, style = if (size > 44) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium) }
 }
 
 @Composable

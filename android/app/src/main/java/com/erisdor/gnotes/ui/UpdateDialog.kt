@@ -1,7 +1,11 @@
 package com.erisdor.gnotes.ui
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -23,46 +27,57 @@ import com.erisdor.gnotes.update.UpdateState
 @Composable
 fun UpdateDialog(updates: UpdateManager, onDismiss: () -> Unit) {
     val state by updates.state.collectAsState()
+    UpdateDialogContent(
+        state, onDismiss = {
+            if (state is UpdateState.Installing || state is UpdateState.AwaitingConfirmation) updates.cancelInstall()
+            onDismiss()
+        },
+        onAction = updates::onTap, onToken = updates::setToken,
+    )
+}
+
+/**
+ * The dialog itself, drawn from a state. Its parts keep their place while the updater works: the message always has room
+ * for two lines, the progress line is always there (empty when idle), and the action button stays where it is, greyed out
+ * while there is nothing to tap. So tapping "Check now" changes words, not the shape of the dialog.
+ */
+@Composable
+fun UpdateDialogContent(state: UpdateState, onDismiss: () -> Unit, onAction: () -> Unit, onToken: (String) -> Unit) {
     val (message, action) = describe(state)
     var token by remember { mutableStateOf("") }
+    var lastAction by remember { mutableStateOf(action ?: "Check now") }
+    if (action != null) lastAction = action
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Gnotes ${BuildConfig.VERSION_NAME}") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text(message)
-                val s = state
-                if (s is UpdateState.Downloading) {
-                    Spacer(Modifier.height(12.dp))
-                    if (s.total > 0) LinearProgressIndicator(progress = { (s.done.toFloat() / s.total).coerceIn(0f, 1f) })
-                    else LinearProgressIndicator()
+            Column(Modifier.fillMaxWidth().animateContentSize().verticalScroll(rememberScrollState())) {
+                Text(message, minLines = 2)
+                Box(Modifier.fillMaxWidth().height(20.dp).testTag("update-progress"), contentAlignment = Alignment.Center) {
+                    val s = state
+                    when {
+                        s is UpdateState.Downloading && s.total > 0 -> LinearProgressIndicator(progress = { (s.done.toFloat() / s.total).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                        s is UpdateState.Downloading || s is UpdateState.Checking || s is UpdateState.Installing -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    }
                 }
-                if (s is UpdateState.NeedsToken) {
-                    Spacer(Modifier.height(12.dp))
+                if (state is UpdateState.NeedsToken) {
                     OutlinedTextField(
-                        token, { token = it }, singleLine = true, label = { Text("Read-only token") },
+                        token, { token = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Read-only token") },
                         visualTransformation = PasswordVisualTransformation(),
                     )
                 }
-                if (s is UpdateState.Checking) { Spacer(Modifier.height(12.dp)); LinearProgressIndicator() }
-                if (s is UpdateState.Available && s.info.notes.isNotBlank()) {
-                    Spacer(Modifier.height(12.dp))
-                    Text(s.info.notes.trim(), style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg)
+                if (state is UpdateState.Available && state.info.notes.isNotBlank()) {
+                    Text(state.info.notes.trim(), style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg)
                 }
             }
         },
         confirmButton = {
-            if (action != null) TextButton(
-                onClick = { if (state is UpdateState.NeedsToken) updates.setToken(token) else updates.onTap() },
-                enabled = state !is UpdateState.NeedsToken || token.isNotBlank(),
-            ) { Text(action) }
+            if (state !is UpdateState.Disabled) TextButton(
+                onClick = { if (state is UpdateState.NeedsToken) onToken(token) else onAction() },
+                enabled = action != null && (state !is UpdateState.NeedsToken || token.isNotBlank()),
+            ) { Text(lastAction) }
         },
-        dismissButton = {
-            TextButton(onClick = {
-                if (state is UpdateState.Installing || state is UpdateState.AwaitingConfirmation) updates.cancelInstall()
-                onDismiss()
-            }) { Text("Close") }
-        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }
 
