@@ -36,7 +36,7 @@ Findings:
 
 | Web feature | Android | Status |
 | --- | --- | --- |
-| Bottom tab bar (Notes, Tasks, Scribe/Search, Shared) | Tabs | partial (Notes, Tasks, Shared; no Scribe tab yet) |
+| Bottom tab bar (Notes, Tasks, Scribe/Search, Shared) | Tabs | done (Scribe tab shows when the server has Ask) |
 | Nested notebook sidebar / breadcrumbs | Notebook lists with crumbs; tablet: navigation rail + list-detail | done |
 | Recent (bucketed by day) | Recent screen, grouped like the web | done |
 | Today daily note | Shortcut, notes menu and launcher shortcut | partial (in the notes list; no launcher shortcut yet) |
@@ -88,12 +88,12 @@ Findings:
 
 | Web feature | Android | Status |
 | --- | --- | --- |
-| Scribe / Ask chat with citations and Undo of its actions | Scribe tab | planned |
-| Find (search by meaning from Ask) | Scribe tab | planned |
-| Summary | Note menu | planned |
-| Tidy Up (preview and apply) | Note menu | planned |
-| Edit with AI (instruction, preview) | Note menu | planned |
-| AI Prompt block | Note menu: "Write with AI" at the cursor | planned |
+| Scribe / Ask chat with citations and Undo of its actions | Scribe tab | done (seen live against a mock AI) |
+| Find (search by meaning from Ask) | Scribe tab | done (Find icon in the Scribe header) |
+| Summary | Note menu | done (seen live) |
+| Tidy Up (preview and apply) | Note menu | done (seen live: already-tidy message) |
+| Edit with AI (instruction, preview) | Note menu | done (seen live: preview, Apply updates the note) |
+| AI Prompt block | Note menu: "Write with AI" at the cursor | done (unit-tested; not seen live) |
 | Scribe access setting | Settings | planned |
 
 ## Media
