@@ -383,6 +383,8 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
         }
         "wait-type" => until(&format!("type chip {arg:?}"), || editor().is_some_and(|e| e.props_shown().0 == arg)).await,
         "wait-prop" => until(&format!("property row {arg:?}"), || editor().is_some_and(|e| e.props_shown().1.iter().any(|r| r == arg))).await,
+        "wait-props-side" => until("the side panel", || editor().is_some_and(|e| e.props_layout()["side_shown"] == true)).await,
+        "wait-props-summary" => until("the summary line", || editor().is_some_and(|e| e.props_layout()["summary_shown"] == true && e.props_layout()["side_shown"] == false)).await,
         "wait-related" => until(&format!("relation {arg:?}"), || editor().is_some_and(|e| e.relations_shown().iter().any(|r| r == arg))).await,
         "wait-no-related" => until("no relations", || editor().is_some_and(|e| e.relations_shown().is_empty())).await,
         "pin" => {
@@ -769,6 +771,7 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
                 "list": list_rows(main),
                 "dialog_text": dialog_text(main),
                 "summary_text": e.as_ref().map(|e| e.summary_text()),
+                "props_layout": e.as_ref().map(|e| e.props_layout()),
                 "ask_answer": main.ask.get().map(|a| a.last_answer()),
                 "status": status(main.store.status.get()),
                 "user": main.store.user().display_name,

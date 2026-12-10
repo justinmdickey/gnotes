@@ -701,6 +701,19 @@ check("a new server's first account is made from sign-in", code === 0 && setupDu
   signal("typed-api");
   ({ code, stderr } = await runTyped);
   check("a value changed through the API shows in the app", code === 0, { code, stderr });
+  if (code === 0) {
+    const narrow = dump("typed.json").props_layout;
+    check("a narrow window shows a one-line summary of the first values, collapsed", !narrow.side_shown && narrow.summary_shown && !narrow.inline_open && narrow.summary.join("|") === "Hal Clement|Reading|\u2605\u2605\u2605\u2605", narrow);
+    // The same note in a wide window: the properties move into a 280px panel beside the text.
+    ({ code, stderr } = await demo.runApp({
+      env: {
+        GNOTES_SIZE: "2000x900",
+        GNOTES_DRIVE: ["wait-tree", "open note:The Overstory", "wait-loaded", "sleep 1500", `dump ${f("typed-wide.json")}`, "quit"].join("\n"),
+      },
+    }));
+    const wide = code === 0 ? dump("typed-wide.json").props_layout : {};
+    check("a wide window puts the properties in a 280px side panel, with no summary line", code === 0 && wide.side_shown && Math.abs(wide.side_width - 280) <= 2 && !wide.summary_shown, { code, stderr, wide });
+  }
 }
 
 // Relationships: a link property set in the app reaches the server, and the linked note lists it.
