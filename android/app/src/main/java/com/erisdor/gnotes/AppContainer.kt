@@ -44,6 +44,19 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
         TasksRepository(tree).also { it.onLoaded = { list -> reminders.sync(com.erisdor.gnotes.reminders.ReminderPlanner.plan(list, System.currentTimeMillis())) } }
     }
 
+    private val _features = MutableStateFlow(com.erisdor.gnotes.model.Features())
+    /** What the server can do (Scribe, summaries, photo reading, voice transcription); all off until the first answer arrives. */
+    val features: StateFlow<com.erisdor.gnotes.model.Features> = _features
+
+    suspend fun loadFeatures() {
+        try { _features.value = tree.read { a, s -> a.features(s) } } catch (_: GnotesException) { /* keep what we had */ }
+    }
+
+    /** The Scribe conversation lives as long as the app, so switching tabs doesn't lose it. */
+    val askChat by lazy {
+        AskChat(appScope, { msgs, onS, onT, onA -> tree.read { a, s -> a.ask(s, msgs, onS, onT, onA) } }, { act -> tree.read { a, s -> a.undoAskAction(s, act) } })
+    }
+
     private fun currentSession(): Session? = (_session.value as? SessionState.SignedIn)?.session
 
     suspend fun restore() {
@@ -70,6 +83,8 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
         com.erisdor.gnotes.reminders.ReminderWorker.cancel(context.applicationContext)
         tree.reset()
         tasks.reset()
+        askChat.clear()
+        _features.value = com.erisdor.gnotes.model.Features()
         _session.value = SessionState.SignedOut
     }
 }

@@ -37,6 +37,9 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
     val stack = NavStack.decode(stackText)
     fun set(s: NavStack) { stackText = s.encode() }
     val tree by container.tree.state.collectAsState()
+    val features by container.features.collectAsState()
+    LaunchedEffect(Unit) { container.loadFeatures() }
+    val tabs = Tab.shown(features.ask)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var dialog by remember { mutableStateOf<DialogSpec?>(null) }
@@ -76,13 +79,13 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
                 containerColor = MaterialTheme.colorScheme.background,
                 contentWindowInsets = WindowInsets(0),
                 snackbarHost = { SnackbarHost(snackbar) },
-                bottomBar = { if (!wide && showBar) TabBar(activeTab, onTab = { set(stack.switchTo(it)) }) },
+                bottomBar = { if (!wide && showBar) TabBar(tabs, activeTab, onTab = { set(stack.switchTo(it)) }) },
             ) { pad ->
                 Row(Modifier.padding(pad).fillMaxSize()) {
                     if (wide) {
                         NavigationRail(containerColor = Gnotes.colors.headerbarBg, windowInsets = WindowInsets(0)) {
                             Spacer(Modifier.height(8.dp))
-                            Tab.shown.forEach { t ->
+                            tabs.forEach { t ->
                                 NavigationRailItem(
                                     selected = activeTab == t, onClick = { set(stack.switchTo(t)) },
                                     icon = { GIconView(tabIcon(t)) }, label = { Text(t.label) }, alwaysShowLabel = true,
@@ -111,9 +114,9 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
 }
 
 @Composable
-private fun TabBar(active: Tab?, onTab: (Tab) -> Unit) {
+private fun TabBar(tabs: List<Tab>, active: Tab?, onTab: (Tab) -> Unit) {
     NavigationBar(containerColor = Gnotes.colors.headerbarBg, windowInsets = WindowInsets(0)) {
-        Tab.shown.forEach { t ->
+        tabs.forEach { t ->
             NavigationBarItem(
                 selected = active == t, onClick = { onTab(t) },
                 icon = { GIconView(tabIcon(t)) }, label = { Text(t.label) }, alwaysShowLabel = true,
@@ -143,6 +146,7 @@ private fun Destination(container: AppContainer, route: String, displayName: Str
         route == Routes.TAGS -> { TagsScreen(container); return }
         route.startsWith("tag:") -> { TagNotesScreen(container, route.removePrefix("tag:"), selectedNote); return }
         route == Routes.TASKS -> { TasksScreen(container, displayName, baseUrl, signOut); return }
+        route == Routes.ASK -> { AskScreen(container, selectedNote); return }
         route == Routes.SEARCH -> { SearchScreen(container, selectedNote); return }
         route == Routes.RECENT -> Place.Recent
         route == Routes.SHARED -> Place.SharedWithYou

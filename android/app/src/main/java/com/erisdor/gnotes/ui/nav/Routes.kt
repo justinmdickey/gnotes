@@ -7,6 +7,9 @@ enum class Tab(val root: String, val label: String) {
     companion object {
         /** The places the bottom bar offers, left to right; grows as features land. */
         val shown: List<Tab> = listOf(Notes, Tasks, Shared)
+
+        /** Scribe has a tab only when the server has Ask set up. */
+        fun shown(ask: Boolean): List<Tab> = if (ask) listOf(Notes, Tasks, Ask, Shared) else shown
     }
 }
 
