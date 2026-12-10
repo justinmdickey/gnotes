@@ -39,6 +39,8 @@ pub struct TreeNotebook {
     pub(crate) shared: bool,
     /// Who it's shared with, by display name. Only on your own notebooks; others don't see each other.
     pub(crate) shared_with: Vec<String>,
+    /// New notes made here start with this type (the owner's live type), or none.
+    pub(crate) default_type_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -239,14 +241,14 @@ pub(crate) async fn load_tree(state: &AppState, me: &User) -> ApiResult<Tree> {
 
     let mut notebooks: HashMap<String, TreeNotebook> = HashMap::new();
     for (id, parent_id, name, owner, updated_at) in own_notebooks {
-        notebooks.insert(id.clone(), TreeNotebook { id, parent_id, name, owner, owner_id: String::new(), role: Role::Owner, updated_at, shared: false, shared_with: vec![] });
+        notebooks.insert(id.clone(), TreeNotebook { id, parent_id, name, owner, owner_id: String::new(), role: Role::Owner, updated_at, shared: false, shared_with: vec![], default_type_id: None });
     }
     for (id, parent_id, name, owner, updated_at, role) in shared_notebooks {
         let role = Role::parse(&role).unwrap_or(Role::Viewer);
         notebooks
             .entry(id.clone())
             .and_modify(|nb| nb.role = nb.role.max(role))
-            .or_insert(TreeNotebook { id, parent_id, name, owner, owner_id: String::new(), role, updated_at, shared: false, shared_with: vec![] });
+            .or_insert(TreeNotebook { id, parent_id, name, owner, owner_id: String::new(), role, updated_at, shared: false, shared_with: vec![], default_type_id: None });
     }
 
     // Own notes, notes inside visible shared notebooks, and notes shared directly.
@@ -343,14 +345,18 @@ pub(crate) async fn load_tree(state: &AppState, me: &User) -> ApiResult<Tree> {
 
     // Who owns each, and each note's effective type.
     let nb_ids: Vec<&String> = notebooks.keys().collect();
-    let owners: Vec<(String, String)> =
-        sqlx::query_as("SELECT id, owner_id FROM notebooks WHERE id IN (SELECT value FROM json_each(?))")
-            .bind(serde_json::to_string(&nb_ids)?)
-            .fetch_all(db)
-            .await?;
-    for (id, owner_id) in owners {
+    let owners: Vec<(String, String, Option<String>)> = sqlx::query_as(
+        "SELECT nb.id, nb.owner_id, t.id FROM notebooks nb
+         LEFT JOIN note_types t ON t.id = nb.default_type_id AND t.owner_id = nb.owner_id AND t.deleted_at IS NULL
+         WHERE nb.id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(serde_json::to_string(&nb_ids)?)
+    .fetch_all(db)
+    .await?;
+    for (id, owner_id, default_type_id) in owners {
         if let Some(nb) = notebooks.get_mut(&id) {
             nb.owner_id = owner_id;
+            nb.default_type_id = default_type_id;
         }
     }
     let note_ids: Vec<&String> = notes.keys().collect();
@@ -476,6 +482,9 @@ pub struct NotebookPatch {
     name: Option<String>,
     #[serde(default, deserialize_with = "double_option")]
     parent_id: Option<Option<String>>,
+    /// The type new notes here start with (one of the owner's live types); `null` for none.
+    #[serde(default, deserialize_with = "double_option")]
+    default_type_id: Option<Option<String>>,
 }
 
 pub async fn update_notebook(
@@ -484,8 +493,32 @@ pub async fn update_notebook(
     Path(id): Path<String>,
     Json(body): Json<NotebookPatch>,
 ) -> ApiResult<Json<Value>> {
-    change_notebook(&state, &me.id, &id, body.name.as_deref(), body.parent_id.as_ref().map(|p| p.as_deref())).await?;
+    if let Some(default) = &body.default_type_id {
+        set_default_type(&state, &me.id, &id, default.as_deref()).await?;
+    }
+    if body.name.is_some() || body.parent_id.is_some() {
+        change_notebook(&state, &me.id, &id, body.name.as_deref(), body.parent_id.as_ref().map(|p| p.as_deref())).await?;
+    }
     Ok(Json(json!({ "ok": true })))
+}
+
+/// Sets the type new notes in a notebook start with. Only the notebook's owner, and only to one of
+/// their live types (or `None`).
+async fn set_default_type(state: &AppState, me: &str, id: &str, type_id: Option<&str>) -> ApiResult<()> {
+    require_notebook(state, me, id, Role::Owner).await?;
+    if let Some(t) = type_id {
+        let ok: Option<i64> = sqlx::query_scalar("SELECT 1 FROM note_types WHERE id = ? AND owner_id = ? AND deleted_at IS NULL")
+            .bind(t)
+            .bind(me)
+            .fetch_optional(&state.db)
+            .await?;
+        if ok.is_none() {
+            return Err(AppError::BadRequest("No such type of yours".into()));
+        }
+    }
+    sqlx::query("UPDATE notebooks SET default_type_id = ? WHERE id = ?").bind(type_id).bind(id).execute(&state.db).await?;
+    state.hub.tree_changed();
+    Ok(())
 }
 
 /// Renames a notebook and moves it into `parent` (`Some(None)` for the top level), either or

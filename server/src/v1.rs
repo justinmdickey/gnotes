@@ -46,6 +46,7 @@ pub fn router() -> Router<AppState> {
         .route("/notes", get(list_notes).post(create_note))
         .route("/notes/{id}", get(get_note).patch(update_note).delete(delete_note))
         .route("/notes/{id}/append", post(append))
+        .route("/notes/{id}/relations", get(relations))
         .route(
             "/notes/{id}/attachments",
             post(attach_file).layer(DefaultBodyLimit::max(crate::attachments::MAX_UPLOAD + 64 * 1024)),
@@ -366,7 +367,7 @@ async fn load_note(state: &AppState, user: &str, id: &str) -> ApiResult<Note> {
         _ => None,
     };
     let text = read_text(state, note_id(id)?).await?;
-    let (r#type, properties) = crate::types::note_view(state, id).await?;
+    let (r#type, properties) = crate::types::note_view(state, user, id).await?;
     Ok(Note { id: id.to_owned(), notebook_id, title, owner, role, updated_at: timestamp(updated_at), pinned, r#type, properties, version: text.version, text: text.text })
 }
 
@@ -383,6 +384,15 @@ async fn get_note(State(state): State<AppState>, key: KeyUser, Path(id): Path<St
     let id = parse_id(&id).ok_or(AppError::NotFound)?;
     key.check_note(&state, &id).await?;
     Ok(Json(load_note(&state, &key.user.id, &id).await?))
+}
+
+/// `GET /v1/notes/:id/relations`: notes whose link properties point at this one.
+async fn relations(State(state): State<AppState>, key: KeyUser, Path(id): Path<String>) -> ApiResult<Json<serde_json::Value>> {
+    let id = parse_id(&id).ok_or(AppError::NotFound)?;
+    key.check_note(&state, &id).await?;
+    note_role(&state.db, &key.user.id, &id).await?.ok_or(AppError::NotFound)?;
+    let groups = crate::types::relations(&state, &key.user.id, &id, |ms| serde_json::Value::String(timestamp(ms))).await?;
+    Ok(Json(groups))
 }
 
 #[derive(Deserialize)]
@@ -409,7 +419,26 @@ async fn create_note(State(state): State<AppState>, key: KeyUser, Body(body): Bo
     }
     let id = new_id();
     add_note(&state, &key.user.id, &id, notebook).await?;
-    let writes = match crate::types::prepare(&state, &key.user, &id, body.r#type.as_deref().map(Some), body.properties.as_ref()).await {
+    // No `type` asked for: the notebook's default type, when it has one this writer may use.
+    let default: Option<String> = if body.r#type.is_none() {
+        sqlx::query_scalar(
+            "SELECT t.id FROM notes n JOIN notebooks nb ON nb.id = n.notebook_id
+             JOIN note_types t ON t.id = nb.default_type_id AND t.owner_id = nb.owner_id AND t.deleted_at IS NULL WHERE n.id = ?",
+        )
+        .bind(&id)
+        .fetch_optional(&state.db)
+        .await?
+    } else {
+        None
+    };
+    let prepared = match &default {
+        Some(t) => match crate::types::prepare(&state, &key.user, &id, Some(Some(t.as_str())), body.properties.as_ref()).await {
+            Ok(w) => Ok(w),
+            Err(_) => crate::types::prepare(&state, &key.user, &id, None, body.properties.as_ref()).await,
+        },
+        None => crate::types::prepare(&state, &key.user, &id, body.r#type.as_deref().map(Some), body.properties.as_ref()).await,
+    };
+    let writes = match prepared {
         Ok(w) => w,
         Err(e) => {
             // Nothing was written to the new note yet, so a refused request leaves no note behind.

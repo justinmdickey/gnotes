@@ -5,7 +5,7 @@
 //! Nothing a person typed is destroyed by a type edit: a removed property keeps its definition with
 //! `removed: true`, a deleted type keeps its row with `deleted_at`, and values stay in the notes.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use axum::{
     Json,
@@ -29,7 +29,9 @@ const MAX_PROPERTIES: usize = 30;
 const MAX_NAME: usize = 40;
 const MAX_OPTIONS: usize = 30;
 const MAX_UNIT: usize = 8;
-const KINDS: &[&str] = &["text", "number", "date", "choice", "rating"];
+const KINDS: &[&str] = &["text", "number", "date", "choice", "rating", "link"];
+/// A multi link holds at most this many notes.
+const MAX_LINKS: usize = 50;
 const ICONS: &[&str] = &["note", "book", "recipe", "car", "plant", "person", "place", "project", "money", "health", "home", "star"];
 const STYLES: &[&str] = &["plain", "accent", "strong"];
 /// Names the note itself already answers to.
@@ -53,6 +55,9 @@ pub struct Property {
     pub unit: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit_before: Option<bool>,
+    /// A link that holds a list of notes rather than one. Fixed once made.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub multi: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub removed: bool,
 }
@@ -74,6 +79,7 @@ pub struct PropIn {
     options: Option<Vec<OptIn>>,
     unit: Option<String>,
     unit_before: Option<bool>,
+    multi: Option<bool>,
 }
 
 /// A row of `note_types`.
@@ -180,7 +186,7 @@ fn clean_properties(existing: &[Property], input: &[PropIn]) -> ApiResult<Vec<Pr
         if out.iter().any(|x| x.id == id) {
             return bad("A property is listed twice");
         }
-        let mut prop = Property { id, name, kind: kind.clone(), options: None, unit: None, unit_before: None, removed: false };
+        let mut prop = Property { id, name, kind: kind.clone(), options: None, unit: None, unit_before: None, multi: false, removed: false };
         if kind == "choice" {
             let old_options = old.and_then(|o| o.options.clone()).unwrap_or_default();
             prop.options = Some(match &p.options {
@@ -203,6 +209,17 @@ fn clean_properties(existing: &[Property], input: &[PropIn]) -> ApiResult<Vec<Pr
             }
         } else if p.unit.is_some() || p.unit_before.is_some() {
             return bad("Only a number has a unit");
+        }
+        if kind == "link" {
+            let multi = p.multi.or_else(|| old.map(|o| o.multi)).unwrap_or(false);
+            if let Some(o) = old
+                && o.multi != multi
+            {
+                return bad(format!("{}'s \"more than one\" can't change", o.name));
+            }
+            prop.multi = multi;
+        } else if p.multi.is_some() {
+            return bad("Only a link can hold more than one");
         }
         out.push(prop);
     }
@@ -460,7 +477,7 @@ pub async fn delete(State(state): State<AppState>, CurrentUser(me): CurrentUser,
 }
 
 fn pi(name: &str, kind: &str) -> PropIn {
-    PropIn { id: None, name: Some(name.into()), kind: Some(kind.into()), options: None, unit: None, unit_before: None }
+    PropIn { id: None, name: Some(name.into()), kind: Some(kind.into()), options: None, unit: None, unit_before: None, multi: None }
 }
 
 fn choice(name: &str, options: &[(&str, &str)]) -> PropIn {
@@ -495,6 +512,17 @@ fn starters() -> Vec<(&'static str, &'static str, Vec<PropIn>)> {
                 pi("Planted", "date"),
                 choice("Sun", &[("Full sun", "plain"), ("Part shade", "plain"), ("Shade", "plain")]),
                 choice("Water", &[("Daily", "plain"), ("Twice a week", "plain"), ("Weekly", "plain")]),
+            ],
+        ),
+        (
+            "Car service",
+            "car",
+            vec![
+                pi("Belongs to", "link"),
+                pi("Date", "date"),
+                PropIn { unit: Some("mi".into()), ..pi("Odometer", "number") },
+                PropIn { unit: Some("$".into()), unit_before: Some(true), ..pi("Cost", "number") },
+                pi("Next due", "text"),
             ],
         ),
     ]
@@ -585,6 +613,45 @@ fn coerce(p: &Property, v: &Value) -> ApiResult<Option<Value>> {
     }
 }
 
+/// A link value as the note ids to store: an id, or a list of ids for a multi link. Each must be
+/// a note `visible` to the writer and not the note itself. `Ok(None)` clears.
+fn coerce_link(p: &Property, v: &Value, note: &str, visible: &BTreeSet<String>) -> ApiResult<Option<Value>> {
+    let name = &p.name;
+    let ids: Vec<&str> = match (v, p.multi) {
+        (Value::String(s), false) => vec![s.as_str()],
+        (Value::Array(items), true) => {
+            let mut out = Vec::new();
+            for i in items {
+                let Some(s) = i.as_str() else { return bad(format!("{name} takes a list of note ids")) };
+                out.push(s);
+            }
+            out
+        }
+        (_, false) => return bad(format!("{name} takes one note id")),
+        (_, true) => return bad(format!("{name} takes a list of note ids")),
+    };
+    if ids.len() > MAX_LINKS {
+        return bad(format!("{name} holds at most {MAX_LINKS} notes"));
+    }
+    let mut seen = HashSet::new();
+    for id in &ids {
+        if *id == note {
+            return bad(format!("A note can't link to itself in {name}"));
+        }
+        if !visible.contains(*id) {
+            return bad(format!("{name} points at a note you can't see"));
+        }
+        if !seen.insert(*id) {
+            return bad(format!("{name} lists a note twice"));
+        }
+    }
+    Ok(match (p.multi, ids.as_slice()) {
+        (_, []) => None,
+        (false, [one]) => Some(Value::String((*one).to_owned())),
+        (_, many) => Some(json!(many)),
+    })
+}
+
 /// The map keys a request sets (`None` deletes the key), checked and ready to write.
 pub struct PropWrites(Vec<(String, Option<Value>)>);
 
@@ -638,9 +705,18 @@ pub async fn prepare(
     }
     if let Some(values) = values.filter(|v| !v.is_empty()) {
         let Some(t) = &effective else { return bad("This note has no type; set one first") };
+        let mut visible: Option<BTreeSet<String>> = None;
         for (key, v) in values {
             let p = t.find(key.trim()).ok_or_else(|| AppError::BadRequest(format!("{} has no property {key}", t.name)))?;
-            writes.push((format!("p.{}", p.id), coerce(p, v)?));
+            let value = if p.kind == "link" && !v.is_null() {
+                if visible.is_none() {
+                    visible = Some(visible_note_ids(state, me).await?);
+                }
+                coerce_link(p, v, note, visible.as_ref().unwrap())?
+            } else {
+                coerce(p, v)?
+            };
+            writes.push((format!("p.{}", p.id), value));
         }
     }
     Ok(PropWrites(writes))
@@ -685,6 +761,52 @@ pub async fn patch_note(
     Ok(Json(state_json(&state, &id).await?))
 }
 
+// ---- relations ------------------------------------------------------------------------------
+
+/// The notes `me` can see whose link properties point at `target`, grouped by the pointing note's
+/// type and property, newest first inside a group. A row counts only when that property is a live
+/// `link` property of the pointing note's effective type. `stamp` renders `updated_at`.
+pub async fn relations(state: &AppState, me: &str, target: &str, stamp: impl Fn(i64) -> Value) -> ApiResult<Value> {
+    let rows: Vec<(String, String, Option<String>, i64, String, Option<String>, String)> = sqlx::query_as(concat!(
+        crate::search::visible_notes!(),
+        "SELECT n.id, n.title, n.notebook_id, n.updated_at, np.prop_id, n.type_id, n.owner_id
+         FROM note_props np JOIN notes n ON n.id = np.note_id
+         WHERE np.text_value = ?2 AND n.id != ?2 AND n.deleted_at IS NULL AND n.id IN (SELECT id FROM visible)
+         ORDER BY n.updated_at DESC, n.id"
+    ))
+    .bind(me)
+    .bind(target)
+    .fetch_all(&state.db)
+    .await?;
+    let types = all_live(&state.db).await?;
+    let mut groups: Vec<((String, String), Value, Vec<Value>)> = Vec::new();
+    for (id, title, notebook_id, updated_at, prop_id, type_id, owner_id) in rows {
+        let Some(t) = type_id.and_then(|t| types.get(&(owner_id, t))) else { continue };
+        let Some(p) = t.live().find(|p| p.id == prop_id && p.kind == "link") else { continue };
+        let note = json!({ "id": id, "title": title, "notebook_id": notebook_id, "updated_at": stamp(updated_at) });
+        let key = (t.id.clone(), p.id.clone());
+        match groups.iter_mut().find(|g| g.0 == key) {
+            Some(g) => g.2.push(note),
+            None => groups.push((key, json!({ "type_id": t.id, "type_name": t.name, "prop_id": p.id, "prop_name": p.name }), vec![note])),
+        }
+    }
+    let groups: Vec<Value> = groups
+        .into_iter()
+        .map(|(_, mut head, notes)| {
+            head["notes"] = Value::Array(notes);
+            head
+        })
+        .collect();
+    Ok(json!({ "groups": groups }))
+}
+
+/// `GET /notes/{id}/relations`
+pub async fn relations_api(State(state): State<AppState>, CurrentUser(me): CurrentUser, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let id = parse_id(&id).ok_or(AppError::NotFound)?;
+    crate::tree::require_note(&state, &me.id, &id, crate::perms::Role::Viewer).await?;
+    Ok(Json(relations(&state, &me.id, &id, |ms| json!(ms)).await?))
+}
+
 // ---- how a note shows them ------------------------------------------------------------------
 
 /// A value as an agent or a reader sees it: a choice by its label, the rest as stored.
@@ -700,14 +822,70 @@ fn shown(p: &Property, v: Option<&Value>) -> (Value, Option<String>) {
     (v.clone(), None)
 }
 
-/// A note's `type` and `properties` for the agent API: `null` and `[]` when it has no effective type.
-pub async fn note_view(state: &AppState, note: &str) -> ApiResult<(Value, Vec<Value>)> {
+/// The note ids a props value points at, whichever shape it has.
+fn link_ids(v: &Value) -> Vec<String> {
+    match v {
+        Value::String(s) => vec![s.clone()],
+        Value::Array(items) => items.iter().filter_map(|i| i.as_str().map(str::to_owned)).collect(),
+        _ => vec![],
+    }
+}
+
+/// Titles of the notes in `ids` that `me` can see and that aren't in the trash.
+async fn visible_titles(state: &AppState, me: &str, ids: &[String]) -> ApiResult<HashMap<String, String>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<(String, String)> = sqlx::query_as(concat!(
+        crate::search::visible_notes!(),
+        "SELECT n.id, n.title FROM notes n WHERE n.id IN (SELECT value FROM json_each(?2)) AND n.deleted_at IS NULL
+           AND n.id IN (SELECT id FROM visible)"
+    ))
+    .bind(me)
+    .bind(serde_json::to_string(ids)?)
+    .fetch_all(&state.db)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
+/// Titles of the notes in `ids` that aren't in the trash, for the Markdown copies.
+pub async fn live_titles(db: &sqlx::SqlitePool, props: &Props, t: &TypeRow) -> sqlx::Result<HashMap<String, String>> {
+    let ids: Vec<String> = t.live().filter(|p| p.kind == "link").filter_map(|p| props.values.get(&p.id)).flat_map(link_ids).collect();
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("SELECT id, title FROM notes WHERE id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL")
+            .bind(serde_json::to_string(&ids).unwrap_or_default())
+            .fetch_all(db)
+            .await?;
+    Ok(rows.into_iter().collect())
+}
+
+/// A note's `type` and `properties` for the agent API, as `me` sees them: `null` and `[]` when it
+/// has no effective type. A link shows `{ id, title }`; targets `me` can't see are left out.
+pub async fn note_view(state: &AppState, me: &str, note: &str) -> ApiResult<(Value, Vec<Value>)> {
     let Some(t) = effective_type(&state.db, note).await? else { return Ok((Value::Null, vec![])) };
     let id = uuid::Uuid::parse_str(note).map_err(|_| AppError::NotFound)?;
     let props: Props = crate::rooms::note_doc_props(state, id).await?;
+    let wanted: Vec<String> = t.live().filter(|p| p.kind == "link").filter_map(|p| props.values.get(&p.id)).flat_map(link_ids).collect();
+    let titles = visible_titles(state, me, &wanted).await?;
+    let one = |id: &String| titles.get(id).map(|title| json!({ "id": id, "title": title }));
     let properties = t
         .live()
         .map(|p| {
+            if p.kind == "link" {
+                let found = match props.values.get(&p.id) {
+                    Some(Value::String(id)) => one(id),
+                    _ => None,
+                };
+                let list: Vec<Value> = match props.values.get(&p.id) {
+                    Some(Value::Array(items)) => items.iter().filter_map(|i| i.as_str().map(str::to_owned)).filter_map(|i| one(&i)).collect(),
+                    _ => vec![],
+                };
+                let value = if p.multi { Value::Array(list) } else { found.unwrap_or(Value::Null) };
+                return json!({ "id": p.id, "name": p.name, "kind": p.kind, "multi": p.multi, "value": value });
+            }
             let (value, option_id) = shown(p, props.values.get(&p.id));
             let mut o = json!({ "id": p.id, "name": p.name, "kind": p.kind, "value": value });
             if let Some(opt) = option_id {
@@ -731,9 +909,29 @@ fn yaml_key(name: &str) -> String {
 
 /// The front matter written before a typed note's text in its Markdown copy: `type:` first, then
 /// each live property that has a value, in order. Empty when the note has no effective type.
-pub fn front_matter(t: &TypeRow, props: &Props) -> String {
+pub fn front_matter(t: &TypeRow, props: &Props, titles: &HashMap<String, String>) -> String {
     let mut out = format!("---\ntype: {}\n", serde_json::to_string(&t.name).unwrap_or_default());
     for p in t.live() {
+        if p.kind == "link" {
+            // `[[Title]]`; a target that is gone or has no title is left out.
+            let links: Vec<String> = props
+                .values
+                .get(&p.id)
+                .map(link_ids)
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|id| titles.get(id))
+                .filter(|t| !t.trim().is_empty() && !t.contains(['\n', ']']))
+                .map(|t| serde_json::to_string(&format!("[[{t}]]")).unwrap_or_default())
+                .collect();
+            let text = match (p.multi, links.as_slice()) {
+                (_, []) => continue,
+                (false, [one, ..]) => one.clone(),
+                (true, many) => format!("[{}]", many.join(", ")),
+            };
+            out.push_str(&format!("{}: {text}\n", yaml_key(&p.name)));
+            continue;
+        }
         let (value, _) = shown(p, props.values.get(&p.id));
         let text = match (&value, p.kind.as_str()) {
             (Value::Null, _) => continue,

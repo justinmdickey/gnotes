@@ -3838,7 +3838,7 @@ async fn types_are_defined_listed_and_guarded() {
     // Starter types are made once, by name.
     let made = alice.post("/types/starter", json!({})).await;
     let names: Vec<&str> = made["types"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["Book", "Recipe", "Plant"]);
+    assert_eq!(names, ["Book", "Recipe", "Plant", "Car service"]);
     ws.control("types_changed").await;
     assert!(alice.post("/types/starter", json!({})).await["types"].as_array().unwrap().is_empty());
     let book = made["types"][0].clone();
@@ -3898,7 +3898,7 @@ async fn types_are_defined_listed_and_guarded() {
         json!({ "properties": [ { "name": "A", "kind": "text" }, { "name": "a", "kind": "date" } ] }),
         json!({ "properties": [ { "name": "Title", "kind": "text" } ] }),
         json!({ "properties": [ { "name": "Tags", "kind": "text" } ] }),
-        json!({ "properties": [ { "name": "X", "kind": "link" } ] }),
+        json!({ "properties": [ { "name": "X", "kind": "formula" } ] }),
         json!({ "properties": [ { "name": "X", "kind": "choice" } ] }),
         json!({ "properties": [ { "name": "X", "kind": "choice", "options": [ { "label": "a" }, { "label": "A" } ] } ] }),
         json!({ "properties": [ { "name": "X", "kind": "text", "options": [ { "label": "a" } ] } ] }),
@@ -3908,7 +3908,7 @@ async fn types_are_defined_listed_and_guarded() {
         let res = alice.send(M::PATCH, &format!("/types/{mine}"), body.clone()).await;
         assert_eq!(res.status(), 400, "{body}");
     }
-    assert_eq!(alice.get("/types").await["types"].as_array().unwrap().len(), 4, "refusals change nothing");
+    assert_eq!(alice.get("/types").await["types"].as_array().unwrap().len(), 5, "refusals change nothing");
 
     // Only the owner changes or deletes a type; someone else sees it only through a note.
     assert_eq!(bob.send(M::PATCH, &format!("/types/{mine}"), json!({ "name": "Mine" })).await.status(), 403);
@@ -4463,4 +4463,144 @@ async fn a_full_text_save_over_rest_keeps_a_typed_notes_properties() {
     assert_eq!(after["text"], merged["text"]);
     assert_eq!(values(&after), before);
     drop(ws);
+}
+
+#[tokio::test]
+async fn links_are_checked_listed_in_reverse_and_hidden_when_unavailable() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let bob = user(&server, "bob").await;
+    let made = alice.post("/types/starter", json!({})).await;
+    let car = made["types"].as_array().unwrap().iter().find(|t| t["name"] == "Car service").unwrap().clone();
+    assert_eq!(prop(&car, "Belongs to")["kind"], "link");
+    let multi = alice
+        .post("/types", json!({ "name": "Trip", "properties": [ { "name": "Related", "kind": "link", "multi": true }, { "name": "Where", "kind": "text" } ] }))
+        .await;
+    let agent = Agent::new(&alice, "write").await;
+    let tt = idv(&agent.ok(M::POST, "/notes", Some(json!({ "text": "# Audi TT\n" }))).await);
+    let other = idv(&agent.ok(M::POST, "/notes", Some(json!({ "text": "# Golf\n" }))).await);
+    let hidden = idv(&agent.ok(M::POST, "/notes", Some(json!({ "text": "# Secret\n" }))).await);
+    let service = agent
+        .ok(M::POST, "/notes", Some(json!({ "text": "# Timing belt\n", "type": "Car service", "properties": { "Belongs to": tt, "Cost": 420 } })))
+        .await;
+    let sid = idv(&service);
+    let belongs = service["properties"].as_array().unwrap().iter().find(|p| p["name"] == "Belongs to").unwrap().clone();
+    assert_eq!(belongs["value"], json!({ "id": tt, "title": "Audi TT" }), "{service}");
+
+    // Bad values: itself, a stranger's note, a repeat, a list for a single link, a string for a multi.
+    let path = format!("/notes/{sid}/props");
+    let tid = idv(prop(&car, "Belongs to"));
+    for bad in [json!(sid), json!(Uuid::now_v7().to_string()), json!([tt]), json!(5)] {
+        assert_eq!(alice.send(M::PATCH, &path, json!({ "properties": { tid.clone(): bad } })).await.status(), 400, "{bad}");
+    }
+    let trip = idv(&agent.ok(M::POST, "/notes", Some(json!({ "text": "# Road trip\n", "type": "Trip", "properties": { "Related": [tt, other] } }))).await);
+    let tpath = format!("/notes/{trip}/props");
+    let related = idv(prop(&multi, "Related"));
+    for bad in [json!([tt, tt]), json!([trip]), json!(tt), json!([5])] {
+        assert_eq!(alice.send(M::PATCH, &tpath, json!({ "properties": { related.clone(): bad } })).await.status(), 400, "{bad}");
+    }
+    let many: Vec<String> = (0..51).map(|_| Uuid::now_v7().to_string()).collect();
+    assert_eq!(alice.send(M::PATCH, &tpath, json!({ "properties": { related.clone(): many } })).await.status(), 400);
+    // A single link can't become a multi, and the reverse.
+    assert_eq!(alice.send(M::PATCH, &format!("/types/{}", idv(&multi)), json!({ "properties": [ { "id": related, "multi": false }, { "name": "Where" } ] })).await.status(), 400);
+
+    // Reverse side: Audi TT is pointed at by the service and the trip (a different type and property).
+    let rel = alice.get(&format!("/notes/{tt}/relations")).await;
+    let groups = rel["groups"].as_array().unwrap();
+    assert_eq!(groups.len(), 2, "{rel}");
+    let g = groups.iter().find(|g| g["type_name"] == "Car service").unwrap();
+    assert_eq!((g["prop_name"].clone(), g["notes"][0]["title"].clone()), (json!("Belongs to"), json!("Timing belt")));
+    assert!(alice.get(&format!("/notes/{sid}/relations")).await["groups"].as_array().unwrap().is_empty());
+    let v1 = agent.ok(M::GET, &format!("/notes/{tt}/relations"), None).await;
+    assert!(v1["groups"][0]["notes"][0]["updated_at"].as_str().unwrap().contains('T'), "{v1}");
+
+    // Clearing, and an empty list, remove the link.
+    alice.send(M::PATCH, &tpath, json!({ "properties": { related.clone(): [] } })).await;
+    assert_eq!(alice.get(&format!("/notes/{tt}/relations")).await["groups"].as_array().unwrap().len(), 1);
+
+    // A sharee who can see the service but not Audi TT gets no title for it, and can't point at it.
+    alice.post("/shares", json!({ "resource_type": "note", "resource_id": sid, "username": "bob", "role": "editor" })).await;
+    let bob_agent = Agent::new(&bob, "write").await;
+    let seen = bob_agent.ok(M::GET, &format!("/notes/{sid}"), None).await;
+    let b = seen["properties"].as_array().unwrap().iter().find(|p| p["name"] == "Belongs to").unwrap().clone();
+    assert!(b["value"].is_null(), "an unseen target is left out: {seen}");
+    assert!(!seen.to_string().contains("Audi TT"), "{seen}");
+    let (status, _) = bob_agent.call(M::PATCH, &format!("/notes/{sid}"), Some(json!({ "properties": { "Belongs to": tt } }))).await;
+    assert_eq!(status, 400);
+    assert_eq!(bob.send(M::GET, &format!("/notes/{tt}/relations"), json!({})).await.status(), 404);
+    let _ = hidden;
+
+    // Trash the target: the link vanishes from v1 and the reverse list; restoring brings it back.
+    alice.send(M::DELETE, &format!("/notes/{tt}"), json!({})).await;
+    let gone = agent.ok(M::GET, &format!("/notes/{sid}"), None).await;
+    assert!(gone["properties"].as_array().unwrap().iter().find(|p| p["name"] == "Belongs to").unwrap()["value"].is_null());
+    alice.post(&format!("/trash/note/{tt}/restore"), json!({})).await;
+    let back = agent.ok(M::GET, &format!("/notes/{sid}"), None).await;
+    assert_eq!(back["properties"].as_array().unwrap().iter().find(|p| p["name"] == "Belongs to").unwrap()["value"]["title"], "Audi TT");
+}
+
+#[tokio::test]
+async fn a_notebook_default_type_is_the_owners_and_used_by_v1() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let bob = user(&server, "bob").await;
+    let book = book(&alice).await;
+    let nb = idv(&alice.post("/notebooks", json!({ "name": "Reading" })).await);
+    let path = format!("/notebooks/{nb}");
+    alice.post("/shares", json!({ "resource_type": "notebook", "resource_id": nb, "username": "bob", "role": "editor" })).await;
+    // Owner only, and only to a live type of theirs.
+    assert_eq!(bob.send(M::PATCH, &path, json!({ "default_type_id": idv(&book) })).await.status(), 403);
+    assert_eq!(alice.send(M::PATCH, &path, json!({ "default_type_id": Uuid::now_v7().to_string() })).await.status(), 400);
+    assert!(alice.send(M::PATCH, &path, json!({ "default_type_id": idv(&book) })).await.status().is_success());
+    let default_of = |tree: &Value| tree["notebooks"].as_array().unwrap().iter().find(|n| n["id"] == nb.as_str()).unwrap()["default_type_id"].clone();
+    assert_eq!(default_of(&alice.get("/tree").await), idv(&book));
+    assert_eq!(default_of(&bob.get("/tree").await), idv(&book));
+
+    let agent = Agent::new(&alice, "write").await;
+    let made = agent.ok(M::POST, "/notes", Some(json!({ "notebook_id": nb, "text": "# A book\n" }))).await;
+    assert_eq!(made["type"]["name"], "Book", "{made}");
+    let named = agent.ok(M::POST, "/notes", Some(json!({ "notebook_id": nb, "text": "# A recipe\n", "type": "Recipe" }))).await;
+    assert_eq!(named["type"]["name"], "Recipe");
+    // Outside the notebook there is no default, and POST /notes itself does not touch the doc.
+    let loose = agent.ok(M::POST, "/notes", Some(json!({ "text": "# Loose\n" }))).await;
+    assert!(loose["type"].is_null());
+    let plain = idv(&alice.post("/notes", json!({ "notebook_id": nb })).await);
+    let raw: Value = alice.send(M::PATCH, &format!("/notes/{plain}/props"), json!({ "properties": {} })).await.json().await.unwrap();
+    assert!(raw["type_id"].is_null());
+
+    // Deleting the type means no default.
+    alice.send(M::DELETE, &format!("/types/{}", idv(&book)), json!({})).await;
+    assert!(default_of(&alice.get("/tree").await).is_null());
+    assert!(alice.send(M::PATCH, &path, json!({ "default_type_id": null })).await.status().is_success());
+}
+
+#[tokio::test]
+async fn links_are_written_as_wiki_links_in_the_markdown_header() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    alice.post("/types/starter", json!({})).await;
+    let multi = alice.post("/types", json!({ "name": "Trip", "properties": [ { "name": "Related", "kind": "link", "multi": true } ] })).await;
+    let nb = idv(&alice.post("/notebooks", json!({ "name": "Cars" })).await);
+    let agent = Agent::new(&alice, "write").await;
+    let a = idv(&agent.ok(M::POST, "/notes", Some(json!({ "notebook_id": nb, "text": "# Audi TT\n" }))).await);
+    let b = idv(&agent.ok(M::POST, "/notes", Some(json!({ "notebook_id": nb, "text": "# Golf\n" }))).await);
+    let c = idv(&agent.ok(M::POST, "/notes", Some(json!({ "notebook_id": nb, "text": "# Gone\n" }))).await);
+    let trip = idv(&agent.ok(M::POST, "/notes", Some(json!({ "notebook_id": nb, "text": "# Trip\n", "type": idv(&multi), "properties": { "Related": [a, b, c] } }))).await);
+    alice.send(M::DELETE, &format!("/notes/{c}"), json!({})).await;
+    let zip = alice.http.get(alice.url(&format!("/notebooks/{nb}/export"))).send().await.unwrap().bytes().await.unwrap();
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip.to_vec())).unwrap();
+    let mut seen = String::new();
+    for i in 0..archive.len() {
+        let mut f = archive.by_index(i).unwrap();
+        if f.name().contains(&trip[trip.len() - 8..]) {
+            std::io::Read::read_to_string(&mut f, &mut seen).unwrap();
+        }
+    }
+    assert_eq!(seen, "---\ntype: \"Trip\"\nRelated: [\"[[Audi TT]]\", \"[[Golf]]\"]\n---\n# Trip\n");
 }

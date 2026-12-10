@@ -295,7 +295,8 @@ pub async fn notebook_zip(state: AppState, notebook_id: &str, user_id: &str) -> 
         let path = &paths[id.as_str()];
         let mut text = rewrite_links(&body, path.parent().unwrap_or(Path::new("")), &attachment_paths);
         if let Some(t) = props.type_id.as_ref().and_then(|t| types.get(&(owner.clone(), t.clone()))) {
-            text = format!("{}{text}", crate::types::front_matter(t, &props));
+            let titles = crate::types::live_titles(&state.db, &props, t).await.unwrap_or_default();
+            text = format!("{}{text}", crate::types::front_matter(t, &props, &titles));
         }
         entries.push((path.to_string_lossy().into_owned(), text.into_bytes(), zip_time(*updated_at)));
     }
@@ -529,7 +530,8 @@ pub async fn sync(state: &AppState) -> anyhow::Result<()> {
             }
             let mut text = rewrite_links(&body, path.parent().unwrap(), &attachment_paths);
             if let Some(t) = props.type_id.as_ref().and_then(|t| types.get(&(note.owner_id.clone(), t.clone()))) {
-                text = format!("{}{text}", crate::types::front_matter(t, &props));
+                let titles = crate::types::live_titles(&state.db, &props, t).await.unwrap_or_default();
+                text = format!("{}{text}", crate::types::front_matter(t, &props, &titles));
             }
             let (path, at) = (path.clone(), note.updated_at);
             tokio::task::spawn_blocking(move || write_atomic(&path, text.as_bytes(), Some(at))).await??;
