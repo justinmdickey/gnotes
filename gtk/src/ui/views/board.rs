@@ -189,16 +189,24 @@ impl ViewPage {
         self.stack.set_visible_child_name("board");
         // A row of wrapped cards is taller than the scroller measures at its natural width, so give it the height
         // the tallest column really needs at its fixed width, and the page grows with it instead of clipping.
-        let board = self.board.clone();
-        glib::idle_add_local_once(move || {
-            let Some(scroll) = board.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>() else { return };
+        // Re-measured on every frame for a moment: card text wraps only once the columns have their real width.
+        let frames = std::cell::Cell::new(0u32);
+        self.board.add_tick_callback(move |board, _| {
+            let Some(scroll) = board.ancestor(gtk::ScrolledWindow::static_type()).and_downcast::<gtk::ScrolledWindow>() else { return glib::ControlFlow::Break };
             let mut tallest = 0;
             let mut c = board.first_child();
             while let Some(col) = c {
                 tallest = tallest.max(col.measure(gtk::Orientation::Vertical, COL_WIDTH).1);
                 c = col.next_sibling();
             }
-            scroll.set_min_content_height(tallest + 40);
+            // The scroller never scrolls vertically, so its own min height is ignored; the board asks for the room.
+            let want = tallest + board.margin_bottom() + 8;
+            if board.height_request() != want {
+                board.set_height_request(want);
+            }
+            let _ = &scroll;
+            frames.set(frames.get() + 1);
+            if frames.get() > 30 { glib::ControlFlow::Break } else { glib::ControlFlow::Continue }
         });
     }
 
