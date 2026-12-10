@@ -33,6 +33,9 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
     }
     val api by lazy { GnotesApi(http) }
     val appApi by lazy { AppApi(http) }
+    val ui by lazy { com.erisdor.gnotes.ui.UiPrefs(context) }
+    /** What a shortcut, the widget or the share sheet asked for; the signed-in screen takes it and clears it. */
+    val launch = MutableStateFlow<LaunchAction?>(null)
     val sessionStore = SessionStore(context.applicationContext, cipher)
 
     private val _session = MutableStateFlow<SessionState>(SessionState.Loading)
@@ -73,7 +76,10 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
     }
 
     suspend fun signOut() {
-        // The key stays valid on the server until revoked in Account > API Keys; v0.1 only forgets it here.
+        // Take this device's key off the server too, so sign-ins don't pile up keys there. Best effort: offline still signs out.
+        val s = currentSession()
+        val id = s?.keyId
+        if (s != null && id != null) kotlinx.coroutines.withTimeoutOrNull(4000) { runCatching { appApi.revokeApiKey(s, id) } }
         sessionStore.clear()
         signedOut()
     }

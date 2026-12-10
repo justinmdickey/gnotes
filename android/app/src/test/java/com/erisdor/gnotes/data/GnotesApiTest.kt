@@ -29,6 +29,7 @@ class GnotesApiTest {
         val s = api.signIn(base, "demo", "pw", "Gnotes Android")
         assertEquals("gnk_demo_token", s.token); assertEquals("demo", s.username); assertEquals("demo", s.displayName)
         assertEquals("abc", s.cookie)
+        assertTrue("the key's id is kept so signing out can revoke it", !s.keyId.isNullOrEmpty())
         val login = server.takeRequest(); val key = server.takeRequest()
         assertEquals("/api/auth/login", login.url.encodedPath)
         assertTrue(login.body!!.utf8().contains("\"password\":\"pw\""))

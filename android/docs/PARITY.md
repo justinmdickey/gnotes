@@ -36,10 +36,10 @@ Findings:
 
 | Web feature | Android | Status |
 | --- | --- | --- |
-| Bottom tab bar (Notes, Tasks, Scribe/Search, Shared) | Tabs | done (Scribe tab shows when the server has Ask) |
+| Bottom tab bar (Notes, Tasks, Scribe/Search, Shared) | Tabs, each with its own back stack | done (the third tab is Scribe when the server has it, else Search) |
 | Nested notebook sidebar / breadcrumbs | Notebook lists with crumbs; tablet: navigation rail + list-detail | done |
 | Recent (bucketed by day) | Recent screen, grouped like the web | done |
-| Today daily note | Notes row; the picked Today notebook (account menu) or Daily | partial (no launcher shortcut yet) |
+| Today daily note | Notes row; Settings > Today notebook, or the launcher shortcut and widget | done (shortcut and widget built, on-screen check pending) |
 | Pinned notes | Pin / unpin, pinned group | done |
 | Row actions (pin, move, share, rename, export, trash) | Swipe actions and long-press sheet | done |
 | Move dialog (notes and notebooks) | Move sheet with notebook tree | done |
@@ -50,14 +50,14 @@ Findings:
 | Tags list and tag pages | Tags screen, `#tag` chips on a note | done |
 | Linked From (backlinks) | Note menu sheet | done (seen on screen) |
 | Note history with restore | Note menu sheet | done |
-| Trash: list, restore, delete forever, empty | Trash screen | done |
+| Trash: list, restore, delete forever, empty | Trash screen; moving to trash never asks, it shows a toast with Undo | done |
 
 ## Editor
 
 | Web feature | Android | Status |
 | --- | --- | --- |
 | Markdown editing | Existing plain editor with highlighting | done |
-| Format bar (bold, italic, strike, code, headings, lists, quote, checklist) | Keyboard-top format bar | done (H1, H2, styles, lists, quote, due date, indent) |
+| Format bar (bold, italic, strike, code, headings, lists, quote, checklist) | Keyboard-top format bar | done (Title, Heading, Subheading, Body, styles, lists, due date, quote, indent) |
 | Checklists (tap to tick, Enter continues the list) | Tap the box; list continuation | done (verified on emulator) |
 | Fenced code blocks | Monospace tinted lines | done |
 | Web links and `[[wiki links]]` | Styled; open from the format bar; `[[` suggests titles | partial (styled; Open chip for links, [[wiki]] and #tag; no [[ suggestions) |
@@ -76,7 +76,7 @@ Findings:
 
 | Web feature | Android | Status |
 | --- | --- | --- |
-| Tasks tab (up next, sections per notebook, scope chips, search, done) | Tasks screen | partial (sections by date, filter; no per-notebook scope chips or Up Next) |
+| Tasks tab (up next, sections per notebook, scope chips, search, done) | Tasks screen | done (Up next, a section per notebook, scope chips remembered per device, Show done) |
 | Tick / untick with undo | Checkbox with undo snackbar | done |
 | New task to Inbox (date, time, repeat) | FAB sheet with date and time pickers | done |
 | Due date on a line in a note | "Due" button on the format bar | done |
@@ -94,7 +94,7 @@ Findings:
 | Tidy Up (preview and apply) | Note menu | done (seen live: already-tidy message) |
 | Edit with AI (instruction, preview) | Note menu | done (seen live: preview, Apply updates the note) |
 | AI Prompt block | Note menu: "Write with AI" at the cursor | done (unit-tested; not seen live) |
-| Scribe access setting | Settings | planned |
+| Scribe access setting | Settings > Account | built, on-screen check pending |
 
 ## Media
 
@@ -112,29 +112,29 @@ Findings:
 | --- | --- | --- |
 | Share dialog (people picker, roles, remove) | Share sheet | done (people list not seen with a second user: the demo has one) |
 | Shared tab | Shared screen | done |
-| Invites (create link, unused list, revoke) | Share sheet | partial (create link and send; unused list and revoke not built) |
+| Invites (create link, unused list, revoke) | Share sheet, Settings > Pending invites | partial (list and revoke built, on-screen check pending) |
 | Join an invite link | Open `.../join/<token>` in the app | planned |
 
 ## Settings and admin
 
 | Web feature | Android | Status |
 | --- | --- | --- |
-| Account (name, password, sign out others) | Settings | planned |
-| API keys (list, create, revoke) | Settings | planned. TODO: another branch adds scoped keys (add-only, one-notebook). Build the screen against today's API, then add those options when that lands. |
-| Import markdown / zip / Evernote | Settings, file picker | planned |
-| People (admin: make admin, disable, reset password) | Settings | planned |
-| AI Services (ServiceForm: url, model, key, test) | Settings | planned |
-| Notifications settings | Android system settings link | planned |
+| Account (name, password, sign out others) | Settings > Account, Devices | done (seen on screen) |
+| API keys (list, create, revoke) | Settings > API keys | done, with scope (read, add, write) and one-notebook limit; the app's own key is marked "This device" and is revoked on sign-out |
+| Import markdown / zip / Evernote | Settings, file picker | built, on-screen check pending |
+| People (admin: make admin, disable, reset password, add) | Settings | built, on-screen check pending |
+| AI Services (ServiceForm: url, model, key, test) | Settings | built, on-screen check pending |
+| Notifications settings | Settings > Reminders opens the Android notification settings | done |
 
 ## Native extras (Android only)
 
 | Web feature | Android | Status |
 | --- | --- | --- |
 | Predictive back, edge to edge | Manifest opt-in | planned |
-| Material You colour option (gnotes accent by default) | Settings switch | planned |
-| Share text or images into Gnotes as a new note | System share sheet target | planned |
-| App shortcuts (New note, Today) | Launcher shortcuts | planned |
-| Home-screen widget | If time allows | planned |
+| Material You colour option (gnotes accent by default) | Settings > Appearance > Use wallpaper colors | done (Android 12+; off by default, changes only the blue) |
+| Share text or images into Gnotes as a new note | System share sheet target | built, on-screen check pending |
+| App shortcuts (New note, Today) | Launcher shortcuts | built, on-screen check pending |
+| Home-screen widget (New note, Today buttons) | Glance widget | built, on-screen check pending |
 | In-app updater | Existing | done |
 
 ## Things that are web-only on purpose

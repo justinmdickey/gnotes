@@ -17,15 +17,20 @@ object GIcon {
 
     operator fun get(name: String): ImageVector = cache.getOrPut(name) {
         val d = PATHS[name] ?: error("no icon named $name")
-        ImageVector.Builder(name, 24.dp, 24.dp, 16f, 16f).addPath(
-            pathData = PathParser().parsePathString(d).toNodes(), fill = null, stroke = SolidColor(Color.Black),
-            strokeLineWidth = 1.5f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round,
-        ).build()
+        val nodes = PathParser().parsePathString(d).toNodes()
+        val b = ImageVector.Builder(name, 24.dp, 24.dp, 16f, 16f)
+        if (name in FILLED) b.addPath(pathData = nodes, fill = SolidColor(Color.Black))
+        else b.addPath(pathData = nodes, fill = null, stroke = SolidColor(Color.Black), strokeLineWidth = 1.5f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+        b.build()
     }
 
     val names: Set<String> get() = PATHS.keys
 
+    /** The icons the web file marks `filled`: drawn solid, not stroked. */
+    private val FILLED = setOf("person")
+
     private val PATHS = mapOf(
+        "person" to "M8 2.25a2.75 2.75 0 1 1 0 5.5 2.75 2.75 0 0 1 0-5.5zM2.75 13.25c0-2.9 2.35-4.5 5.25-4.5s5.25 1.6 5.25 4.5a.75.75 0 0 1-.75.75h-9a.75.75 0 0 1-.75-.75z",
         "plus" to "M8 3v10M3 8h10",
         "back" to "M10.25 3 5.25 8l5 5",
         "share" to "M5.75 6.5H3.5v7h9v-7h-2.25M8 2.5v7.5M5.75 4.75 8 2.5l2.25 2.25",

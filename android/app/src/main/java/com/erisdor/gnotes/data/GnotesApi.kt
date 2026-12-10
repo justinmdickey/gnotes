@@ -32,9 +32,9 @@ class GnotesApi(private val client: OkHttpClient, private val json: Json = Defau
         val login = send(c, post("$baseUrl/api/auth/login", obj("username" to username, "password" to password)), signingIn = true)
         val user = decode(LoginUser.serializer(), login)
         val key = send(c, post("$baseUrl/api/me/keys", obj("name" to deviceName, "scope" to "write")))
-        val token = decode(NewKey.serializer(), key).token
+        val made = decode(NewKey.serializer(), key)
         val cookie = jar.value(SESSION_COOKIE)
-        return Session(baseUrl, token, user.username, user.displayName.ifBlank { user.username }, cookie)
+        return Session(baseUrl, made.token, user.username, user.displayName.ifBlank { user.username }, cookie, made.key?.id?.takeIf { it.isNotEmpty() })
     }
 
     suspend fun note(s: Session, id: String): Note = decode(Note.serializer(), get(s, "/api/v1/notes/$id"))

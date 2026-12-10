@@ -78,7 +78,9 @@ data class LoginUser(
 
 /** `POST /api/me/keys` answer: the token is shown once. */
 @Serializable
-data class NewKey(val token: String)
+data class NewKey(val token: String, val key: KeyRef? = null) {
+    @Serializable data class KeyRef(val id: String = "")
+}
 
 @Serializable
 data class ApiError(val error: String = "", val message: String = "")
@@ -88,4 +90,8 @@ data class ApiError(val error: String = "", val message: String = "")
  * login session's cookie value (everything else, the app's own routes). A session without a cookie is from v0.1 and is
  * asked to sign in again.
  */
-data class Session(val baseUrl: String, val token: String, val username: String, val displayName: String, val cookie: String? = null)
+data class Session(
+    val baseUrl: String, val token: String, val username: String, val displayName: String, val cookie: String? = null,
+    /** The id of the key minted at sign-in, so signing out can revoke it; null for a session from before the app kept it. */
+    val keyId: String? = null,
+)

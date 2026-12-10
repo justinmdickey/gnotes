@@ -31,5 +31,5 @@ object TreeLogic {
         return notes.count { it.notebookId in ids }
     }
 
-    fun displayTitle(title: String) = title.ifBlank { "Untitled" }
+    fun displayTitle(title: String) = title.ifBlank { "New note" }
 }

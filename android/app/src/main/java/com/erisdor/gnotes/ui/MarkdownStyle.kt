@@ -47,15 +47,18 @@ class MarkdownStyle(private val dim: Color, private val accent: Color) : VisualT
                 fenced = !fenced
                 addStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = dim), pos, end)
             } else if (fenced) {
-                addStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp), pos, end)
+                addStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = MdType.code.fontSize), pos, end)
             } else {
                 val level = headingLevel(line)
                 if (level > 0) {
-                    val size = when (level) { 1 -> 22.sp; 2 -> 19.sp; else -> 17.sp }
-                    addStyle(SpanStyle(fontWeight = FontWeight.Bold, fontSize = size), pos, end)
+                    val h = MdType.heading(level)
+                    addStyle(SpanStyle(fontWeight = h.fontWeight, fontSize = h.fontSize), pos, end)
+                    addStyle(SpanStyle(color = dim, fontWeight = FontWeight.Normal), pos, pos + level)
+                } else if (line.trimStart().startsWith(">")) {
+                    addStyle(SpanStyle(color = dim), pos, end)
                 } else {
                     val mark = listMark(line)
-                    if (mark > 0) addStyle(SpanStyle(color = accent, fontWeight = FontWeight.Bold), pos, pos + mark)
+                    if (mark > 0) addStyle(SpanStyle(color = dim), pos, pos + mark)
                     if (DONE.containsMatchIn(line)) addStyle(SpanStyle(color = dim, textDecoration = TextDecoration.LineThrough), pos + mark, end)
                 }
                 inline(line, pos)
@@ -66,13 +69,20 @@ class MarkdownStyle(private val dim: Color, private val accent: Color) : VisualT
 
     /** Spans for the marks inside one line: bold, italic, strike, code, `[[links]]`, web addresses, `#tags` and `@dates`. */
     private fun AnnotatedString.Builder.inline(line: String, pos: Int) {
-        fun span(re: Regex, st: SpanStyle) { for (m in re.findAll(line)) addStyle(st, pos + m.range.first, pos + m.range.last + 1) }
-        span(BOLD, SpanStyle(fontWeight = FontWeight.Bold))
-        span(ITALIC, SpanStyle(fontStyle = FontStyle.Italic))
-        span(STRIKE, SpanStyle(textDecoration = TextDecoration.LineThrough))
-        span(CODE, SpanStyle(fontFamily = FontFamily.Monospace, background = dim.copy(alpha = 0.12f)))
+        // The marks themselves (`**`, `*`, `~~`, backticks) are drawn dim so the words stand out.
+        fun span(re: Regex, st: SpanStyle, mark: Int = 0) {
+            for (m in re.findAll(line)) {
+                val a = pos + m.range.first; val b = pos + m.range.last + 1
+                addStyle(st, a, b)
+                if (mark > 0 && b - a > 2 * mark) { addStyle(SpanStyle(color = dim, fontWeight = FontWeight.Normal), a, a + mark); addStyle(SpanStyle(color = dim, fontWeight = FontWeight.Normal), b - mark, b) }
+            }
+        }
+        span(BOLD, SpanStyle(fontWeight = MdType.bold), 2)
+        span(ITALIC, SpanStyle(fontStyle = FontStyle.Italic), 1)
+        span(STRIKE, SpanStyle(textDecoration = TextDecoration.LineThrough), 2)
+        span(CODE, SpanStyle(fontFamily = FontFamily.Monospace, fontSize = MdType.inlineCode, background = dim.copy(alpha = 0.12f)), 1)
         span(WIKI, SpanStyle(color = accent))
-        span(URL, SpanStyle(color = accent, textDecoration = TextDecoration.Underline))
+        span(URL, SpanStyle(color = accent))
         span(TAG, SpanStyle(color = accent))
         TasksLogic.findWhen(line)?.let { addStyle(SpanStyle(color = accent), pos + it.from, pos + it.to) }
     }

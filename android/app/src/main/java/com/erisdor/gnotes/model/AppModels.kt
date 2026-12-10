@@ -151,6 +151,9 @@ data class ApiKeyInfo(
     val scope: String = "read",
     @SerialName("created_at") val createdAt: Long = 0,
     @SerialName("last_used_at") val lastUsedAt: Long? = null,
+    /** The notebook the key is limited to; null for all notes. */
+    @SerialName("notebook_id") val notebookId: String? = null,
+    @SerialName("notebook_name") val notebookName: String? = null,
 )
 
 @Serializable

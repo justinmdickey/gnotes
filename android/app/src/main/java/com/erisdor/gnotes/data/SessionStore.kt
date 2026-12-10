@@ -16,6 +16,7 @@ class SessionStore(private val context: Context, private val cipher: SecretCiphe
     private val name = stringPreferencesKey("name")
     private val token = stringPreferencesKey("token")
     private val cookie = stringPreferencesKey("cookie")
+    private val keyId = stringPreferencesKey("key_id")
 
     suspend fun load(): Session? {
         val p = context.sessionStore.data.first()
@@ -23,7 +24,7 @@ class SessionStore(private val context: Context, private val cipher: SecretCiphe
         val plain = cipher.decrypt(sealed) ?: return null
         // A v0.1 install has no cookie: its session is asked to sign in again, so the app's own routes work.
         val cookiePlain = p[cookie]?.let { cipher.decrypt(it) } ?: return null
-        return Session(p[url] ?: return null, plain, p[user].orEmpty(), p[name] ?: p[user].orEmpty(), cookiePlain)
+        return Session(p[url] ?: return null, plain, p[user].orEmpty(), p[name] ?: p[user].orEmpty(), cookiePlain, p[keyId])
     }
 
     /** The last server address, to prefill the sign-in screen. */
@@ -33,11 +34,12 @@ class SessionStore(private val context: Context, private val cipher: SecretCiphe
         context.sessionStore.edit {
             it[url] = s.baseUrl; it[user] = s.username; it[name] = s.displayName; it[token] = cipher.encrypt(s.token)
             s.cookie?.let { c -> it[cookie] = cipher.encrypt(c) }
+            if (s.keyId != null) it[keyId] = s.keyId else it.remove(keyId)
         }
     }
 
     /** Forget the key but keep the address. */
     suspend fun clear() {
-        context.sessionStore.edit { it.remove(token); it.remove(cookie); it.remove(user); it.remove(name) }
+        context.sessionStore.edit { it.remove(token); it.remove(cookie); it.remove(user); it.remove(name); it.remove(keyId) }
     }
 }
