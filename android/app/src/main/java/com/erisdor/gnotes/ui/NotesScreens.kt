@@ -79,7 +79,7 @@ fun NoteListScreen(
     val showRecent = place is Place.Recent || (isRoot && recent)
     val notes = when {
         showRecent -> tree.notes.sortedByDescending { it.updatedAt }
-        place is Place.Folder -> if (isRoot) emptyList() else TreeLogic.notes(tree.notes, folder)
+        place is Place.Folder -> if (isRoot) (if (recent) emptyList() else TreeLogic.looseNotes(tree.notes, tree.notebooks)) else TreeLogic.notes(tree.notes, folder)
         else -> sharedRoots.second
     }
     val shownFolders = when { showRecent -> emptyList(); place is Place.SharedWithYou -> sharedRoots.first; else -> folders }
@@ -134,13 +134,14 @@ fun NoteListScreen(
                                 onLongClick = { sheet = nb.name to notebookActions(nb, nav, ops) }, onClick = { nav.openFolder(nb.id) },
                             )
                         }
+                        if (isRoot && !recent) items(notes, key = { "n" + it.id }) { n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, false) { sheet = it } }
                         if (isRoot && !recent) viewsGroup(views.list, allTypes.any { it.mine && !it.deleted }, viewsOffline, onNew = { nav.go(Routes.NEW_VIEW) }) { v -> container.views.keepDraft(v.id, null); nav.go(Routes.view(v.id)) }
                         if (showRecent) {
                             NoteGroups.group(notes, today).forEach { (label, group) ->
                                 item(key = "h$label") { SectionHeader(label) }
                                 items(group, key = { "n" + it.id }) { n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, place is Place.SharedWithYou) { sheet = it } }
                             }
-                        } else {
+                        } else if (!isRoot) {
                             items(notes, key = { "n" + it.id }) { n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, place is Place.SharedWithYou) { sheet = it } }
                         }
                     }
