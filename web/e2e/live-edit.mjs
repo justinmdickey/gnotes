@@ -436,7 +436,18 @@ try {
     await p.keyboard.up("Control");
   }
   const bobCursorLeft = () => alice.evaluate(() => document.querySelector(".loro-cursor")?.style.left);
-  await alice.waitForFunction(() => document.querySelector(".loro-cursor"), { timeout: 5000 });
+  // Wait for Bob's cursor to have arrived at the end of the text, not just for some cursor of his to
+  // exist: his earlier position is still drawn until his Ctrl+End reaches Alice, and reading it then
+  // makes the check below compare the old position with the new one (the flake this used to be).
+  await alice.waitForFunction(
+    () => {
+      const view = document.querySelector(".cm-content")?.cmTile?.root.view;
+      const cursor = document.querySelector(".loro-cursor");
+      const end = view?.coordsAtPos(view.state.doc.length);
+      return !!cursor && !!end && Math.abs(cursor.getBoundingClientRect().left - end.left) < 6;
+    },
+    { timeout: 5000 },
+  );
   const leftBefore = await bobCursorLeft();
   await alice.keyboard.type("XYZ");
   await bob.waitForFunction(() => document.querySelector(".cm-content")?.innerText.includes("XYZ"), { timeout: 5000 });
@@ -3006,6 +3017,156 @@ try {
   await clickToday();
   await alice.waitForFunction(() => document.querySelector(".pane.editor .notebook-chip")?.textContent.includes("Daily"), { timeout: 8000 });
   check((await notesIn("Daily")) === 1, "with the picked notebook trashed, Today falls back to Daily");
+
+  // ---- Typed notes (properties) ----
+  // Starter types from the picker, a Book on a note with four empty properties, each kind filled and
+  // kept across a reload, a second account seeing the values live, offline edits syncing, and a viewer.
+  const newNote = () => alice.evaluate(() => fetch("/api/notes", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) => r.json()).then((n) => n.id));
+  const openNote = async (id) => {
+    await alice.evaluate((id) => (location.hash = `#/note/${id}`), id);
+    await alice.waitForSelector(".cm-content[contenteditable=true]", { timeout: 5000 });
+    await new Promise((r) => setTimeout(r, 300));
+    await alice.evaluate(() => document.querySelector(".cm-content")?.focus());
+  };
+  const labels = () => alice.evaluate(() => [...document.querySelectorAll(".cm-propgrid .prop-label")].map((l) => l.textContent.trim()));
+  const pickType = async (page, name) => {
+    await page.click(".pane.editor .type-chip");
+    await page.waitForSelector("dialog .choice");
+    await page.evaluate((n) => [...document.querySelectorAll("dialog .choice")].find((c) => c.querySelector(".lbl").textContent.trim().startsWith(n)).click(), name);
+    await page.click("dialog .actions .suggested");
+    await closed(page);
+  };
+  const bookId = await newNote();
+  await openNote(bookId);
+  await alice.keyboard.type("The Overstory");
+  check(await alice.$eval(".pane.editor .type-chip", (e) => e.textContent.includes("No type")), "an untyped note's chip reads No type");
+  check((await labels()).length === 0, "an untyped note has no property grid");
+  await alice.click(".pane.editor .type-chip");
+  await alice.waitForSelector("dialog .choice");
+  await alice.evaluate(() => [...document.querySelectorAll("dialog button")].find((b) => b.textContent.includes("Add Starter Types")).click());
+  await alice.waitForFunction(() => [...document.querySelectorAll("dialog .choice")].some((c) => c.textContent.includes("Book")), { timeout: 8000 });
+  check(await alice.evaluate(() => ![...document.querySelectorAll("dialog button")].some((b) => b.textContent.includes("Add Starter Types"))), "Add Starter Types goes away once you have them");
+  await alice.evaluate(() => [...document.querySelectorAll("dialog .choice")].find((c) => c.querySelector(".lbl").textContent.trim().startsWith("Book")).click());
+  await alice.click("dialog .actions .suggested");
+  await closed(alice);
+  await alice.waitForFunction(() => document.querySelectorAll(".cm-propgrid .prop-label").length >= 4, { timeout: 5000 });
+  const bookLabels = await labels();
+  check(bookLabels.join(",") === "Author,Status,Rating,Started", `setting Book shows its four empty properties (${bookLabels})`);
+  check(await alice.$eval(".pane.editor .type-chip", (e) => e.textContent.includes("Book")), "the chip names the type");
+  const overstory = await alice.evaluate(() => document.querySelector(".cm-content").cmTile.root.view.state.doc.toString());
+  check(overstory === "The Overstory", `the note's text is untouched by the type (${JSON.stringify(overstory)})`);
+
+  // Each kind.
+  await alice.type(".cm-propgrid input[aria-label=Author]", "Richard Powers");
+  await alice.keyboard.press("Enter");
+  await alice.click(".cm-propgrid button[aria-label^='Status']");
+  await alice.waitForSelector("[role=menuitemradio]");
+  await alice.evaluate(() => [...document.querySelectorAll("[role=menuitemradio]")].find((b) => b.textContent.includes("Reading")).click());
+  await alice.waitForFunction(() => !document.querySelector("[role=menuitemradio]"), { timeout: 3000 });
+  await alice.evaluate(() => document.querySelector(".cm-propgrid button[aria-label='4 stars']").click());
+  await alice.evaluate(() => {
+    const el = document.querySelector(".cm-propgrid input[type=date]");
+    el.value = "2026-11-12";
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await alice.waitForFunction(() => document.querySelector(".cm-propgrid .datebtn")?.textContent.includes("2026"), { timeout: 3000 });
+  const dateText = await alice.$eval(".cm-propgrid .datebtn", (e) => e.textContent.trim());
+  check(/Nov 12, 2026/.test(dateText), `a date shows as Nov 12, 2026 (${dateText})`);
+  const noteState = (id) => alice.evaluate((id) => fetch(`/api/notes/${id}/props`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ properties: {} }) }).then((r) => r.json()), id);
+  let st;
+  for (let i = 0; i < 40; i++) {
+    st = await noteState(bookId);
+    if (Object.keys(st.props).length >= 4) break;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  check(Object.keys(st.props).length === 4 && Object.values(st.props).includes("Richard Powers") && Object.values(st.props).includes(4), `the server holds all four values (${JSON.stringify(st.props)})`);
+  await alice.reload();
+  await alice.waitForSelector(".cm-propgrid .prop-value", { timeout: 8000 });
+  const bookShown = await alice.evaluate(() => ({
+    author: document.querySelector(".cm-propgrid input[aria-label=Author]")?.value,
+    status: document.querySelector(".cm-propgrid .status")?.textContent.trim(),
+    stars: document.querySelectorAll(".cm-propgrid .starglyph:not(.off)").length,
+  }));
+  check(bookShown.author === "Richard Powers" && bookShown.status === "Reading" && bookShown.stars === 4, `values survive a reload (${JSON.stringify(bookShown)})`);
+  // Undo never takes a property back.
+  await alice.evaluate(() => document.querySelector(".cm-content").focus());
+  await alice.keyboard.down("Control");
+  await alice.keyboard.press("z");
+  await alice.keyboard.up("Control");
+  await new Promise((r) => setTimeout(r, 300));
+  check((await alice.evaluate(() => document.querySelectorAll(".cm-propgrid .starglyph:not(.off)").length)) === 4, "Undo leaves property values alone");
+
+  // A number with its unit, on a Recipe.
+  const recipeId = await newNote();
+  await openNote(recipeId);
+  await alice.keyboard.type("Shakshuka");
+  await pickType(alice, "Recipe");
+  await alice.waitForSelector(".cm-propgrid input.number");
+  await alice.type(".cm-propgrid input.number", "25");
+  await alice.keyboard.press("Enter");
+  await alice.waitForFunction(() => document.querySelector(".cm-propgrid input.number")?.value === "25 min", { timeout: 3000 });
+  check(true, "a number shows with its unit (25 min)");
+
+  // Another account, live. Hal edits the Book; Alice sees it.
+  await openNote(bookId);
+  await alice.waitForSelector(".cm-propgrid input[aria-label=Author]");
+  await alice.evaluate((id) => fetch("/api/shares", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ resource_type: "note", resource_id: id, username: "hal", role: "editor" }) }), bookId);
+  await hal.evaluate((id) => (location.hash = `#/shared/note/${id}`), bookId);
+  await hal.waitForFunction(() => document.querySelector(".cm-propgrid input[aria-label=Author]")?.value === "Richard Powers", { timeout: 10000 });
+  check(true, "a sharee sees the type and its values through the note");
+  await hal.click(".cm-propgrid button[aria-label='5 stars']");
+  await alice.waitForFunction(() => document.querySelectorAll(".cm-propgrid .starglyph:not(.off)").length === 5, { timeout: 8000 });
+  check(true, "a property edited by someone else shows live");
+  check(await hal.$eval(".cm-propgrid", (g) => !g.textContent.includes("Add property")), "someone else's type has no Add property");
+
+  // A viewer sees the values and no editors.
+  await alice.evaluate((id) => fetch("/api/shares", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ resource_type: "note", resource_id: id, username: "hal", role: "viewer" }) }), recipeId);
+  await hal.evaluate((id) => (location.hash = `#/shared/note/${id}`), recipeId);
+  await hal.waitForFunction(() => document.querySelector(".cm-propgrid .prop-value")?.textContent.includes("25 min"), { timeout: 10000 });
+  const viewerGrid = await hal.evaluate(() => ({ inputs: document.querySelectorAll(".cm-propgrid input").length, chipButton: !!document.querySelector(".pane.editor .type-chip") }));
+  check(viewerGrid.inputs === 0 && !viewerGrid.chipButton, `a viewer sees values and no editors (${JSON.stringify(viewerGrid)})`);
+
+  // Offline: a value changes with no connection and syncs on reconnect.
+  await hal.evaluate((id) => (location.hash = `#/shared/note/${id}`), bookId);
+  await hal.waitForFunction(() => document.querySelectorAll(".cm-propgrid .starglyph:not(.off)").length === 5, { timeout: 10000 });
+  await openNote(bookId);
+  aliceOffline();
+  await alice.waitForFunction(() => document.body.innerText.includes("Needs a connection") || document.querySelector(".cm-propgrid .add-prop:disabled"), { timeout: 15000 });
+  check(true, "Add property says it needs a connection while offline");
+  await alice.click(".cm-propgrid button[aria-label='2 stars']");
+  aliceOnline();
+  await hal.waitForFunction(() => document.querySelectorAll(".cm-propgrid .starglyph:not(.off)").length === 2, { timeout: 30000 });
+  check(true, "a value changed offline syncs when the connection returns");
+
+  // Take the type off: the values stay and show under Other; put it back and they return.
+  await pickType(alice, "No type");
+  await alice.waitForFunction(() => document.querySelectorAll(".cm-propgrid").length === 0, { timeout: 5000 });
+  check(await alice.$eval(".pane.editor .type-chip", (e) => e.textContent.includes("No type")), "removing the type leaves No type");
+  await pickType(alice, "Book");
+  await alice.waitForFunction(() => document.querySelector(".cm-propgrid input[aria-label=Author]")?.value === "Richard Powers", { timeout: 5000 });
+  check(true, "putting the type back brings the values back");
+
+  // A new property from the note appears on other Books.
+  await alice.click(".cm-propgrid .add-prop");
+  await alice.waitForSelector(".cm-propgrid .add-pop input");
+  await alice.type(".cm-propgrid .add-pop input", "Pages");
+  await alice.evaluate(() => [...document.querySelectorAll(".cm-propgrid .add-pop .menu-item")].find((b) => b.textContent.includes("Number")).click());
+  await alice.click(".cm-propgrid .add-pop .suggested");
+  await alice.waitForFunction(() => [...document.querySelectorAll(".cm-propgrid .prop-label")].some((l) => l.textContent.includes("Pages")), { timeout: 8000 });
+  await hal.waitForFunction(() => [...document.querySelectorAll(".cm-propgrid .prop-label")].some((l) => l.textContent.includes("Pages")), { timeout: 8000 });
+  check(true, "a property added from a note appears on every Book, live");
+
+  // The type editor in Settings.
+  await alice.evaluate(() => (location.hash = "#/settings"));
+  await alice.waitForSelector(".types .row-btn");
+  const typeRows = await alice.evaluate(() => [...document.querySelectorAll(".types .row-btn")].map((b) => b.textContent.trim().replace(/\s+/g, " ")));
+  check(typeRows.some((r) => r.startsWith("Book") && r.includes("Pages")), `Settings lists the types with their properties (${typeRows[0]})`);
+  await alice.evaluate(() => [...document.querySelectorAll(".types .row-btn")].find((b) => b.textContent.includes("Book")).click());
+  await alice.waitForSelector("dialog #type-form");
+  await alice.evaluate(() => [...document.querySelectorAll("dialog .actions button")].find((b) => b.textContent.includes("Delete Type")).click());
+  await alice.waitForFunction(() => document.body.innerText.includes("They keep their values"), { timeout: 3000 });
+  check(true, "Delete Type asks first and says the notes keep their values");
+  await alice.evaluate(() => [...document.querySelectorAll("dialog button")].filter((b) => b.textContent.trim() === "Cancel").at(-1)?.click());
 
   console.log("all checks passed");
 } finally {

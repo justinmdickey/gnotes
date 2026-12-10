@@ -14,6 +14,7 @@ mod lists;
 mod login;
 mod markdown;
 mod noteview;
+mod props;
 mod reminders;
 mod settings;
 mod shot;
@@ -21,6 +22,7 @@ mod sidebar;
 mod store;
 mod tables;
 mod tasks;
+mod types;
 mod styling;
 mod window;
 

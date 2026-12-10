@@ -40,6 +40,49 @@ export interface TreeNote {
   hide_tasks?: boolean;
   /** Pinned to the top of every list it appears in. Missing from trees saved by older versions. */
   pinned?: boolean;
+  /** Its note type's id, if it has one. Missing from older servers and trees. */
+  type_id?: string | null;
+}
+
+export type PropKind = "text" | "number" | "date" | "choice" | "rating";
+export type OptStyle = "plain" | "accent" | "strong";
+export interface PropOption {
+  id: string;
+  label: string;
+  style: OptStyle;
+}
+/** One property of a note type. A note's value for it lives in the note, under `p.<id>`. */
+export interface PropDef {
+  id: string;
+  name: string;
+  kind: PropKind;
+  options?: PropOption[];
+  unit?: string;
+  unit_before?: boolean;
+}
+/** A note type, as /types lists it: yours, and others' that a note you can see uses. */
+export interface NoteType {
+  id: string;
+  owner_id: string;
+  owner: string;
+  mine: boolean;
+  name: string;
+  icon: string;
+  position: number;
+  updated_at: number;
+  deleted: boolean;
+  note_count: number;
+  properties: PropDef[];
+  removed_properties: { id: string; name: string; kind: PropKind }[];
+}
+/** What you send to make or change a type's properties: an id keeps a property, no id makes one. */
+export interface PropIn {
+  id?: string;
+  name: string;
+  kind: PropKind;
+  options?: { id?: string; label: string; style?: OptStyle }[];
+  unit?: string;
+  unit_before?: boolean;
 }
 
 /** A note that links to another one with [[its title]], as /notes/:id/backlinks lists them. */
@@ -403,6 +446,12 @@ export const api = {
     request("PATCH", `/admin/users/${id}`, patch),
   adminResetPassword: (id: string, password: string) => request("POST", `/admin/users/${id}/password`, { password }),
   tree: () => request<Tree>("GET", "/tree"),
+  types: () => request<{ types: NoteType[] }>("GET", "/types").then((r) => r.types),
+  createType: (t: { id?: string; name: string; icon?: string; properties: PropIn[] }) => request<NoteType>("POST", "/types", t),
+  updateType: (id: string, patch: { name?: string; icon?: string; position?: number; properties?: PropIn[] }) =>
+    request<NoteType>("PATCH", `/types/${id}`, patch),
+  deleteType: (id: string) => request("DELETE", `/types/${id}`),
+  starterTypes: () => request<{ types: NoteType[] }>("POST", "/types/starter", {}).then((r) => r.types),
   tasks: () => request<{ tasks: TaskItem[] }>("GET", "/tasks").then((r) => r.tasks),
   /** Adds a task to the end of your Inbox note, made the first time. A time or repeat needs a date. */
   addTask: (text: string, when: When | null) =>

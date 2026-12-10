@@ -8,12 +8,53 @@ use std::sync::{
 };
 
 use loro::{
-    ContainerTrait,
+    CommitOptions, ContainerTrait,
     ExportMode, LoroDoc, LoroText, LoroValue, Subscription, TextDelta, UndoManager, VersionVector,
     awareness::EphemeralStore,
     cursor::{Cursor, Side},
     event::Diff,
 };
+
+/// The commit origin of type and property writes, which the undo history leaves out.
+pub const PROPS_ORIGIN: &str = "props";
+
+/// A property value as the doc holds it: text (a choice's option id, a date as `YYYY-MM-DD`), a
+/// number (a rating too), or a list of strings.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PropValue {
+    Text(String),
+    Number(f64),
+    List(Vec<String>),
+}
+
+impl PropValue {
+    fn to_loro(&self) -> LoroValue {
+        match self {
+            PropValue::Text(s) => LoroValue::from(s.as_str()),
+            PropValue::Number(n) => LoroValue::from(*n),
+            PropValue::List(l) => LoroValue::from(l.iter().map(|s| LoroValue::from(s.as_str())).collect::<Vec<_>>()),
+        }
+    }
+
+    fn from_json(v: &serde_json::Value) -> Option<PropValue> {
+        match v {
+            serde_json::Value::String(s) => Some(PropValue::Text(s.clone())),
+            serde_json::Value::Number(n) => n.as_f64().filter(|f| f.is_finite()).map(PropValue::Number),
+            serde_json::Value::Array(a) if a.iter().all(|x| x.is_string()) => {
+                Some(PropValue::List(a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// A note's type and property values, from the doc's root map `props`: `type` holds the type's id,
+/// `p.<property id>` each value.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NoteProps {
+    pub type_id: Option<String>,
+    pub values: std::collections::BTreeMap<String, PropValue>,
+}
 
 /// Presence entries expire this long after their last refresh, as on the server.
 pub const PRESENCE_TIMEOUT_MS: i64 = 30_000;
@@ -187,6 +228,8 @@ impl NoteDoc {
 
         let mut undo = UndoManager::new(&doc);
         undo.set_merge_interval(1000);
+        // Type and property writes are not part of the typing history: Undo never takes them back.
+        undo.add_exclude_origin_prefix(PROPS_ORIGIN);
         NoteDoc {
             doc,
             text,
@@ -208,6 +251,52 @@ impl NoteDoc {
 
     pub fn len(&self) -> usize {
         self.text.len_unicode()
+    }
+
+    /// The note's type and values. Reading never creates the `props` map: asking for a root
+    /// container that isn't there registers it, and a later snapshot would carry its name, so a note
+    /// nobody set a property on would change just by being opened.
+    pub fn props(&self) -> NoteProps {
+        let mut out = NoteProps::default();
+        let Ok(serde_json::Value::Object(mut root)) = serde_json::to_value(self.doc.get_deep_value()) else { return out };
+        let Some(serde_json::Value::Object(map)) = root.remove("props") else { return out };
+        for (k, v) in &map {
+            if k == "type" {
+                out.type_id = v.as_str().map(str::to_owned);
+            } else if let Some(id) = k.strip_prefix("p.")
+                && let Some(v) = PropValue::from_json(v)
+            {
+                out.values.insert(id.to_owned(), v);
+            }
+        }
+        out
+    }
+
+    /// Sets or removes the note's type; its values stay either way. Nothing is written if unchanged.
+    pub fn set_type(&self, id: Option<&str>) {
+        if self.props().type_id.as_deref() == id {
+            return;
+        }
+        let map = self.doc.get_map("props");
+        let _ = match id {
+            Some(id) => map.insert("type", id),
+            None => map.delete("type"),
+        };
+        self.doc.commit_with(CommitOptions::new().origin(PROPS_ORIGIN));
+    }
+
+    /// Sets or clears one value. Nothing is written if it already is so.
+    pub fn set_value(&self, id: &str, value: Option<PropValue>) {
+        if self.props().values.get(id) == value.as_ref() {
+            return;
+        }
+        let map = self.doc.get_map("props");
+        let key = format!("p.{id}");
+        let _ = match &value {
+            Some(v) => map.insert(&key, v.to_loro()),
+            None => map.delete(&key),
+        };
+        self.doc.commit_with(CommitOptions::new().origin(PROPS_ORIGIN));
     }
 
     pub fn is_empty(&self) -> bool {
@@ -589,5 +678,69 @@ mod tests {
     fn colors_match_the_web_app() {
         // colorFor("abc") in the PWA: h = ((97*31)+98)*31+99 = 96354; 96354 % 5 = 4.
         assert_eq!(color_for("abc"), "user-red");
+    }
+
+    #[test]
+    fn a_note_nobody_set_a_property_on_stays_as_it_was() {
+        let a = NoteDoc::new();
+        a.insert(0, "Plain note");
+        let _ = a.take_outbox();
+        let before = a.snapshot();
+        let oplog = a.doc.oplog_vv();
+        // Reading, round-tripping through a snapshot and reading again changes nothing.
+        assert_eq!(a.props(), NoteProps::default());
+        let mut b = NoteDoc::new();
+        b.import(&before).unwrap();
+        assert_eq!(b.props(), NoteProps::default());
+        assert_eq!(a.snapshot(), before, "reading properties wrote nothing");
+        assert_eq!(a.doc.oplog_vv(), oplog);
+        assert!(!serde_json::to_string(&a.doc.get_deep_value()).unwrap().contains("props"), "no props map was made");
+        // Setting a type to what it already is, or clearing a value that is not there, writes nothing.
+        a.set_type(None);
+        a.set_value("019b0000-0000-7000-8000-000000000001", None);
+        assert_eq!(a.doc.oplog_vv(), oplog);
+        assert!(a.take_outbox().is_empty());
+    }
+
+    #[test]
+    fn type_and_values_sync_and_undo_leaves_them_alone() {
+        let mut a = NoteDoc::new();
+        let mut b = NoteDoc::new();
+        let (t, p, q) = ("019b0000-0000-7000-8000-0000000000aa", "019b0000-0000-7000-8000-000000000001", "019b0000-0000-7000-8000-000000000002");
+        a.insert(0, "The Overstory");
+        a.checkpoint();
+        a.set_type(Some(t));
+        a.set_value(p, Some(PropValue::Text("Richard Powers".into())));
+        a.set_value(q, Some(PropValue::Number(4.0)));
+        sync(&a, &mut b);
+        assert_eq!(b.props().type_id.as_deref(), Some(t));
+        assert_eq!(b.props().values.get(p), Some(&PropValue::Text("Richard Powers".into())));
+        assert_eq!(b.props().values.get(q), Some(&PropValue::Number(4.0)));
+        assert_eq!(b.text(), "The Overstory");
+        // Undo takes back typing, never a property.
+        a.undo();
+        assert_eq!(a.props().values.len(), 2);
+        assert_eq!(a.props().type_id.as_deref(), Some(t));
+        // Clearing deletes the key; removing the type keeps the values.
+        a.set_value(q, None);
+        a.set_type(None);
+        sync(&a, &mut b);
+        assert_eq!(b.props().values.len(), 1);
+        assert_eq!(b.props().type_id, None);
+    }
+
+    #[test]
+    fn a_text_edit_from_an_old_client_keeps_the_properties() {
+        let mut a = NoteDoc::new();
+        let mut old = NoteDoc::new();
+        a.insert(0, "Title");
+        sync(&a, &mut old);
+        a.set_value("019b0000-0000-7000-8000-000000000001", Some(PropValue::Text("kept".into())));
+        sync(&a, &mut old);
+        // The old client never reads props; it edits the text and sends the update back.
+        old.insert(5, " edited");
+        sync(&old, &mut a);
+        assert_eq!(a.text(), "Title edited");
+        assert_eq!(a.props().values.len(), 1);
     }
 }

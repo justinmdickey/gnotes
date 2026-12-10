@@ -64,6 +64,73 @@ pub struct TreeNote {
     /// Its checkboxes are a plain list, kept out of Tasks.
     #[serde(default)]
     pub hide_tasks: bool,
+    /// Its note type's id, if it has one. Absent from older servers and saved trees.
+    #[serde(default)]
+    pub type_id: Option<String>,
+}
+
+/// One choice of a choice property.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct PropOption {
+    pub id: String,
+    pub label: String,
+    /// "plain", "accent" or "strong".
+    #[serde(default)]
+    pub style: String,
+}
+
+/// One property of a note type; a note's value for it lives in the note under `p.<id>`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct PropDef {
+    pub id: String,
+    pub name: String,
+    /// "text", "number", "date", "choice" or "rating".
+    pub kind: String,
+    #[serde(default)]
+    pub options: Option<Vec<PropOption>>,
+    #[serde(default)]
+    pub unit: Option<String>,
+    #[serde(default)]
+    pub unit_before: Option<bool>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct RemovedProp {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+}
+
+/// A note type, as `/types` lists it: yours, and others' that a note you can see uses.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct NoteType {
+    pub id: String,
+    pub owner_id: String,
+    #[serde(default)]
+    pub owner: String,
+    #[serde(default)]
+    pub mine: bool,
+    pub name: String,
+    pub icon: String,
+    #[serde(default)]
+    pub position: i64,
+    #[serde(default)]
+    pub updated_at: i64,
+    #[serde(default)]
+    pub deleted: bool,
+    #[serde(default)]
+    pub note_count: i64,
+    #[serde(default)]
+    pub properties: Vec<PropDef>,
+    #[serde(default)]
+    pub removed_properties: Vec<RemovedProp>,
+}
+
+impl NoteType {
+    /// "Time · Serves · Source": the property names, for a picker's second line.
+    pub fn summary(&self) -> String {
+        self.properties.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(" · ")
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -570,6 +637,38 @@ impl Api {
 
     pub async fn tree(&self) -> Result<Tree> {
         self.get("/tree").await
+    }
+
+    /// The note types you can see.
+    pub async fn types(&self) -> Result<Vec<NoteType>> {
+        #[derive(Deserialize)]
+        struct Reply {
+            types: Vec<NoteType>,
+        }
+        Ok(self.get::<Reply>("/types").await?.types)
+    }
+
+    /// Makes a type; `body` is `{ id?, name, icon?, properties: [...] }`.
+    pub async fn create_type(&self, body: Value) -> Result<NoteType> {
+        self.post("/types", body).await
+    }
+
+    /// Changes a type; `properties`, when sent, is the whole ordered list.
+    pub async fn update_type(&self, id: &str, patch: Value) -> Result<NoteType> {
+        self.send(Method::PATCH, &format!("/types/{id}"), Some(patch)).await
+    }
+
+    pub async fn delete_type(&self, id: &str) -> Result<()> {
+        self.delete(&format!("/types/{id}")).await.map(drop)
+    }
+
+    /// Makes the starter types you lack (Book, Recipe, Plant).
+    pub async fn starter_types(&self) -> Result<Vec<NoteType>> {
+        #[derive(Deserialize)]
+        struct Reply {
+            types: Vec<NoteType>,
+        }
+        Ok(self.post::<Reply>("/types/starter", json!({})).await?.types)
     }
 
     /// What this device's copies lack, for the notes asked about: each `(id, base64 snapshot)`,

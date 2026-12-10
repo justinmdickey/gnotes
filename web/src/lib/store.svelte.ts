@@ -1,4 +1,5 @@
 import { api, ApiError, type Features, type Tree, type TreeNote, type TreeNotebook, type User } from "./api";
+import { loadSavedTypes, refreshTypes, typesState } from "./types.svelte";
 import { sync, type Status } from "./sync";
 import { cache, closeCache, flush, isQueued, loadQueue, openCache, queueNote, rememberUser, unreachable, uuidv7 } from "./offline";
 import { media, toast } from "./ui.svelte";
@@ -266,6 +267,8 @@ export function startSession(user: User) {
   sync.onTreeChanged = () => void refreshTree(() => sync.saveAll(treeNoteIds));
   sync.onTasksChanged = () => void refreshTasks();
   sync.onMeChanged = () => void refreshMe();
+  sync.onTypesChanged = () => void refreshTypes();
+  loadSavedTypes();
   startReminders((fn) => (sync.onReminder = fn));
   sync.onNotesSaved = (done, total, saving) => {
     app.notesSaved = { done, total, saving };
@@ -274,6 +277,7 @@ export function startSession(user: User) {
     app.status = s;
     if (s === "online") {
       void flush().then(() => refreshTree(() => sync.saveAll(treeNoteIds)));
+      void refreshTypes();
       // Fetched again after opening offline, when the first try failed.
       api.features().then((f) => (app.features = f), () => {});
     }
@@ -293,6 +297,7 @@ export function startSession(user: User) {
   sync.connect();
   sync.saveAll(treeNoteIds);
   void refreshTree();
+  void refreshTypes();
   readHash();
 }
 
@@ -303,6 +308,7 @@ export async function endSession() {
   await closeCache(true);
   endChat();
   forgetTasks();
+  typesState.list = [];
   app.user = null;
   app.tree = { notebooks: [], notes: [], shared: [] };
   app.settings = false;

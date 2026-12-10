@@ -2,7 +2,7 @@
 // Loro snapshot, the last /tree, notes with edits the server may not have yet, and notes made
 // while offline. One IndexedDB database per account, deleted on logout. See "PWA → Offline" in docs/DESIGN.md.
 import { LoroDoc, type VersionVector } from "loro-crdt";
-import { api, ApiError, type TaskItem, type Tree, type User } from "./api";
+import { api, ApiError, type NoteType, type TaskItem, type Tree, type User } from "./api";
 import { findWhen, nextDate } from "./dates";
 import { sync, type NoteHandler } from "./sync";
 
@@ -101,6 +101,8 @@ export const cache = {
   noteVersion: (id: string) => get<Uint8Array>("versions", id),
   tree: () => get<Tree>("kv", "tree"),
   saveTree: (tree: Tree) => put("kv", "tree", tree),
+  types: () => get<NoteType[]>("kv", "types"),
+  saveTypes: (types: NoteType[]) => put("kv", "types", types),
   tasks: () => get<TaskItem[]>("kv", "tasks"),
   saveTasks: (tasks: TaskItem[]) => put("kv", "tasks", tasks),
   /** Marks a note as having edits the server may not have. */

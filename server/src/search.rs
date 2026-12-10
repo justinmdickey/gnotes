@@ -139,6 +139,21 @@ pub async fn index(state: &AppState, note: &str, body: &str) -> sqlx::Result<()>
         .await?
     };
     let mut rest = own_rest.to_owned();
+    // The note's text properties (an author, a source), after its own words, so searching
+    // "Powers" finds the book. Ids (a choice's option, a link's note) say nothing to read.
+    let values: Vec<String> = sqlx::query_scalar(
+        "SELECT text_value FROM note_props WHERE note_id = ? AND text_value IS NOT NULL ORDER BY prop_id, ord",
+    )
+    .bind(note)
+    .fetch_all(&state.db)
+    .await?;
+    for v in values.iter().filter(|v| !crate::props::is_id(v)) {
+        let v: String = v.chars().filter(|c| !c.is_control()).collect();
+        if !rest.is_empty() {
+            rest.push('\n');
+        }
+        rest.push_str(&v);
+    }
     let mut spans: Vec<(String, i64, i64)> = Vec::new();
     for (filename, text) in &texts {
         rest.push('\n');

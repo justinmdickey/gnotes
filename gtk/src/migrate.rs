@@ -125,6 +125,13 @@ pub async fn move_all(from: &Api, to: &Api, progress: impl Fn(usize, usize)) -> 
         left = next;
     }
 
+    // Types first, with their ids, so a note's `props` map still points at them. Best effort: a
+    // type the server already has by that id is left as it is.
+    for t in from.types().await?.into_iter().filter(|t| t.mine && !t.deleted) {
+        let body = serde_json::json!({ "id": t.id, "name": t.name, "icon": t.icon, "properties": t.properties });
+        let _ = to.create_type(body).await;
+    }
+
     let (from_sync, from_events) = SyncClient::start(from.clone());
     let (to_sync, to_events) = SyncClient::start(to.clone());
     online(&from_events).await?;

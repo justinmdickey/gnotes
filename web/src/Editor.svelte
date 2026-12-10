@@ -44,6 +44,11 @@
   import Dialog from "./lib/Dialog.svelte";
   import { changesBetween } from "./lib/tidy";
   import { aiPrompt, openAiPrompt } from "./lib/aiPrompt";
+  import PropGrid from "./PropGrid.svelte";
+  import TypePicker from "./TypePicker.svelte";
+  import { propGrid, showGrid } from "./lib/propGrid";
+  import { readProps, setType, PROPS_ORIGIN, type NoteProps } from "./lib/props";
+  import { refreshTypes, typeById, typeIcon } from "./lib/types.svelte";
 
   const props: { noteId: string } = $props();
   const noteId = $derived(props.noteId);
@@ -131,7 +136,33 @@
     untrack(pushWikiNotes);
   });
   const ephemeral = new EphemeralStore(30_000);
-  const undoManager = new UndoManager(doc, {});
+  // Property and type writes are not part of the typing history: Undo never takes them back.
+  const undoManager = new UndoManager(doc, { excludeOriginPrefixes: [PROPS_ORIGIN] });
+  /** The note's type and property values, as the doc holds them, for the grid and the chip. */
+  const propState = $state<{ props: NoteProps; canEdit: boolean }>({ props: { type_id: null, values: {} }, canEdit: false });
+  function refreshProps() {
+    const next = readProps(doc);
+    if (JSON.stringify(next) !== JSON.stringify(propState.props)) propState.props = next;
+  }
+  $effect(() => {
+    propState.canEdit = canEdit;
+  });
+  const noteType = $derived(typeById(propState.props.type_id));
+  const gridOn = $derived(!!noteType && !noteType.deleted);
+  $effect(() => {
+    const on = gridOn;
+    untrack(() => view?.dispatch({ effects: showGrid.of(on) }));
+  });
+  let picking = $state(false);
+  // A type someone else made, seen first through this note, isn't in the list yet: ask once for it.
+  let askedType = "";
+  $effect(() => {
+    const id = propState.props.type_id;
+    if (id && !noteType && id !== askedType) {
+      askedType = id;
+      untrack(() => void refreshTypes());
+    }
+  });
   /** Whether there's anything to undo or redo, for the format bar's buttons. */
   let history = $state({ undo: false, redo: false });
   const refreshHistory = () => (history = { undo: undoManager.canUndo(), redo: undoManager.canRedo() });
@@ -555,6 +586,7 @@
             if (u.docChanged || u.selectionSet) ({ block, inline } = activeFormats(u.state));
             if (u.docChanged) refreshHistory();
           }),
+          propGrid(PropGrid, { doc, state: propState }),
           LoroExtensions(doc, undefined, undoManager, (d) => d.getText("body")),
           presence(doc, ephemeral, { id: app.user!.id, name: app.user!.display_name, colorClassName: colorFor(app.user!.id) }, (d) => d.getText("body")),
         ],
@@ -563,6 +595,7 @@
     view = v;
     v.dom.addEventListener("gnotes-when", (e) => openReminder((e as CustomEvent<{ pos: number }>).detail.pos));
     pushWikiNotes();
+    v.dispatch({ effects: showGrid.of(untrack(() => gridOn)) });
     // Focus moving between the text and a field inside it (the AI Prompt block).
     const onFocusMove = () => setTimeout(syncFocus);
     v.dom.addEventListener("focusin", onFocusMove);
@@ -574,6 +607,7 @@
     });
     const offSave = doc.subscribe(() => {
       readChecklist();
+      refreshProps();
       saveTimer ??= setTimeout(save, 800);
     });
     const offPresence = ephemeral.subscribeLocalUpdates((bytes) => sync.sendPresence(noteId, bytes));
@@ -862,18 +896,27 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="scroll" class:gone={lost} onclick={focusEnd} onscroll={onScroll} use:scrollEdge bind:this={scroller}>
     <div class="column" class:hidden={!loaded}>
-      {#if place || note?.hide_tasks}
-        <!-- Where the note lives, and whether its checkboxes stay out of Tasks. -->
+      {#if place || note?.hide_tasks || loaded}
+        <!-- Where the note lives, its type, and whether its checkboxes stay out of Tasks. -->
         <div class="note-head">
           {#if place}
           <button class="chip-link notebook-chip" title="Open {place.label}" onclick={(e) => (e.stopPropagation(), openPlace())}>
             <Icon name={place.icon} size={14} /><span>{place.label}</span><Icon name="next" size={12} />
           </button>
           {/if}
+          {#if loaded && !lost}
+            {#if canEdit}
+              <button class="chip-link type-chip" aria-label="Note type: {noteType?.name ?? 'none'}" title="Change the note type" onclick={(e) => (e.stopPropagation(), (picking = true))}>
+                <Icon name={noteType ? typeIcon(noteType.icon) : "note"} size={14} /><span>{noteType?.name ?? "No type"}</span><Icon name="expand" size={12} />
+              </button>
+            {:else if noteType}
+              <span class="dim hidden-tasks"><Icon name={typeIcon(noteType.icon)} size={14} />{noteType.name}</span>
+            {/if}
+          {/if}
           {#if note?.hide_tasks}<span class="dim hidden-tasks"><Icon name="checklist" size={14} />Hidden from Tasks</span>{/if}
         </div>
       {/if}
-      <div class="page" class:with-chip={place || note?.hide_tasks} class:can-edit={canEdit}
+      <div class="page" class:with-chip={true} class:can-edit={canEdit}
         class:can-read={canEdit && app.features.photo_text}
         class:can-transcribe={canEdit && app.features.transcription}
         bind:this={parent}></div>
@@ -940,6 +983,15 @@
       <button class="suggested" onclick={() => saveReminder(reminder?.when ?? null)}>Done</button>
     {/snippet}
   </Dialog>
+{/if}
+
+{#if picking}
+  <TypePicker
+    current={propState.props.type_id}
+    isOwner={note?.role === "owner"}
+    onpick={(id) => setType(doc, id)}
+    onclose={() => (picking = false)}
+  />
 {/if}
 
 {#if moving}

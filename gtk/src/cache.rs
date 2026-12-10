@@ -130,6 +130,16 @@ impl Cache {
         serde_json::from_slice(&fs::read(self.dir.join("tree.json")).ok()?).ok()
     }
 
+    pub fn save_types(&self, types: &[crate::api::NoteType]) {
+        if let Ok(bytes) = serde_json::to_vec(types) {
+            let _ = write_atomic(&self.dir.join("types.json"), &bytes, true);
+        }
+    }
+
+    pub fn types(&self) -> Vec<crate::api::NoteType> {
+        fs::read(self.dir.join("types.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+
     pub fn save_note(&self, id: &str, snapshot: &[u8]) {
         let _ = write_atomic(&self.note_path(id), snapshot, true);
     }

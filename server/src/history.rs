@@ -18,14 +18,15 @@ use crate::{
     auth::CurrentUser,
     error::{ApiResult, AppError},
     perms::Role,
+    props::{self, Props},
     rooms,
     tree::require_note,
     util::parse_id,
 };
 
-/// The text of one saved version, or 404 when the note has no such version or its doc no longer
-/// holds those ops.
-async fn version_text(state: &AppState, note: &str, vid: i64) -> ApiResult<String> {
+/// The text and raw `props` map of one saved version, or 404 when the note has no such version or
+/// its doc no longer holds those ops.
+async fn version_content(state: &AppState, note: &str, vid: i64) -> ApiResult<(String, serde_json::Map<String, Value>)> {
     let version: Option<Vec<u8>> =
         sqlx::query_scalar("SELECT version FROM note_versions WHERE id = ? AND note_id = ?")
             .bind(vid)
@@ -39,7 +40,7 @@ async fn version_text(state: &AppState, note: &str, vid: i64) -> ApiResult<Strin
         Some(room) => room,
         None => Arc::new(rooms::load(&state.db, id).await?),
     };
-    room.text_at(&frontiers).await.ok_or(AppError::NotFound)
+    room.version_at(&frontiers).await.ok_or(AppError::NotFound)
 }
 
 /// `GET /notes/:id/history`: the note's saved versions, newest first, as
@@ -66,7 +67,8 @@ pub async fn list(
         .collect::<Vec<_>>())))
 }
 
-/// `GET /notes/:id/history/:vid`: `{ text }`, the note as it was at that version.
+/// `GET /notes/:id/history/:vid`: `{ text, type_id, props }`, the note as it was at that version.
+/// `type_id` is the type its map named then, and `props` its values by property id.
 pub async fn get_version(
     State(state): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -74,11 +76,14 @@ pub async fn get_version(
 ) -> ApiResult<Json<Value>> {
     let id = parse_id(&id).ok_or(AppError::NotFound)?;
     require_note(&state, &me.id, &id, Role::Viewer).await?;
-    Ok(Json(json!({ "text": version_text(&state, &id, vid).await? })))
+    let (text, raw) = version_content(&state, &id, vid).await?;
+    let props = Props::from_raw(&raw);
+    Ok(Json(json!({ "text": text, "type_id": props.type_id, "props": props.values })))
 }
 
-/// `POST /notes/:id/history/:vid/restore`: that version's text becomes the note's current text
-/// as a new edit through its room, credited to the restorer. Returns `{ text }`.
+/// `POST /notes/:id/history/:vid/restore`: that version's text and properties become the note's
+/// current ones as one new edit through its room, credited to the restorer: every key the version's
+/// map had is set, every other key deleted. Returns `{ text, type_id, props }`.
 pub async fn restore(
     State(state): State<AppState>,
     CurrentUser(me): CurrentUser,
@@ -87,9 +92,20 @@ pub async fn restore(
     let id = parse_id(&id).ok_or(AppError::NotFound)?;
     require_note(&state, &me.id, &id, Role::Editor).await?;
     let note = Uuid::parse_str(&id).map_err(|_| AppError::NotFound)?;
-    let old = version_text(&state, &id, vid).await?;
+    let (old, old_props) = version_content(&state, &id, vid).await?;
     // The restore is its own entry, so the text it replaces stays in history and can be restored back.
     state.rooms.get_or_load(&state.db, note).await?.end_history_session().await;
-    let written = rooms::write_text(&state, note, &me.id, None, |_| old).await?;
-    Ok(Json(json!({ "text": written.text })))
+    let written = rooms::write_doc_by(&state, note, &me.id, None, None, |_, map| {
+        let now = props::raw_map_of(map);
+        for key in now.keys().filter(|k| !old_props.contains_key(*k)) {
+            props::set_key(map, key, None)?;
+        }
+        for (key, value) in &old_props {
+            props::set_key(map, key, Some(value))?;
+        }
+        Ok(Some(old))
+    })
+    .await?;
+    let (props, _) = rooms::read_props(&state, note).await?;
+    Ok(Json(json!({ "text": written.text, "type_id": props.type_id, "props": props.values })))
 }

@@ -6,6 +6,7 @@
 //   screens: login local local:settings home note:<title> notebook:<name> recent search:<query> shared trash
 //            share:<title> move:<title> new-notebook menu shortcuts notemenu:<title> styles:<title> scribe tasks new-task
 //            reminder (a reminder's alert)   (default: home note:Groceries)
+//            settings:types (Note Types in Preferences) picktype:<title> (a note's type picker)
 //   --narrow | --wide     window size (default: both)
 //   --dark | --light      style (default: both)
 //   --ai                  stand-in AI services, for summary:<title> tidy:<title> editai:<title> scribe
@@ -41,6 +42,12 @@ const at = (min) => {
 const routine = await demo.ann.note(demo.ids.home);
 await demo.write(demo.ann, routine, `# Routine\n- [ ] Stretch @${at(25).join(" ")}\n- [ ] Water the plants @${at(24 * 60)[0]} 08:00 every day`);
 const reminder = { note: routine, line: 1, text: "Stretch", title: "Routine", due: at(25)[0], time: at(25)[1], repeat: null, can_tick: true };
+
+// A Book note with its properties, for the typed-note screens.
+await demo.ann.call("POST", "/types/starter", {});
+const book = await demo.ann.note(demo.ids.home);
+await demo.write(demo.ann, book, "# The Overstory\n\nNine strangers, each summoned by trees.");
+await demo.ann.call("PATCH", `/notes/${book}/props`, { type: "Book", properties: { Author: "Richard Powers", Status: "Reading", Rating: 4, Started: "2026-11-12" } });
 
 mkdirSync(out, { recursive: true });
 const saved = [];

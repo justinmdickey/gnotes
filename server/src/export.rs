@@ -229,8 +229,8 @@ pub async fn notebook_zip(state: AppState, notebook_id: &str, user_id: &str) -> 
     // The notes inside, newest first, like the app's lists.
     let wanted: Vec<String> = wanted.into_iter().collect();
     let root = notebook_id.to_owned();
-    let notes: Vec<(String, String, Option<String>, i64)> = sqlx::query_as(
-        "SELECT n.id, n.title, n.notebook_id, n.updated_at FROM notes n
+    let notes: Vec<(String, String, Option<String>, i64, String)> = sqlx::query_as(
+        "SELECT n.id, n.title, n.notebook_id, n.updated_at, n.owner_id FROM notes n
          WHERE n.deleted_at IS NULL AND n.notebook_id IN (SELECT value FROM json_each(?1)) ORDER BY n.updated_at DESC",
     )
     .bind(serde_json::to_string(&wanted)?)
@@ -239,7 +239,7 @@ pub async fn notebook_zip(state: AppState, notebook_id: &str, user_id: &str) -> 
     // Where each file goes in the zip: `<top>/<notebook path>/…`, the same names the plain copies use.
     let paths: HashMap<&str, PathBuf> = notes
         .iter()
-        .map(|(id, title, notebook_id, _)| {
+        .map(|(id, title, notebook_id, _, _)| {
             // The top notebook's own notes sit in the zip's root folder, not a subfolder; the
             // chains below it carry their own names, without the top's.
             let sub = match notebook_id.as_deref() {
@@ -279,10 +279,11 @@ pub async fn notebook_zip(state: AppState, notebook_id: &str, user_id: &str) -> 
     // Each note's Markdown, with its `att:` links pointing at its attachment's place in the zip.
     // A blank note has nothing to export, like the plain copies.
     let mut entries: Vec<(String, Vec<u8>, zip::DateTime)> = Vec::new();
-    for (id, _, _, updated_at) in &notes {
+    let types = crate::types::all_live(&state.db).await?;
+    for (id, _, _, updated_at, owner) in &notes {
         let Ok(note_id) = Uuid::parse_str(id) else { continue };
-        let body = match crate::rooms::note_body(&state, note_id).await {
-            Ok(body) => body,
+        let (body, props) = match crate::rooms::note_content(&state, note_id).await {
+            Ok(content) => content,
             Err(e) => {
                 tracing::warn!("reading note {id} for the export zip: {e:#}");
                 continue;
@@ -292,7 +293,10 @@ pub async fn notebook_zip(state: AppState, notebook_id: &str, user_id: &str) -> 
             continue;
         }
         let path = &paths[id.as_str()];
-        let text = rewrite_links(&body, path.parent().unwrap_or(Path::new("")), &attachment_paths);
+        let mut text = rewrite_links(&body, path.parent().unwrap_or(Path::new("")), &attachment_paths);
+        if let Some(t) = props.type_id.as_ref().and_then(|t| types.get(&(owner.clone(), t.clone()))) {
+            text = format!("{}{text}", crate::types::front_matter(t, &props));
+        }
         entries.push((path.to_string_lossy().into_owned(), text.into_bytes(), zip_time(*updated_at)));
     }
 
@@ -431,6 +435,7 @@ fn clean(files: &HashMap<PathBuf, Option<i64>>, dirs: &[PathBuf], keep: &HashSet
 struct Note {
     id: String,
     owner: String,
+    owner_id: String,
     notebook_id: Option<String>,
     title: String,
     updated_at: i64,
@@ -460,9 +465,13 @@ fn notebook_dirs(notebooks: &[(String, Option<String>, String)]) -> HashMap<Stri
 /// Brings `data/export` in line with the database.
 pub async fn sync(state: &AppState) -> anyhow::Result<()> {
     let root = root(&state.config.data_dir);
-    let notes: Vec<(String, String, Option<String>, String, i64)> = sqlx::query_as(
-        "SELECT n.id, u.username, n.notebook_id, n.title, n.updated_at
-         FROM notes n JOIN users u ON u.id = n.owner_id WHERE n.deleted_at IS NULL",
+    // A typed note's copy also changes when its type does (a renamed property, a deleted type), so
+    // the copy's time is the later of the two.
+    let notes: Vec<(String, String, Option<String>, String, i64, String)> = sqlx::query_as(
+        "SELECT n.id, u.username, n.notebook_id, n.title, MAX(n.updated_at, COALESCE(t.updated_at, 0)), n.owner_id
+         FROM notes n JOIN users u ON u.id = n.owner_id
+         LEFT JOIN note_types t ON t.id = n.type_id AND t.owner_id = n.owner_id AND t.deleted_at IS NULL
+         WHERE n.deleted_at IS NULL",
     )
     .fetch_all(&state.db)
     .await?;
@@ -480,7 +489,7 @@ pub async fn sync(state: &AppState) -> anyhow::Result<()> {
     let notebook_dirs = notebook_dirs(&notebooks);
     let notes: Vec<Note> = notes
         .into_iter()
-        .map(|(id, owner, notebook_id, title, updated_at)| Note { id, owner, notebook_id, title, updated_at })
+        .map(|(id, owner, notebook_id, title, updated_at, owner_id)| Note { id, owner, owner_id, notebook_id, title, updated_at })
         .collect();
     let paths: HashMap<&str, PathBuf> = notes
         .iter()
@@ -500,6 +509,7 @@ pub async fn sync(state: &AppState) -> anyhow::Result<()> {
         })
         .collect();
 
+    let types = crate::types::all_live(&state.db).await?;
     let walk_root = root.clone();
     let (files, dirs) = tokio::task::spawn_blocking(move || walk(&walk_root)).await??;
 
@@ -513,11 +523,14 @@ pub async fn sync(state: &AppState) -> anyhow::Result<()> {
             continue;
         }
         let written = async {
-            let body = crate::rooms::note_body(state, Uuid::parse_str(&note.id)?).await?;
+            let (body, props) = crate::rooms::note_content(state, Uuid::parse_str(&note.id)?).await?;
             if body.trim().is_empty() {
                 return anyhow::Ok(false);
             }
-            let text = rewrite_links(&body, path.parent().unwrap(), &attachment_paths);
+            let mut text = rewrite_links(&body, path.parent().unwrap(), &attachment_paths);
+            if let Some(t) = props.type_id.as_ref().and_then(|t| types.get(&(note.owner_id.clone(), t.clone()))) {
+                text = format!("{}{text}", crate::types::front_matter(t, &props));
+            }
             let (path, at) = (path.clone(), note.updated_at);
             tokio::task::spawn_blocking(move || write_atomic(&path, text.as_bytes(), Some(at))).await??;
             Ok(true)
