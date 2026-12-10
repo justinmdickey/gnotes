@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import com.erisdor.gnotes.data.BKind
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -90,22 +91,19 @@ fun MarkdownView(
 }
 
 @Composable
-private fun palette(): MdPalette {
+internal fun palette(): MdPalette {
     val c = Gnotes.colors
     return remember(c) { MdPalette(c) }
 }
 
 @Composable
-private fun BlockView(b: MdBlock, p: MdPalette, links: MdLinkHandler, canEdit: Boolean, onToggle: (Int) -> Unit, embed: @Composable (MdBlock.Embed) -> Unit) {
+internal fun BlockView(b: MdBlock, p: MdPalette, links: MdLinkHandler, canEdit: Boolean, onToggle: (Int) -> Unit, embed: @Composable (MdBlock.Embed) -> Unit) {
     val fg = p.fg
     when (b) {
         is MdBlock.Heading -> PillText(inline(b.text, p, links), style = MdType.heading(b.level), color = p.s.headingColor(b.level))
         is MdBlock.Paragraph -> PillText(inline(b.text, p, links), style = MdType.body, color = fg)
         is MdBlock.Item -> ItemRow(b, p, links, canEdit, onToggle)
-        is MdBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
-            Box(Modifier.width(NoteShape.quoteBar).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(p.border))
-            PillText(inline(b.text, p, links), Modifier.padding(start = S.lg), style = MdType.body, color = p.dim)
-        }
+        is MdBlock.Quote -> QuoteFrame(p) { m, st, col -> PillText(inline(b.text, p, links), m, style = st, color = col) }
         is MdBlock.Code -> CodeCard(b, p)
         is MdBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 6.dp), color = p.border)
         is MdBlock.Table -> TableGrid(b, p, links)
@@ -138,39 +136,75 @@ val GUTTER = 18.dp
 private val S = GnotesTokens.Space
 private val R = GnotesTokens.Radius
 
-/** Space above a block: list rows sit close together, a heading gets air, everything else a regular gap. */
-private fun gapAbove(prev: MdBlock?, b: MdBlock) = when {
+/** Space above a block: list rows sit close together, a heading gets air, everything else a regular gap. Shared with the block editor. */
+internal fun gapFor(prev: BKind?, cur: BKind, level: Int) = when {
     prev == null -> 0.dp
-    b is MdBlock.Item && prev is MdBlock.Item -> S.xs2
-    b is MdBlock.Heading -> if (b.level <= 2) S.xl2 else S.xl
-    prev is MdBlock.Heading -> S.md
+    cur.isItem && prev.isItem -> S.xs2
+    cur == BKind.Heading -> if (level <= 2) S.xl2 else S.xl
+    prev == BKind.Heading -> S.md
     else -> S.lg
 }
 
+internal fun MdBlock.kindOf(): BKind = when (this) {
+    is MdBlock.Heading -> BKind.Heading
+    is MdBlock.Paragraph -> BKind.Paragraph
+    is MdBlock.Item -> when (kind) { MdBlock.Item.Kind.Bullet -> BKind.Bullet; MdBlock.Item.Kind.Number -> BKind.Number; else -> BKind.Task }
+    is MdBlock.Quote -> BKind.Quote
+    is MdBlock.Code -> BKind.Code
+    is MdBlock.Rule -> BKind.Rule
+    is MdBlock.Table -> BKind.Table
+    is MdBlock.Embed -> BKind.Embed
+}
+
+private fun gapAbove(prev: MdBlock?, b: MdBlock) = gapFor(prev?.kindOf(), b.kindOf(), (b as? MdBlock.Heading)?.level ?: 0)
+
 @Composable
 private fun ItemRow(b: MdBlock.Item, p: MdPalette, links: MdLinkHandler, canEdit: Boolean, onToggle: (Int) -> Unit) {
-    val done = b.kind == MdBlock.Item.Kind.Done
-    Row(Modifier.fillMaxWidth().padding(start = S.xl2 * b.depth), verticalAlignment = Alignment.Top) {
-        when (b.kind) {
-            MdBlock.Item.Kind.Bullet -> Box(Modifier.width(24.dp).height(26.dp), Alignment.Center) {
-                Box(Modifier.size(if (b.depth % 2 == 0) 6.dp else 5.dp).clip(CircleShape).then(
-                    if (b.depth % 2 == 0) Modifier.background(p.dim) else Modifier.border(1.2.dp, p.dim, CircleShape),
+    val kind = when (b.kind) { MdBlock.Item.Kind.Bullet -> BKind.Bullet; MdBlock.Item.Kind.Number -> BKind.Number; else -> BKind.Task }
+    ItemFrame(kind, b.depth, b.number, b.kind == MdBlock.Item.Kind.Done, canEdit, p, { onToggle(b.box) }) { m, st, col -> PillText(inline(b.text, p, links), m, style = st, color = col) }
+}
+
+/**
+ * The row a list line is drawn in: its marker (bullet dot, number or round tick box) and, beside it, the text. The reading view fills [text]
+ * with a label, the block editor with a text field, so both lay out exactly alike.
+ */
+@Composable
+internal fun ItemFrame(
+    kind: BKind, depth: Int, number: String, done: Boolean, canEdit: Boolean, p: MdPalette, onTick: () -> Unit,
+    text: @Composable (Modifier, androidx.compose.ui.text.TextStyle, Color) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(start = S.xl2 * depth), verticalAlignment = Alignment.Top) {
+        when (kind) {
+            BKind.Bullet -> Box(Modifier.width(24.dp).height(26.dp), Alignment.Center) {
+                Box(Modifier.size(if (depth % 2 == 0) 6.dp else 5.dp).clip(CircleShape).then(
+                    if (depth % 2 == 0) Modifier.background(p.dim) else Modifier.border(1.2.dp, p.dim, CircleShape),
                 ))
             }
-            MdBlock.Item.Kind.Number -> Text(
-                b.number + ".", Modifier.widthIn(min = 24.dp).padding(end = S.sm), style = MdType.body.copy(fontWeight = MdType.bold), color = p.dim, textAlign = TextAlign.End,
+            BKind.Number -> Text(
+                "$number.", Modifier.widthIn(min = 24.dp).padding(end = S.sm), style = MdType.body.copy(fontWeight = MdType.bold), color = p.dim, textAlign = TextAlign.End,
             )
             else -> Box(
                 Modifier.width(31.dp).height(30.dp)
-                    .then(if (canEdit) Modifier.clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Checkbox) { onToggle(b.box) } else Modifier)
+                    .then(if (canEdit) Modifier.clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Checkbox) { onTick() } else Modifier)
                     .semantics { contentDescription = if (done) "Done, tap to reopen" else "Open task, tap to tick" },
                 Alignment.CenterStart,
             ) { TickBox(done, p.c) }
         }
-        PillText(
-            inline(b.text, p, links), Modifier.weight(1f).padding(vertical = if (b.kind == MdBlock.Item.Kind.Open || done) 2.dp else 0.dp).heightIn(min = 26.dp).wrapContentHeight(Alignment.CenterVertically),
-            style = MdType.body.copy(textDecoration = if (done) TextDecoration.LineThrough else null), color = if (done) p.dim else p.fg,
+        text(
+            Modifier.weight(1f).padding(vertical = if (kind == BKind.Task) 2.dp else 0.dp).heightIn(min = 26.dp).wrapContentHeight(Alignment.CenterVertically),
+            MdType.body.copy(textDecoration = if (done) TextDecoration.LineThrough else null), if (done) p.dim else p.fg,
         )
+    }
+}
+
+/** A quote: a neutral bar down the left and dim text. The bar is drawn behind the row, so the text can be a plain label or a text field. */
+@Composable
+internal fun QuoteFrame(p: MdPalette, text: @Composable (Modifier, androidx.compose.ui.text.TextStyle, Color) -> Unit) {
+    Row(Modifier.drawBehind {
+        drawRoundRect(p.border, size = androidx.compose.ui.geometry.Size(NoteShape.quoteBar.toPx(), size.height), cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx()))
+    }) {
+        Spacer(Modifier.width(NoteShape.quoteBar))
+        text(Modifier.weight(1f).padding(start = S.lg), MdType.body, p.dim)
     }
 }
 
@@ -185,15 +219,18 @@ fun TickBox(done: Boolean, c: GnotesColors = Gnotes.colors) {
 
 @Composable
 private fun CodeCard(b: MdBlock.Code, p: MdPalette) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(NoteShape.codeRadius)).background(p.codeBg)) {
-        if (b.lang.isNotBlank()) Text(
-            b.lang, Modifier.align(Alignment.End).padding(top = 6.dp, end = 12.dp),
+    CodeFrame(b.lang, p) { m, st, col -> Text(b.code.ifEmpty { " " }, m, style = st, color = col, softWrap = false) }
+}
+
+/** The rounded card a code block sits on: its language at the top right, the code scrolling sideways. [code] is a label in the reading view and a text field in the editor. */
+@Composable
+internal fun CodeFrame(lang: String, p: MdPalette, modifier: Modifier = Modifier, code: @Composable (Modifier, androidx.compose.ui.text.TextStyle, Color) -> Unit) {
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(NoteShape.codeRadius)).background(p.codeBg)) {
+        if (lang.isNotBlank()) Text(
+            lang, Modifier.align(Alignment.End).padding(top = 6.dp, end = 12.dp),
             style = MaterialTheme.typography.bodySmall, color = p.dim,
         )
-        Text(
-            b.code.ifEmpty { " " }, Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = if (b.lang.isBlank()) 12.dp else 2.dp, bottom = 12.dp),
-            style = MdType.code, color = p.fg, softWrap = false,
-        )
+        code(Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = if (lang.isBlank()) 12.dp else 2.dp, bottom = 12.dp), MdType.code, p.fg)
     }
 }
 
