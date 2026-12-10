@@ -1,4 +1,5 @@
 import { api, ApiError, type Features, type Tree, type TreeNote, type TreeNotebook, type User } from "./api";
+import { refreshViews, viewsState } from "./views.svelte";
 import { loadSavedTypes, refreshTypes, typeById, typesState } from "./types.svelte";
 import { sync, type Status } from "./sync";
 import { cache, closeCache, flush, isQueued, loadQueue, openCache, queueNote, rememberUser, unreachable, uuidv7 } from "./offline";
@@ -21,7 +22,9 @@ export type View =
   /** Every #tag in your notes, with its count. */
   | { kind: "tags" }
   /** The notes holding one #tag. */
-  | { kind: "tag"; tag: string };
+  | { kind: "tag"; tag: string }
+  /** A saved view of one type's notes as a table; `new` is one not saved yet. */
+  | { kind: "view"; id: string };
 
 export const app = $state({
   user: null as User | null,
@@ -73,12 +76,13 @@ export function viewTitle(view: View, tree: Tree): string {
   if (view.kind === "tasks") return "Tasks";
   if (view.kind === "tags") return "Tags";
   if (view.kind === "tag") return `#${view.tag}`;
+  if (view.kind === "view") return viewsState.list.find((v) => v.id === view.id)?.name ?? "New View";
   return tree.notebooks.find((n) => n.id === view.id)?.name ?? "Notes";
 }
 
 /** Where new notes from `view` go: Shared, Trash and view-only notebooks can't take them, so the top folder does. */
 export function addableView(view: View): View {
-  if (view.kind === "shared-notes" || view.kind === "trash" || view.kind === "ask" || view.kind === "tasks" || view.kind === "tags" || view.kind === "tag")
+  if (view.kind === "shared-notes" || view.kind === "trash" || view.kind === "ask" || view.kind === "tasks" || view.kind === "tags" || view.kind === "tag" || view.kind === "view")
     return { kind: "root" };
   if (view.kind === "notebook") {
     const id = view.id;
@@ -91,9 +95,11 @@ export function addableView(view: View): View {
  * Apple Notes-style compose: make the note and drop straight into it. Offline, it's made on the device and sent later.
  * `add` starts it with a voice memo recording or the picked photos instead of the cursor.
  */
-export async function composeNote(view: View = app.view, add: "memo" | File[] | null = null) {
+export async function composeNote(view: View = app.view, add: "memo" | File[] | null = null, into?: { notebook: string | null; type: string }) {
+  // From a saved view the note is made where the view says, with its type, and the view stays behind it.
+  const stay = into ? view : null;
   view = addableView(view);
-  const notebook = view.kind === "notebook" ? view.id : null;
+  const notebook = into ? into.notebook : view.kind === "notebook" ? view.id : null;
   const id = uuidv7();
   let queued = app.status !== "online";
   if (!queued) {
@@ -113,8 +119,8 @@ export async function composeNote(view: View = app.view, add: "memo" | File[] | 
   app.freshNote = id;
   app.freshAdd = add;
   app.freshInsert = null;
-  app.freshType = defaultTypeOf(notebook);
-  navigate(view, id);
+  app.freshType = into ? into.type : defaultTypeOf(notebook);
+  navigate(stay ?? view, id);
   if (!queued) void refreshTree();
 }
 
@@ -281,6 +287,7 @@ export function startSession(user: User) {
   sync.onMeChanged = () => void refreshMe();
   sync.onTypesChanged = () => void refreshTypes();
   sync.onPropsChanged = () => void app.propsTick++;
+  sync.onViewsChanged = () => void refreshViews();
   loadSavedTypes();
   startReminders((fn) => (sync.onReminder = fn));
   sync.onNotesSaved = (done, total, saving) => {
@@ -311,6 +318,7 @@ export function startSession(user: User) {
   sync.saveAll(treeNoteIds);
   void refreshTree();
   void refreshTypes();
+  void refreshViews();
   readHash();
 }
 
@@ -322,6 +330,8 @@ export async function endSession() {
   endChat();
   forgetTasks();
   typesState.list = [];
+  viewsState.list = [];
+  viewsState.loaded = false;
   app.user = null;
   app.tree = { notebooks: [], notes: [], shared: [] };
   app.settings = false;
@@ -346,6 +356,7 @@ function viewPath(view: View): string {
   if (view.kind === "tasks") return "tasks";
   if (view.kind === "tags") return "tags";
   if (view.kind === "tag") return `tag/${view.tag}`;
+  if (view.kind === "view") return `view/${view.id}`;
   return view.kind === "shared-notes" ? "shared" : "all";
 }
 
@@ -404,7 +415,7 @@ export function goBack() {
 /** The screen above a note list: a notebook's parent notebook or the top folder, or nothing for tabs. */
 export function parentView(view: View): View | null {
   // Trash sits at the bottom of the top folder, and on phones Recent does too; Tags sits with them.
-  if (view.kind === "trash" || view.kind === "tags" || (view.kind === "all" && media.phone)) return { kind: "root" };
+  if (view.kind === "trash" || view.kind === "tags" || view.kind === "view" || (view.kind === "all" && media.phone)) return { kind: "root" };
   // A tag's notes sit under the Tags page.
   if (view.kind === "tag") return { kind: "tags" };
   if (view.kind !== "notebook") return null;
@@ -461,6 +472,7 @@ export function readHash() {
   else if (base === "ask") view = { kind: "ask" };
   else if (base === "tasks") view = { kind: "tasks" };
   else if (base === "tags") view = { kind: "tags" };
+  else if (/^view\/(new|[0-9a-f-]{36})$/.test(base))  view = { kind: "view", id: base.slice(5) };
   // A tag may hold "/" (like home/garden), so its name is everything after "tag/".
   else if (base.startsWith("tag/")) view = { kind: "tag", tag: base.slice(4).toLowerCase() };
   apply(view, note);
@@ -486,6 +498,7 @@ export function notesFor(view: View, tree: Tree): TreeNote[] {
     case "tasks":
     case "tags":
     case "tag":
+    case "view":
       return [];
   }
 }

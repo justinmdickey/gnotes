@@ -14,6 +14,7 @@
   import Login from "./Login.svelte";
   import Settings from "./Settings.svelte";
   import NoteList from "./NoteList.svelte";
+  import ViewPane from "./View.svelte";
   import Sidebar from "./Sidebar.svelte";
   import Tags from "./Tags.svelte";
   import TabBar from "./TabBar.svelte";
@@ -241,7 +242,7 @@
         {#if p === "sidebar"}
           <Sidebar />
         {:else if p === "list"}
-          {#if app.view.kind === "trash"}<Trash />{:else if app.view.kind === "ask"}<Ask />{:else if app.view.kind === "tasks"}<Tasks />{:else if app.view.kind === "tags" || app.view.kind === "tag"}<Tags />{:else}<NoteList />{/if}
+          {#if app.view.kind === "trash"}<Trash />{:else if app.view.kind === "ask"}<Ask />{:else if app.view.kind === "tasks"}<Tasks />{:else if app.view.kind === "tags" || app.view.kind === "tag"}<Tags />{:else if app.view.kind === "view"}<ViewPane />{:else}<NoteList />{/if}
         {:else if shownNote}
           {#key shownNote}
             <div class="note-swap" in:fadeIn={{ duration: 160 }}>
