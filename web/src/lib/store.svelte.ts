@@ -1,5 +1,5 @@
 import { api, ApiError, type Features, type Tree, type TreeNote, type TreeNotebook, type User } from "./api";
-import { loadSavedTypes, refreshTypes, typesState } from "./types.svelte";
+import { loadSavedTypes, refreshTypes, typeById, typesState } from "./types.svelte";
 import { sync, type Status } from "./sync";
 import { cache, closeCache, flush, isQueued, loadQueue, openCache, queueNote, rememberUser, unreachable, uuidv7 } from "./offline";
 import { media, toast } from "./ui.svelte";
@@ -37,6 +37,10 @@ export const app = $state({
   freshAdd: null as "memo" | File[] | null,
   /** Text a fresh note opens with already in it, like Today's note's date heading; the editor inserts it once, when ready. */
   freshInsert: null as string | null,
+  /** The type a fresh note starts with (its notebook's default); the editor writes it into the doc once, when ready, so it works offline. */
+  freshType: null as string | null,
+  /** Counts props_changed messages, so lists built from other notes' properties refetch. */
+  propsTick: 0,
   /** The Settings screen covers the whole app while open. */
   settings: false,
   /** The note editor or Ask's field has focus, so the phone's tab bar steps aside for the keyboard. */
@@ -109,8 +113,15 @@ export async function composeNote(view: View = app.view, add: "memo" | File[] | 
   app.freshNote = id;
   app.freshAdd = add;
   app.freshInsert = null;
+  app.freshType = defaultTypeOf(notebook);
   navigate(view, id);
   if (!queued) void refreshTree();
+}
+
+/** The type new notes in a notebook start with, when it has one that still exists. */
+export function defaultTypeOf(notebook: string | null): string | null {
+  const id = notebook ? (app.tree.notebooks.find((n) => n.id === notebook)?.default_type_id ?? null) : null;
+  return id && typeById(id) && !typeById(id)!.deleted ? id : null;
 }
 
 /** Today's note's title and heading: the long-form date, e.g. "Friday, December 4, 2026". */
@@ -147,6 +158,7 @@ export async function openToday() {
     await api.createNote(nb.id, id);
     app.freshNote = id;
     app.freshInsert = `# ${title}\n`;
+    app.freshType = defaultTypeOf(nb.id);
     navigate(view, id);
     void refreshTree();
   } catch (err) {
@@ -268,6 +280,7 @@ export function startSession(user: User) {
   sync.onTasksChanged = () => void refreshTasks();
   sync.onMeChanged = () => void refreshMe();
   sync.onTypesChanged = () => void refreshTypes();
+  sync.onPropsChanged = () => void app.propsTick++;
   loadSavedTypes();
   startReminders((fn) => (sync.onReminder = fn));
   sync.onNotesSaved = (done, total, saving) => {

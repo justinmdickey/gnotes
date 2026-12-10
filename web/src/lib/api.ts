@@ -23,6 +23,9 @@ export interface TreeNotebook {
   shared: boolean;
   /** Who it's shared with, by display name: only on your own notebooks. Missing from trees saved by older versions. */
   shared_with?: string[];
+  /** New notes made here start with this type (its owner's live type). */
+  default_type_id?: string | null;
+  owner_id?: string;
 }
 
 export interface TreeNote {
@@ -44,7 +47,7 @@ export interface TreeNote {
   type_id?: string | null;
 }
 
-export type PropKind = "text" | "number" | "date" | "choice" | "rating";
+export type PropKind = "text" | "number" | "date" | "choice" | "rating" | "link";
 export type OptStyle = "plain" | "accent" | "strong";
 export interface PropOption {
   id: string;
@@ -59,6 +62,8 @@ export interface PropDef {
   options?: PropOption[];
   unit?: string;
   unit_before?: boolean;
+  /** A link that holds a list of notes. */
+  multi?: boolean;
 }
 /** A note type, as /types lists it: yours, and others' that a note you can see uses. */
 export interface NoteType {
@@ -83,6 +88,16 @@ export interface PropIn {
   options?: { id?: string; label: string; style?: OptStyle }[];
   unit?: string;
   unit_before?: boolean;
+  multi?: boolean;
+}
+
+/** The notes whose link properties point at a note, as /notes/:id/relations groups them. */
+export interface RelationGroup {
+  type_id: string;
+  type_name: string;
+  prop_id: string;
+  prop_name: string;
+  notes: Backlink[];
 }
 
 /** A note that links to another one with [[its title]], as /notes/:id/backlinks lists them. */
@@ -484,6 +499,8 @@ export const api = {
   /** Holds a note at the top of every list it appears in, or lets it drop back. */
   pinNote: (id: string, pinned: boolean) => request("PUT", `/notes/${id}/pin`, { pinned }),
   /** The notes that link to this one with [[its title]], newest first; only the ones the caller can see. */
+  relations: (id: string) => request<{ groups: RelationGroup[] }>("GET", `/notes/${id}/relations`).then((r) => r.groups),
+  setDefaultType: (notebook: string, type_id: string | null) => request("PATCH", `/notebooks/${notebook}`, { default_type_id: type_id }),
   backlinks: (id: string) => request<Backlink[]>("GET", `/notes/${id}/backlinks`),
   /** Every #tag in your notes with its count, sorted by tag; trashed notes don't count. */
   tags: () => request<TagInfo[]>("GET", "/tags"),

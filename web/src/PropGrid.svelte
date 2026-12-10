@@ -2,13 +2,14 @@
   import { api, ApiError, type PropDef, type PropKind } from "./lib/api";
   import Icon from "./lib/Icon.svelte";
   import Menu from "./lib/Menu.svelte";
-  import { app } from "./lib/store.svelte";
+  import { app, openNote } from "./lib/store.svelte";
+  import LinkPicker from "./LinkPicker.svelte";
   import { formatDate, formatNumber, KIND_ICON, KIND_LABEL, refreshTypes, typeById, typesState } from "./lib/types.svelte";
   import { setValue, type NoteProps, type PropValue } from "./lib/props";
   import { toast } from "./lib/ui.svelte";
   import type { LoroDoc } from "loro-crdt";
 
-  let { doc, state: ctx }: { doc: LoroDoc; state: { props: NoteProps; canEdit: boolean } } = $props();
+  let { doc, noteId, state: ctx }: { doc: LoroDoc; noteId: string; state: { props: NoteProps; canEdit: boolean } } = $props();
 
   const type = $derived(typeById(ctx.props.type_id));
   const shown = $derived(type && !type.deleted ? type : undefined);
@@ -64,11 +65,14 @@
     try {
       const props = shown.properties.map((p) => ({ id: p.id, name: p.name, kind: p.kind }));
       const options = newKind === "choice" ? [{ label: "Yes" }, { label: "No" }] : undefined;
-      await api.updateType(shown.id, { properties: [...props, { name: newName.trim(), kind: newKind, ...(options ? { options } : {}) }] });
+      await api.updateType(shown.id, {
+        properties: [...props, { name: newName.trim(), kind: newKind, ...(options ? { options } : {}), ...(newKind === "link" && newMulti ? { multi: true } : {}) }],
+      });
       await refreshTypes();
       adding = false;
       newName = "";
       newKind = "text";
+      newMulti = false;
     } catch (e) {
       addError = e instanceof ApiError ? e.message : "Couldn't reach the server";
     } finally {
@@ -76,7 +80,24 @@
     }
   }
   const offline = $derived(app.status !== "online");
-  const kinds: PropKind[] = ["text", "number", "date", "choice", "rating"];
+  const kinds: PropKind[] = ["text", "number", "date", "choice", "rating", "link"];
+  let newMulti = $state(false);
+
+  // Links: a note id, or a list of them. A target missing from your tree (trashed, deleted, not
+  // shared with you) is shown dim and can't be opened; its title is never known here.
+  const ids = (p: PropDef): string[] => {
+    const v = values[p.id];
+    return Array.isArray(v) ? v : typeof v === "string" ? [v] : [];
+  };
+  const target = (id: string) => app.tree.notes.find((n) => n.id === id);
+  let linking = $state<PropDef | null>(null);
+  function addLink(p: PropDef, id: string) {
+    put(p, p.multi ? [...ids(p), id] : id);
+  }
+  function removeLink(p: PropDef, id: string) {
+    const rest = ids(p).filter((x) => x !== id);
+    put(p, p.multi ? (rest.length ? rest : undefined) : undefined);
+  }
   let dateInputs: Record<string, HTMLInputElement> = {};
 </script>
 
@@ -135,6 +156,25 @@
               {#snippet trigger()}{#if o}<span class="status {o.style}">{o.label}</span>{:else}<span class="dim">Empty</span>{/if}{/snippet}
             </Menu>
           {:else if o}<span class="status {o.style}">{o.label}</span>{:else}<span class="dim">Empty</span>{/if}
+        {:else if p.kind === "link"}
+          {#each ids(p) as id (id)}
+            {@const t = target(id)}
+            <span class="chip" class:gone={!t}>
+              {#if t}
+                <button class="chip-open flat" title="Open {t.title || 'New Note'}" onclick={() => openNote(id)}><Icon name="note" size={14} /><span class="chip-title">{t.title || "New Note"}</span></button>
+              {:else}
+                <span class="chip-open"><Icon name="note" size={14} /><span class="chip-title">Unavailable note</span></span>
+              {/if}
+              {#if ctx.canEdit}<button class="chip-x flat icon" aria-label="Remove {t?.title || 'link'}" title="Remove" onclick={() => removeLink(p, id)}><Icon name="close" size={12} /></button>{/if}
+            </span>
+          {/each}
+          {#if ctx.canEdit && (p.multi || !ids(p).length)}
+            {#if p.multi}
+              <button class="plus flat icon" aria-label="Add a note to {p.name}" title="Link a note" onclick={() => (linking = p)}><Icon name="plus" size={14} /></button>
+            {:else}
+              <button class="datebtn dim" aria-label="{p.name}: choose a note" onclick={() => (linking = p)}>Empty</button>
+            {/if}
+          {:else if !ids(p).length}<span class="dim">Empty</span>{/if}
         {:else if p.kind === "rating"}
           <span class="stars" role="radiogroup" aria-label={p.name}>
             {#each [1, 2, 3, 4, 5] as n (n)}
@@ -184,6 +224,9 @@
               <Icon name={KIND_ICON[k]} size={16} />{KIND_LABEL[k]}{#if newKind === k}<span class="tick"><Icon name="check" size={16} /></span>{/if}
             </button>
           {/each}
+          {#if newKind === "link"}
+            <label class="menu-item"><input type="checkbox" bind:checked={newMulti} />More than one</label>
+          {/if}
           <div class="hint dim">Every {shown.name} gets this property, empty until you fill it in.</div>
           {#if addError}<p class="error">{addError}</p>{/if}
           <div class="add-actions">
@@ -197,22 +240,27 @@
   <div class="props-rule"></div>
 {/if}
 
+{#if linking}
+  {@const p = linking}
+  <LinkPicker {noteId} propName={p.name} exclude={ids(p)} onpick={(id) => addLink(p, id)} onclose={() => (linking = null)} />
+{/if}
+
 <style>
   .props {
     display: grid;
     grid-template-columns: 124px minmax(0, 1fr);
-    row-gap: 2px;
-    padding: 4px 0 0;
-    font-size: 15px;
+    row-gap: var(--space-2xs);
+    padding: var(--space-xs) 0 0;
+    font-size: var(--text-md);
     font-family: var(--font-ui, inherit);
     line-height: 1.4;
   }
   .prop-label {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: var(--space-md);
     min-height: 34px;
-    font-size: 13px;
+    font-size: var(--text-sm);
     color: var(--dim-fg);
   }
   .prop-label span {
@@ -224,7 +272,7 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-sm);
     min-height: 34px;
     min-width: 0;
   }
@@ -234,28 +282,28 @@
   }
   .add-prop {
     min-height: 30px;
-    padding: 0 10px 0 6px;
-    margin-left: -6px;
-    font-size: 13px;
+    padding: 0 var(--space-md) 0 var(--space-sm);
+    margin-left: calc(-1 * var(--space-sm));
+    font-size: var(--text-sm);
     font-weight: 600;
     color: var(--dim-fg);
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--space-sm);
   }
   .add-prop:disabled {
     opacity: 0.6;
   }
   .props-rule {
     height: 1px;
-    margin: 10px 0 6px;
+    margin: var(--space-md) 0 var(--space-sm);
     background: var(--border);
   }
   .field {
     width: 100%;
     min-height: 30px;
-    padding: 0 6px;
-    margin-left: -6px;
+    padding: 0 var(--space-sm);
+    margin-left: calc(-1 * var(--space-sm));
     border: none;
     border-radius: var(--radius-sm);
     background: transparent;
@@ -275,8 +323,8 @@
   }
   .datebtn {
     min-height: 30px;
-    padding: 0 6px;
-    margin-left: -6px;
+    padding: 0 var(--space-sm);
+    margin-left: calc(-1 * var(--space-sm));
     border-radius: var(--radius-sm);
     background: transparent;
     font: inherit;
@@ -304,11 +352,11 @@
   .status {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 3px 10px;
-    border-radius: 999px;
+    gap: var(--space-sm);
+    padding: var(--space-xs) var(--space-md);
+    border-radius: var(--radius-pill);
     background: var(--button-bg);
-    font-size: 13px;
+    font-size: var(--text-sm);
     font-weight: 600;
     white-space: nowrap;
   }
@@ -317,12 +365,12 @@
     color: var(--accent);
   }
   .status.strong {
-    background: rgb(0 0 6 / 80%);
-    color: #fff;
+    background: var(--fg);
+    color: var(--view-bg);
   }
   .stars {
     display: inline-flex;
-    gap: 2px;
+    gap: var(--space-2xs);
     color: var(--fg);
   }
   .star {
@@ -344,15 +392,61 @@
     fill: currentColor;
   }
   .small {
-    font-size: 13px;
+    font-size: var(--text-sm);
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    border-radius: var(--radius-pill);
+    background: var(--button-bg);
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+  .chip.gone {
+    color: var(--dim-fg);
+    font-weight: 400;
+  }
+  .chip-open {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-sm);
+    min-height: 28px;
+    min-width: 0;
+    padding: 0 var(--space-md);
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+  }
+  button.chip-open:hover {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .chip-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chip-x {
+    min-height: 24px;
+    min-width: 24px;
+    margin-right: var(--space-2xs);
+    color: var(--dim-fg);
+  }
+  .plus {
+    min-height: 28px;
+    min-width: 28px;
+    border-radius: var(--radius-pill);
+    background: var(--button-bg);
   }
   .dim {
     color: var(--dim-fg);
   }
   :global(.pillbtn) {
     min-height: 30px;
-    padding: 0 6px;
-    margin-left: -6px;
+    padding: 0 var(--space-sm);
+    margin-left: calc(-1 * var(--space-sm));
     background: transparent;
     font: inherit;
   }
@@ -360,23 +454,23 @@
     grid-column: 1 / -1;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: var(--space-2xs);
     width: min(288px, 100%);
-    padding: 8px;
-    margin: 2px 0 4px;
+    padding: var(--space-md);
+    margin: var(--space-2xs) 0 var(--space-xs);
     border-radius: var(--radius-md);
     background: var(--popover-bg);
     box-shadow: var(--shadow-md);
   }
   .add-pop .name {
     margin: 0;
-    padding: 0 10px;
+    padding: 0 var(--space-md);
     min-height: 36px;
     background: var(--entry-bg);
   }
   .cap {
-    margin: 8px 8px 4px;
-    font-size: 12px;
+    margin: var(--space-md) var(--space-md) var(--space-xs);
+    font-size: var(--text-xs);
     font-weight: 800;
     color: var(--dim-fg);
   }
@@ -384,9 +478,9 @@
     display: flex;
     align-items: center;
     justify-content: flex-start;
-    gap: 10px;
+    gap: var(--space-md);
     min-height: 36px;
-    padding: 0 10px;
+    padding: 0 var(--space-md);
     border-radius: var(--radius-sm);
     background: transparent;
     font-weight: 400;
@@ -401,20 +495,20 @@
     display: inline-flex;
   }
   .hint {
-    margin: 6px 8px;
-    font-size: 13px;
+    margin: var(--space-sm) var(--space-md);
+    font-size: var(--text-sm);
     line-height: 1.4;
   }
   .add-actions {
     display: flex;
-    gap: 8px;
+    gap: var(--space-md);
     justify-content: flex-end;
-    margin-top: 4px;
+    margin-top: var(--space-xs);
   }
   .error {
-    margin: 4px 8px;
+    margin: var(--space-xs) var(--space-md);
     color: var(--destructive);
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
   @media (max-width: 700px) {
     .prop-label,

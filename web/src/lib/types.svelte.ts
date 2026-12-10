@@ -40,8 +40,8 @@ export function loadSavedTypes() {
   });
 }
 
-export const KIND_ICON = { text: "kind_text", number: "kind_number", date: "calendar", choice: "kind_choice", rating: "star" } as const;
-export const KIND_LABEL: Record<PropKind, string> = { text: "Text", number: "Number", date: "Date", choice: "Choice", rating: "Rating" };
+export const KIND_ICON = { text: "kind_text", number: "kind_number", date: "calendar", choice: "kind_choice", rating: "star", link: "link" } as const;
+export const KIND_LABEL: Record<PropKind, string> = { text: "Text", number: "Number", date: "Date", choice: "Choice", rating: "Rating", link: "Link to a note" };
 export const TYPE_ICONS = ["note", "book", "recipe", "car", "plant", "person_type", "place", "project", "money", "health", "home", "star"] as const;
 /** The server's icon names; `person` there is `person_type` here (the other is a filled avatar). */
 export const typeIcon = (name: string) => (name === "person" ? "person_type" : (TYPE_ICONS as readonly string[]).includes(name) ? name : "note") as (typeof TYPE_ICONS)[number];
