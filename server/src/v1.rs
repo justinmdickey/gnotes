@@ -43,6 +43,8 @@ pub fn router() -> Router<AppState> {
         .route("/notebooks", get(list_notebooks).post(create_notebook))
         .route("/notebooks/{id}", patch(update_notebook))
         .route("/types", get(list_types))
+        .route("/views", get(list_views))
+        .route("/views/{id}/notes", get(view_notes))
         .route("/notes", get(list_notes).post(create_note))
         .route("/notes/{id}", get(get_note).patch(update_note).delete(delete_note))
         .route("/notes/{id}/append", post(append))
@@ -300,6 +302,34 @@ async fn list_types(State(state): State<AppState>, key: KeyUser) -> ApiResult<Js
             })
             .collect(),
     ))
+}
+
+/// `GET /v1/views`: your saved views with how many notes each holds, inside the key's notebook limit.
+async fn list_views(State(state): State<AppState>, key: KeyUser) -> ApiResult<Json<serde_json::Value>> {
+    let mut out = Vec::new();
+    for v in crate::views::list_of(&state, &key.user.id).await? {
+        let count = crate::views::run(&state, &key.user, key.notebooks.as_ref(), &v.query, true, 0, 0).await.ok().map(|r| r.total);
+        out.push(serde_json::json!({ "id": v.id, "name": v.name, "query": v.query, "layout": v.layout, "updated_at": timestamp(v.updated_at), "count": count }));
+    }
+    Ok(Json(serde_json::json!({ "views": out })))
+}
+
+#[derive(Deserialize)]
+struct ViewPaging {
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+/// `GET /v1/views/{id}/notes`: runs a saved view of yours.
+async fn view_notes(State(state): State<AppState>, key: KeyUser, Path(id): Path<String>, Query(p): Query<ViewPaging>) -> ApiResult<Json<serde_json::Value>> {
+    let v = crate::views::one(&state, &key.user.id, &id).await?;
+    let run = crate::views::run(&state, &key.user, key.notebooks.as_ref(), &v.query, true, p.limit.unwrap_or(200), p.offset.unwrap_or(0)).await?;
+    let mut out = serde_json::to_value(&run).map_err(|e| AppError::Internal(e.into()))?;
+    for row in out["rows"].as_array_mut().into_iter().flatten() {
+        let ms = row["updated_at"].as_i64().unwrap_or(0);
+        row["updated_at"] = serde_json::json!(timestamp(ms));
+    }
+    Ok(Json(out))
 }
 
 /// `GET /v1/notes`: notes you can see, most recently changed first.

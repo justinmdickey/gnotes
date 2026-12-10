@@ -52,6 +52,8 @@ Edits a key makes show in the note's History as "Added by agent key '<name>'", a
 | `PATCH /notebooks/{id}` | Rename a notebook, move it, or both: `{ "name"?, "parent_id"? }`. `default_type_id` (the owner only; one of their live types, or `null`) sets the type new notes in it start with; `/tree` notebooks carry it |
 | `GET /notes/{id}/relations` | Notes you can see whose link properties point at this one, grouped: `{ "groups": [{ "type_id", "type_name", "prop_id", "prop_name", "notes": [{ "id", "title", "notebook_id", "updated_at" }] }] }` |
 | `GET /types` | The note types you can see: yours, and other people's that a note you can see uses. Each has `id`, `owner`, `name`, `icon`, `updated_at`, `deleted`, `note_count`, `properties` and `removed_properties` (see "Typed notes") |
+| `GET /views` | Your saved views: `{ "views": [{ "id", "name", "query", "layout", "updated_at", "count" }] }`; `count` is how many notes each holds (inside a key's notebook limit) |
+| `GET /views/{id}/notes` | Runs one of your saved views: `{ "total", "type_total", "ignored", "rows": [{ "id", "title", "notebook_id", "updated_at", "pinned", "tags", "props" }], "links" }`. Query: `limit` (200, max 500), `offset`. `props` is the stored values by property id (see `GET /types`); `links` maps link targets you can see to their titles |
 | `GET /notes` | Notes you can see, newest change first. Query: `notebook_id`, `type_id`, `limit` (100, max 1000). Each has `type_id` (`null` for a plain note) |
 | `POST /notes` | Make a note: `{ "notebook_id"?, "text"?, "type"?, "properties"? }` |
 | `GET /notes/{id}` | A note with its text |

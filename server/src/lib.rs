@@ -31,6 +31,7 @@ pub mod throttle;
 pub mod tidy;
 pub mod tree;
 pub mod types;
+pub mod views;
 pub mod util;
 pub mod v1;
 pub mod ws;
@@ -256,6 +257,10 @@ pub fn router(state: AppState) -> Router {
         .route("/types/starter", post(types::starter))
         .route("/types/{id}", patch(types::update).delete(types::delete))
         .route("/notes/{id}/props", patch(types::patch_note))
+        .route("/query", post(views::query))
+        .route("/views", get(views::list).post(views::create))
+        .route("/views/{id}", patch(views::update).delete(views::delete))
+        .route("/views/{id}/notes", get(views::notes))
         .route("/tags", get(tags::list))
         // Tags can hold "/" (like #home/garden), so the tag's page is a catch-all that splits itself.
         .route("/tags/{*tail}", get(tags::tag_notes))
