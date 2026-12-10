@@ -53,9 +53,9 @@ internal val ADWAITA_ACCENT_TEXT = Color(0xFF78AEED)
  */
 private val Adwaita = GnotesTokens.Dark.run {
     GnotesColors(
-        windowBg, viewBg, sidebarBg, headerbarBg, dialogBg, popoverBg, cardBg, fg, dimFg, border, hover, active, buttonBg, entryBg, scrim,
+        windowBg, viewBg, sidebarBg, headerbarBg, dialogBg, popoverBg, Color(0xFF313137), fg, dimFg, border, hover, active, buttonBg, entryBg, scrim,
         ADWAITA_ACCENT_TEXT, accentBg, accentFg, accentSoft, destructive, destructiveBg, success, warning, shared, highlightBg, highlightFg, toastBg, toastFg, toastAction, codeBg,
-        raised = headerbarBg, hairline = Color(0xFF3A3A3F), mutedFg = Color(0xA6FFFFFF),
+        raised = Color(0xFF313137), hairline = Color(0xFF3A3A3F), mutedFg = Color(0xA6FFFFFF),
     )
 }
 
