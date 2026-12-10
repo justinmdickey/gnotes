@@ -165,5 +165,6 @@ private fun DialogHost(
             MoveSheet(spec, notebooks, parent, onDismiss) { to -> ops.move(spec.kind, spec.id, to) }
         }
         is DialogSpec.Share -> ShareSheet(container, spec, onDismiss)
+        is DialogSpec.Export -> ExportRunner(container, spec.id, spec.name, onDismiss)
     }
 }

@@ -19,6 +19,7 @@ sealed interface DialogSpec {
     data class RenameNotebook(val id: String, val name: String) : DialogSpec
     /** [kind] is `note` or `notebook`. */
     data class Move(val kind: String, val id: String, val name: String) : DialogSpec
+    data class Export(val id: String, val name: String) : DialogSpec
     data class Share(val kind: String, val id: String, val name: String) : DialogSpec
 }
 

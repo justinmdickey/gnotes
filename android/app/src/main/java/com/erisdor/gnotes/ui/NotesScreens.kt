@@ -163,6 +163,7 @@ fun sharedRootsOf(notebooks: List<Notebook>, notes: List<NoteSummary>, me: Strin
 }
 
 private fun notebookActions(nb: Notebook, nav: Navigator, ops: Ops): List<SheetAction> = buildList {
+    add(SheetAction(GIcon["download"], "Export as zip…") { nav.showDialog(DialogSpec.Export(nb.id, nb.name)) })
     if (nb.role == "owner") {
         add(SheetAction(GIcon["rename"], "Rename…") { nav.showDialog(DialogSpec.RenameNotebook(nb.id, nb.name)) })
         add(SheetAction(GIcon["people"], "Share…") { nav.showDialog(DialogSpec.Share("notebook", nb.id, nb.name)) })

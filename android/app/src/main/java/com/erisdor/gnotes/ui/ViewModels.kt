@@ -11,8 +11,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-class NoteViewModel(private val c: AppContainer, private val id: String) : ViewModel() {
-    val editor = NoteEditor(c.appScope, id, load = { c.tree.load(it) }, save = { i, t, v -> c.tree.save(i, t, v) })
+class NoteViewModel(val container: AppContainer, private val id: String) : ViewModel() {
+    val editor = NoteEditor(container.appScope, id, load = { container.tree.load(it) }, save = { i, t, v -> container.tree.save(i, t, v) })
     val noteId get() = id
     val state get() = editor.state
     val trashError = MutableStateFlow<String?>(null)
@@ -25,13 +25,13 @@ class NoteViewModel(private val c: AppContainer, private val id: String) : ViewM
     }
 
     /** The note with this title (case aside), for `[[wiki links]]`. */
-    fun noteIdByTitle(title: String): String? = c.tree.state.value.notes.firstOrNull { it.title.equals(title.trim(), ignoreCase = true) }?.id
+    fun noteIdByTitle(title: String): String? = container.tree.state.value.notes.firstOrNull { it.title.equals(title.trim(), ignoreCase = true) }?.id
 
     fun retry() { viewModelScope.launch { editor.open() } }
     fun trash(onDone: () -> Unit) {
         editor.flush()
         viewModelScope.launch {
-            try { c.tree.trash(id); onDone() } catch (e: GnotesException) { trashError.value = e.message }
+            try { container.tree.trash(id); onDone() } catch (e: GnotesException) { trashError.value = e.message }
         }
     }
 

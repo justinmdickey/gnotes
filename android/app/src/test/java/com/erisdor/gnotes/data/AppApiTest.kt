@@ -121,4 +121,36 @@ class AppApiTest {
         assertEquals("sh", api.share(s, "note", "n", "sam", "editor"))
         assertEquals("""{"resource_type":"note","resource_id":"n","username":"sam","role":"editor"}""", server.takeRequest().body!!.utf8())
     }
+
+    @Test fun sharingRoutes() = runTest {
+        server.enqueue(json("""[{"id":"s1","username":"ann","display_name":"Ann","role":"editor"}]"""))
+        server.enqueue(json("""{"id":"s2"}"""))
+        server.enqueue(json("""{"id":"i1","token":"tok","expires_at":9}"""))
+        assertEquals("editor", api.shares(s, "note", "n1")[0].role)
+        assertEquals("s2", api.share(s, "notebook", "b1", "ann", "viewer"))
+        assertEquals("tok", api.invite(s, "note", "n1", "editor").token)
+        assertEquals("/api/notes/n1/shares", server.takeRequest().url.encodedPath)
+        val post = server.takeRequest()
+        assertEquals("/api/shares", post.url.encodedPath)
+        assertTrue(post.body!!.utf8().let { it.contains("\"resource_type\":\"notebook\"") && it.contains("\"username\":\"ann\"") })
+        assertEquals("/api/invites", server.takeRequest().url.encodedPath)
+    }
+
+    @Test fun backlinksHistoryRestoreAndExport() = runTest {
+        server.enqueue(json("""[{"id":"x","title":"Other","notebook_id":null,"updated_at":3}]"""))
+        server.enqueue(json("""[{"id":7,"display_name":"Demo","created_at":100}]"""))
+        server.enqueue(json("""{"text":"old"}"""))
+        server.enqueue(json("""{"text":"old"}"""))
+        server.enqueue(MockResponse.Builder().body("PK").build())
+        assertEquals("Other", api.backlinks(s, "n1")[0].title)
+        assertEquals(7L, api.history(s, "n1")[0].id)
+        assertEquals("old", api.historyVersion(s, "n1", 7))
+        assertEquals("old", api.restoreVersion(s, "n1", 7))
+        assertEquals(2, api.exportNotebook(s, "b1").size)
+        assertEquals("/api/notes/n1/backlinks", server.takeRequest().url.encodedPath)
+        assertEquals("/api/notes/n1/history", server.takeRequest().url.encodedPath)
+        assertEquals("/api/notes/n1/history/7", server.takeRequest().url.encodedPath)
+        val r = server.takeRequest(); assertEquals("POST", r.method); assertEquals("/api/notes/n1/history/7/restore", r.url.encodedPath)
+        assertEquals("/api/notebooks/b1/export", server.takeRequest().url.encodedPath)
+    }
 }
