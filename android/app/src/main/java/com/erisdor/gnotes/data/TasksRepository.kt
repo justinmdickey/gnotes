@@ -9,7 +9,11 @@ import java.time.LocalDate
 data class TasksState(val items: List<TaskItem> = emptyList(), val loaded: Boolean = false, val refreshing: Boolean = false, val error: String? = null)
 
 /** Every checkbox in every note you can see (the server's task index), ticked and added through the app's own routes. */
-class TasksRepository(private val tree: TreeRepository, private val today: () -> LocalDate = { LocalDate.now() }) {
+class TasksRepository(
+    private val tree: TreeRepository, private val today: () -> LocalDate = { LocalDate.now() },
+    /** Called with the fresh task list after every load: the reminders hook in here. */
+    var onLoaded: (List<TaskItem>) -> Unit = {},
+) {
     private val _state = MutableStateFlow(TasksState())
     val state: StateFlow<TasksState> = _state
 
@@ -20,6 +24,7 @@ class TasksRepository(private val tree: TreeRepository, private val today: () ->
         try {
             val items = tree.read { api, s -> api.tasks(s) }
             _state.value = TasksState(items, loaded = true)
+            onLoaded(items)
         } catch (e: GnotesException) {
             _state.update { it.copy(refreshing = false, error = e.message) }
         }

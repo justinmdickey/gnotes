@@ -80,7 +80,7 @@ Findings:
 | New task to Inbox (date, time, repeat) | FAB sheet with date and time pickers | done |
 | Due date on a line in a note | "Due" button on the format bar | planned |
 | Repeating tasks | Server moves the date; shown as a repeat chip | done |
-| Reminders (Web Push on the web) | Local notifications (AlarmManager + WorkManager), Done and Snooze actions | planned |
+| Reminders (Web Push on the web) | Local notifications (AlarmManager + WorkManager), Done and Snooze actions | done (verified on emulator: alarm fired, Done ticked the task on the server) |
 | Hide a note's checkboxes from Tasks | Note menu | planned |
 
 ## AI

@@ -13,7 +13,7 @@ import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 /** Lazy singletons, built once by [App]. No DI framework. */
-class AppContainer(context: Context, private val cipher: SecretCipher = KeystoreCipher()) {
+class AppContainer(private val context: Context, private val cipher: SecretCipher = KeystoreCipher()) {
     /** Outlives screens: note saves started on the way out must finish. */
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -37,19 +37,24 @@ class AppContainer(context: Context, private val cipher: SecretCipher = Keystore
     val session: StateFlow<SessionState> = _session
 
     val tree by lazy { TreeRepository(api, appApi, ::currentSession, ::signedOut) }
-    val tasks by lazy { TasksRepository(tree) }
+    val reminders by lazy { com.erisdor.gnotes.reminders.ReminderScheduler(context.applicationContext) }
+    val tasks by lazy {
+        TasksRepository(tree).also { it.onLoaded = { list -> reminders.sync(com.erisdor.gnotes.reminders.ReminderPlanner.plan(list, System.currentTimeMillis())) } }
+    }
 
     private fun currentSession(): Session? = (_session.value as? SessionState.SignedIn)?.session
 
     suspend fun restore() {
         val s = sessionStore.load()
         _session.value = if (s != null) SessionState.SignedIn(s) else SessionState.SignedOut
+        if (s != null) com.erisdor.gnotes.reminders.ReminderWorker.enqueue(context.applicationContext)
     }
 
     suspend fun signIn(url: String, username: String, password: String) {
         val s = api.signIn(url, username, password, "Gnotes Android")
         sessionStore.save(s)
         _session.value = SessionState.SignedIn(s)
+        com.erisdor.gnotes.reminders.ReminderWorker.enqueue(context.applicationContext)
     }
 
     suspend fun signOut() {
@@ -59,6 +64,8 @@ class AppContainer(context: Context, private val cipher: SecretCipher = Keystore
     }
 
     private fun signedOut() {
+        reminders.cancelAll()
+        com.erisdor.gnotes.reminders.ReminderWorker.cancel(context.applicationContext)
         tree.reset()
         tasks.reset()
         _session.value = SessionState.SignedOut

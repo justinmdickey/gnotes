@@ -91,6 +91,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    implementation(libs.work.runtime.ktx)
     // Retrofit is optional: Frigate uses it, Stereo and Widgets call OkHttp directly. Either is fine; do not mix both in one app.
     // implementation(libs.retrofit); implementation(libs.retrofit.kotlinx.serialization)
 

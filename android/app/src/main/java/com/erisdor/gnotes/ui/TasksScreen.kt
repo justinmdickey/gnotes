@@ -34,7 +34,13 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
     val today = remember { LocalDate.now() }
     var query by rememberSaveable { mutableStateOf("") }
     var adding by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { container.tasks.refresh() }
+    // Reminders need the notification permission (Android 13+): ask the first time Tasks opens.
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val askNotify = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(Unit) {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) askNotify.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        container.tasks.refresh()
+    }
     LaunchedEffect(st.error) { st.error?.let { toast.show(it, null, null); container.tasks.dismissError() } }
 
     val groups = TasksLogic.grouped(st.items, today, query)
