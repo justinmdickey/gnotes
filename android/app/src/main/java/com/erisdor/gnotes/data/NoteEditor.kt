@@ -78,7 +78,7 @@ class NoteEditor(
 
     /**
      * Picks up edits made elsewhere (the web, another phone) while this note is open and untouched. Live co-editing needs a Loro
-     * client (see docs/PARITY.md); until then a clean note re-reads itself on a timer. Never replaces text that has unsaved typing.
+     * client (see android/docs/PARITY.md and docs/design/PARITY.md); until then a clean note re-reads itself on a timer. Never replaces text that has unsaved typing.
      */
     suspend fun poll() = lock.withLock {
         val cur = _state.value
