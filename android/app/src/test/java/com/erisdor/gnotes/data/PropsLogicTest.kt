@@ -146,4 +146,32 @@ class PropsLogicTest {
         assertEquals("see Dune", TreeRepository.stripMarks("see [[Dune]]"))
         assertEquals("first", TreeRepository.previewOf("Title\n\n1. first"))
     }
+
+    @Test fun aWrittenDateInAPreviewReadsAsItsLabel() {
+        val today = java.time.LocalDate.of(2026, 12, 10)
+        assertEquals("Call Sam Today", TreeRepository.stripMarks("Call Sam @2026-12-10", today))
+    }
+
+    @Test fun clearDoneTakesTickedItemsButNotTheTitleOrFencedOnes() {
+        val t = "# Plan\n- [x] one\n- [ ] two\n```\n- [x] code\n```\n- [X] three"
+        val (out, n) = TasksLogic.clearDone(t)
+        assertEquals(2, n); assertEquals("# Plan\n- [ ] two\n```\n- [x] code\n```", out)
+        assertTrue(TasksLogic.hasChecklist(t)); assertFalse(TasksLogic.hasChecklist("# Plan\ntext"))
+        assertEquals(0, TasksLogic.clearDone("- [x] title line is never touched").second)
+    }
+
+    @Test fun anInviteLinkNamesTheServerAndTheToken() {
+        assertEquals(LaunchAction.Join("https://notes.example.com", "abcDEF123456"), LaunchActions.join("https://notes.example.com/join/abcDEF123456"))
+        assertEquals(LaunchAction.Join("http://10.0.2.2:18517", "abcDEF123456"), LaunchActions.join(" http://10.0.2.2:18517/join/abcDEF123456/?x=1 "))
+        assertNull(LaunchActions.join("https://notes.example.com/n/abcDEF123456")); assertNull(LaunchActions.join(null))
+        assertEquals(LaunchAction.Join("https://a.b", "abcDEF123456"), LaunchActions.from("android.intent.action.VIEW", null, null, "https://a.b/join/abcDEF123456", emptyList()))
+    }
+
+    @Test fun doubleBracketsOpenASuggestionAndCompleteToALink() {
+        assertEquals(4 to "Du", MarkdownEdit.wikiQuery("See [[Du", 8)); assertEquals(0 to "", MarkdownEdit.wikiQuery("[[", 2))
+        assertNull(MarkdownEdit.wikiQuery("See [[Dune]] and", 15)); assertNull(MarkdownEdit.wikiQuery("plain text", 5)); assertNull(MarkdownEdit.wikiQuery("[[a\nb", 6))
+        val e = MarkdownEdit.completeWiki(Edit("See [[Du", 8), 4, "Dune")
+        assertEquals("See [[Dune]]", e.text); assertEquals(12, e.start)
+        assertEquals("See [[Dune]] x", MarkdownEdit.completeWiki(Edit("See [[Du]] x", 8), 4, "Dune").text)
+    }
 }

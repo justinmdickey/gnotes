@@ -15,6 +15,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,6 +72,8 @@ class PropsHost(
     val onOpenNote: (String) -> Unit,
     val onPickLink: (PropertyValue) -> Unit,
     val onToast: (String) -> Unit,
+    /** Adds a property to the type (name, kind, multi); null when the type is not yours; returns the server's words on a refusal. */
+    val onAddProperty: (suspend (String, String, Boolean) -> String?)? = null,
 )
 
 /** The grid is drawn for a typed note whose type is still there. */
@@ -94,14 +97,17 @@ fun PropsHead(host: PropsHost, open: Boolean, onToggle: () -> Unit) {
                         .padding(horizontal = GnotesTokens.Space.md).semantics { contentDescription = if (open) "Hide properties" else "Show properties" },
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.sm),
                 ) {
-                    chips.forEach { ch ->
-                        Text(
-                            ch.text, Modifier.clip(CircleShape).background(c.buttonBg).padding(horizontal = 10.dp, vertical = 2.dp),
-                            color = c.fg, fontSize = GnotesTokens.Text.xs, lineHeight = GnotesTokens.Text.xsLine, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
+                    if (open) Text("Hide properties", color = c.dimFg, style = MaterialTheme.typography.bodyMedium)
+                    else {
+                        chips.forEach { ch ->
+                            Text(
+                                ch.text, Modifier.clip(CircleShape).background(c.buttonBg).padding(horizontal = 10.dp, vertical = 2.dp),
+                                color = c.fg, fontSize = GnotesTokens.Text.xs, lineHeight = GnotesTokens.Text.xsLine, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        if (chips.isEmpty()) Text("Properties", color = c.dimFg, style = MaterialTheme.typography.bodyMedium)
                     }
-                    if (chips.isEmpty()) Text("Properties", color = c.dimFg, style = MaterialTheme.typography.bodyMedium)
-                    GIconView(if (open) "collapse" else "expand", tint = c.dimFg, size = 14)
+                    GIconView(if (open) "chevron_up" else "expand", tint = c.dimFg, size = 14)
                 }
             }
         }
@@ -152,7 +158,49 @@ fun PropGrid(host: PropsHost, panel: Boolean = false, modifier: Modifier = Modif
                 }
             }
         }
+        host.onAddProperty?.let { AddPropertyRow(it) }
     }
+}
+
+private val ADD_KINDS = listOf("text" to "Text", "number" to "Number", "date" to "Date", "choice" to "Select", "rating" to "Rating", "link" to "Link")
+
+/** "Add property": a name and a kind, added to the type for every note that uses it (the web's add popover). */
+@Composable
+private fun AddPropertyRow(add: suspend (String, String, Boolean) -> String?) {
+    val c = Gnotes.colors
+    var open by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf("text") }
+    var multi by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    Row(Modifier.heightIn(min = 44.dp).clip(CircleShape).clickable(role = Role.Button) { open = true }.padding(end = GnotesTokens.Space.md), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.md)) {
+        GIconView("plus", tint = c.dimFg, size = 14); Text("Add property", color = c.dimFg, fontSize = GnotesTokens.Text.sm)
+    }
+    if (open) AlertDialog(
+        onDismissRequest = { if (!busy) open = false },
+        title = { Text("Add property") },
+        text = {
+            Column {
+                OutlinedTextField(name, { name = it.take(40) }, singleLine = true, label = { Text("Name") }, modifier = Modifier.fillMaxWidth())
+                ADD_KINDS.forEach { (k, label) ->
+                    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.RadioButton) { kind = k }, verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(kind == k, onClick = null); Spacer(Modifier.width(12.dp)); GIconView(kindIcon(k), tint = c.dimFg, size = 16); Spacer(Modifier.width(8.dp)); Text(label)
+                    }
+                }
+                if (kind == "link") Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Checkbox) { multi = !multi }, verticalAlignment = Alignment.CenterVertically) { Checkbox(multi, { multi = it }); Text("Can hold several notes") }
+                error?.let { Text(it, color = c.destructive, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank() && !busy, onClick = {
+                busy = true; error = null
+                scope.launch { val e = add(name, kind, multi); busy = false; if (e == null) { open = false; name = ""; kind = "text"; multi = false } else error = e }
+            }) { Text("Add") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = { open = false }) { Text("Cancel") } },
+    )
 }
 
 @Composable

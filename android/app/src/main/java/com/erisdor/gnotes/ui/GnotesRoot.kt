@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateDpAsState
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -33,7 +34,9 @@ fun GnotesRoot(container: AppContainer) {
         SessionState.SignedOut -> {
             val bars = LocalBarTint.current
             SideEffect { bars.top = null; bars.bottom = null }
-            SignInScreen(container)
+            val asked by container.launch.collectAsState()
+            val join = asked as? LaunchAction.Join
+            if (join != null) JoinScreen(container, join) { container.launch.value = null } else SignInScreen(container)
         }
         is SessionState.SignedIn -> SignedInHost(container, s.session.displayName, s.session.baseUrl)
     }
@@ -87,6 +90,7 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
         when (a) {
             LaunchAction.NewNote -> ops.newNote(null) { set(stack.openNote(it)) }
             LaunchAction.Today -> ops.openToday({ set(stack.openNote(it)) })
+            is LaunchAction.Join -> toaster.show("Sign out first to join with an invite", null, null)
             is LaunchAction.Share -> ops.shareIn(a, { readShared(context, it) }) { set(stack.openNote(it)) }
         }
     }
@@ -118,7 +122,8 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
     }
     SideEffect { shownDepth = stack.items.size; shownTab = stack.tab }
 
-    CompositionLocalProvider(LocalNavigator provides nav, LocalToast provides toaster, LocalOps provides ops) {
+    val toastShowing = remember { derivedStateOf { snackbar.currentSnackbarData != null } }
+    CompositionLocalProvider(LocalNavigator provides nav, LocalToast provides toaster, LocalOps provides ops, LocalToastShowing provides toastShowing) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 840.dp
             // The bar stays for a place and the lists under it; a note, Settings and Search are full screens of their own.
@@ -253,4 +258,14 @@ private suspend fun readShared(context: android.content.Context, address: String
     resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) name = it.getString(0) ?: name }
     val data = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return@withContext null
     Ops.SharedFile(name, resolver.getType(uri) ?: "image/jpeg", data)
+}
+
+/** True while a toast is up; floating + buttons rise out of its way instead of sitting under it. */
+val LocalToastShowing = compositionLocalOf<State<Boolean>> { mutableStateOf(false) }
+
+/** Lifts a floating button above the toast (about its height) and drops it back when the toast goes. */
+@Composable
+fun Modifier.liftForToast(): Modifier {
+    val lift by animateDpAsState(if (LocalToastShowing.current.value) 64.dp else 0.dp, label = "toast lift")
+    return this.offset(y = -lift)
 }

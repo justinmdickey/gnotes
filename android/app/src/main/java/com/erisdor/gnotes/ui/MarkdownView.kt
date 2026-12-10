@@ -16,13 +16,17 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -95,12 +99,12 @@ private fun palette(): MdPalette {
 private fun BlockView(b: MdBlock, p: MdPalette, links: MdLinkHandler, canEdit: Boolean, onToggle: (Int) -> Unit, embed: @Composable (MdBlock.Embed) -> Unit) {
     val fg = p.fg
     when (b) {
-        is MdBlock.Heading -> Text(inline(b.text, p, links), style = MdType.heading(b.level), color = if (b.level > 4) p.dim else fg)
-        is MdBlock.Paragraph -> Text(inline(b.text, p, links), style = MdType.body, color = fg)
+        is MdBlock.Heading -> PillText(inline(b.text, p, links), style = MdType.heading(b.level), color = if (b.level > 4) p.dim else fg)
+        is MdBlock.Paragraph -> PillText(inline(b.text, p, links), style = MdType.body, color = fg)
         is MdBlock.Item -> ItemRow(b, p, links, canEdit, onToggle)
         is MdBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
             Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(p.border))
-            Text(inline(b.text, p, links), Modifier.padding(start = S.lg), style = MdType.body, color = p.dim)
+            PillText(inline(b.text, p, links), Modifier.padding(start = S.lg), style = MdType.body, color = p.dim)
         }
         is MdBlock.Code -> CodeCard(b, p)
         is MdBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 6.dp), color = p.border)
@@ -239,7 +243,7 @@ private fun TableGrid(b: MdBlock.Table, p: MdPalette, links: MdLinkHandler) {
 
 @Composable
 private fun Cell(text: String, align: MdBlock.Table.Align, header: Boolean, p: MdPalette, links: MdLinkHandler) {
-    Text(
+    PillText(
         inline(text, p, links), Modifier.padding(horizontal = S.lg, vertical = S.md),
         style = MdType.cell.copy(fontWeight = if (header) MdType.bold else null), color = p.fg,
         textAlign = when (align) { MdBlock.Table.Align.Start -> TextAlign.Start; MdBlock.Table.Align.Center -> TextAlign.Center; MdBlock.Table.Align.End -> TextAlign.End },
@@ -264,7 +268,8 @@ internal fun inline(source: String, p: MdPalette, links: MdLinkHandler): Annotat
                         TasksLogic.Tone.Today -> p.accent to p.c.accentSoft
                         else -> p.fg to p.c.buttonBg
                     }
-                    addStyle(SpanStyle(color = ink, fontWeight = MdType.bold, fontSize = MdType.pill, background = wash), s.start, s.end)
+                    addStyle(SpanStyle(color = ink, fontWeight = MdType.bold, fontSize = MdType.pill), s.start, s.end)
+                    addStringAnnotation(PILL_TAG, wash.toArgb().toUInt().toString(), s.start, s.end)
                 }
                 MdInline.Kind.Link, MdInline.Kind.Wiki, MdInline.Kind.Tag -> addLink(
                     LinkAnnotation.Clickable(
@@ -276,4 +281,30 @@ internal fun inline(source: String, p: MdPalette, links: MdLinkHandler): Annotat
             }
         }
     }
+}
+
+internal const val PILL_TAG = "pill"
+
+/** Text whose due labels sit on a rounded pill: Compose cannot round a span's background, so it is drawn behind the lines. */
+@Composable
+internal fun PillText(
+    text: AnnotatedString, modifier: Modifier = Modifier, style: androidx.compose.ui.text.TextStyle = androidx.compose.ui.text.TextStyle.Default,
+    color: Color = Color.Unspecified, textAlign: TextAlign = TextAlign.Unspecified,
+) {
+    val pills = remember(text) { text.getStringAnnotations(PILL_TAG, 0, text.length) }
+    if (pills.isEmpty()) { Text(text, modifier, style = style, color = color, textAlign = textAlign); return }
+    var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    Text(
+        text, modifier.drawBehind {
+            val l = layout ?: return@drawBehind
+            pills.forEach { a ->
+                val wash = Color(a.item.toUInt().toInt())
+                val path = l.getPathForRange(a.start, a.end)
+                val b = path.getBounds()
+                // One rounded rectangle per line the label covers (a label rarely wraps; when it does each part is a pill).
+                drawRoundRect(wash, androidx.compose.ui.geometry.Offset(b.left, b.top), androidx.compose.ui.geometry.Size(b.width, b.height), androidx.compose.ui.geometry.CornerRadius(b.height / 2f))
+            }
+        },
+        style = style, color = color, textAlign = textAlign, onTextLayout = { layout = it },
+    )
 }

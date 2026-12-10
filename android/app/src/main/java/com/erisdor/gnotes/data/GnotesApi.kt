@@ -37,6 +37,16 @@ class GnotesApi(private val client: OkHttpClient, private val json: Json = Defau
         return Session(baseUrl, made.token, user.username, user.displayName.ifBlank { user.username }, cookie, made.key?.id?.takeIf { it.isNotEmpty() })
     }
 
+    /** Who invited you and what they shared, before you make an account (`GET /api/join/{token}`); throws the server's words for a dead link. */
+    suspend fun invitePreview(baseUrl: String, token: String): InvitePreview =
+        decode(InvitePreview.serializer(), send(client, Request.Builder().url("$baseUrl/api/join/$token").get().build()))
+
+    /** Makes the account the invite offers, then signs in as it. */
+    suspend fun join(baseUrl: String, token: String, username: String, displayName: String, password: String, deviceName: String): Session {
+        send(client, post("$baseUrl/api/join/$token", obj("username" to username, "display_name" to displayName, "password" to password)), signingIn = true)
+        return signIn(baseUrl, username, password, deviceName)
+    }
+
     suspend fun note(s: Session, id: String): Note = decode(Note.serializer(), get(s, "/api/v1/notes/$id"))
 
     suspend fun createNote(s: Session, notebookId: String?, text: String = ""): Note {

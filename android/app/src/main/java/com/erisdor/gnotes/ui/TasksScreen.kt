@@ -93,7 +93,7 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
             }
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { adding = true }, containerColor = Gnotes.colors.accentBg, contentColor = Gnotes.colors.accentFg) { GIconView("plus", desc = "New task") }
+            FloatingActionButton(onClick = { adding = true }, modifier = Modifier.liftForToast(), containerColor = Gnotes.colors.accentBg, contentColor = Gnotes.colors.accentFg) { GIconView("plus", desc = "New task") }
         },
     ) { pad ->
         PullToRefreshBox(isRefreshing = st.refreshing, onRefresh = { scope.launch { container.tasks.refresh() } }, modifier = Modifier.padding(pad).fillMaxSize()) {

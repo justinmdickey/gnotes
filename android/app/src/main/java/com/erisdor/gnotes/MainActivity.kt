@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
         val streams = if (intent.action == Intent.ACTION_SEND_MULTIPLE)
             IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty().map { it.toString() }
         else listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.toString())
-        val a = LaunchActions.from(intent.action, intent.type, intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getStringExtra(Intent.EXTRA_TEXT), streams)
+        val a = LaunchActions.from(intent.action, intent.type, intent.getStringExtra(Intent.EXTRA_SUBJECT), if (intent.action == Intent.ACTION_VIEW) intent.dataString else intent.getStringExtra(Intent.EXTRA_TEXT), streams)
         if (a != null) (application as App).container.launch.value = a
     }
 

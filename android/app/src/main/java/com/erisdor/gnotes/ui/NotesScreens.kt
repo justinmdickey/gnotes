@@ -104,7 +104,7 @@ fun NoteListScreen(
         },
         floatingActionButton = {
             if (place !is Place.SharedWithYou) FloatingActionButton(
-                onClick = { ops.newNote(folder, onCreated = nav.openNote) },
+                onClick = { ops.newNote(folder, onCreated = nav.openNote) }, modifier = Modifier.liftForToast(),
                 containerColor = Gnotes.colors.accentBg, contentColor = Gnotes.colors.accentFg,
             ) { GIconView("plus", desc = "New note") }
         },

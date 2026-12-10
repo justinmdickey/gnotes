@@ -2,6 +2,7 @@ package com.erisdor.gnotes.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -124,6 +125,9 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
         noteId = vm.noteId, type = st.type, def = typeDef, values = com.erisdor.gnotes.data.PropsLogic.align(typeDef, st.properties), canEdit = st.canEdit,
         relations = relations, onChange = vm.editor::setProperty, onPickType = { sheet = "type" }, onOpenNote = { nav.openNote(it) },
         onPickLink = { linkFor = it }, onToast = { toast.show(it, null, null) },
+        onAddProperty = if (st.canEdit && typeDef != null && typeDef.mine) ({ n, k, m ->
+            try { vm.container.types.addProperty(typeDef, n, k, m); vm.editor.poll(); null } catch (e: com.erisdor.gnotes.data.GnotesException) { e.message ?: "Couldn't add the property" }
+        }) else null,
     )
     val notebookName: (String?) -> String = { id -> notebooks.firstOrNull { it.id == id }?.name.orEmpty() }
 
@@ -175,6 +179,14 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                             }
                             if (features.summaries) HorizontalDivider(color = Gnotes.colors.border)
                             item("link", "Linked from…") { sheet = "links" }
+                            if (st.canEdit && summary != null && (summary.hideTasks || com.erisdor.gnotes.data.TasksLogic.hasChecklist(st.text)))
+                                item("checklist", if (summary.hideTasks) "Show in Tasks" else "Hide from Tasks") { ops.hideTasks(summary, !summary.hideTasks) }
+                            if (st.canEdit && com.erisdor.gnotes.data.TasksLogic.clearDone(st.text).second > 0) item("check", "Clear done") {
+                                val (text, n) = com.erisdor.gnotes.data.TasksLogic.clearDone(st.text)
+                                val before = st.text
+                                vm.editor.replace(text)
+                                toast.show("Cleared $n done", "Undo") { vm.editor.replace(before) }
+                            }
                             item("clock", "History…") { sheet = "history" }
                             if (summary != null) item("pin", if (summary.pinned) "Unpin" else "Pin") { ops.pin(summary) }
                             if (st.canEdit) item("move", "Move to…") { nav.showDialog(DialogSpec.Move("note", vm.noteId, title)) }
@@ -218,7 +230,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                         header = head, footer = foot,
                     )
                     if (st.canEdit) FloatingActionButton(
-                        onClick = { editAt(st.text.length) }, Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                        onClick = { editAt(st.text.length) }, Modifier.align(Alignment.BottomEnd).padding(16.dp).liftForToast(),
                         containerColor = Gnotes.colors.accentBg, contentColor = Gnotes.colors.accentFg,
                     ) { GIconView("rename", desc = "Edit") }
                 }
@@ -265,6 +277,18 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                                 is MarkdownEdit.Target.Url -> runCatching { uri.openUri(target.url) }
                                 is MarkdownEdit.Target.Wiki -> vm.noteIdByTitle(target.title)?.let { nav.openNote(it) } ?: toast.show("No note called “${target.title}”", null, null)
                                 is MarkdownEdit.Target.Tag -> nav.go(com.erisdor.gnotes.ui.nav.Routes.tag(target.tag))
+                            }
+                        }
+                        val wiki = remember(value.text, value.selection) { if (value.selection.collapsed) MarkdownEdit.wikiQuery(value.text, value.selection.start) else null }
+                        if (wiki != null) {
+                            val q = wiki.second.trim()
+                            val picks = remember(tree.notes, q) {
+                                tree.notes.map { it.title }.filter { it.isNotBlank() && it != title && (q.isEmpty() || it.contains(q, ignoreCase = true)) }.distinct().sortedBy { !it.startsWith(q, ignoreCase = true) }.take(8)
+                            }
+                            if (picks.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(picks) { t ->
+                                    AssistChip(onClick = { value = value.apply(MarkdownEdit.completeWiki(value.edit(), wiki.first, t)); vm.editor.edit(value.text) }, label = { Text(t, maxLines = 1) })
+                                }
                             }
                         }
                         FormatBar(

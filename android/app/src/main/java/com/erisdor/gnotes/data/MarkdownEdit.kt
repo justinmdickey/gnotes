@@ -8,6 +8,23 @@ object MarkdownEdit {
     private val BLOCK = Regex("""^(\s*)(#{1,6} |- \[[ xX]\] |[-*] |\d+\. |> )""")
 
     /** Wraps the selection in [mark] (`**`, `*`, `~~`, `` ` ``), or unwraps it when already wrapped; a bare cursor gets an empty pair. */
+    /** Where an open `[[` sits before the cursor (on this line, no `]]` after it yet) and what has been typed after it; else null. */
+    fun wikiQuery(text: String, cursor: Int): Pair<Int, String>? {
+        if (cursor < 2 || cursor > text.length) return null
+        val from = lineStart(text, cursor)
+        val open = text.lastIndexOf("[[", cursor - 2).let { if (text.startsWith("[[", cursor - 2)) cursor - 2 else it }
+        if (open < from) return null
+        val typed = text.substring(open + 2, cursor)
+        return if (typed.contains(']') || typed.contains('[')) null else open to typed
+    }
+
+    /** Finishes the link started at [open]: `[[` and what was typed become `[[Title]]`, with the cursor after it. */
+    fun completeWiki(e: Edit, open: Int, title: String): Edit {
+        val tail = if (e.text.startsWith("]]", e.start)) e.start + 2 else e.start
+        val link = "[[$title]]"
+        return Edit(e.text.substring(0, open) + link + e.text.substring(tail), open + link.length)
+    }
+
     fun toggleInline(e: Edit, mark: String): Edit {
         val (t, a, b) = Triple(e.text, minOf(e.start, e.end), maxOf(e.start, e.end))
         val n = mark.length

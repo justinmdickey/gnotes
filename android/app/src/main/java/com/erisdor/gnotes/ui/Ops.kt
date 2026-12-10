@@ -22,6 +22,10 @@ class Ops(private val c: AppContainer, private val toast: Toaster) {
         }
     }
 
+    fun hideTasks(n: NoteSummary, hide: Boolean) = run("Couldn't change that") {
+        c.tree.change { api, s -> api.hideTasks(s, n.id, hide) }
+    }
+
     fun pin(n: NoteSummary) = run("Couldn't pin that") {
         c.tree.change { api, s -> api.pin(s, n.id, !n.pinned) }
     }

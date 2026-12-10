@@ -99,6 +99,9 @@ class TreeRepository(
             Regex("(\\*\\*|__|~~|[*_`])") to "",
         )
         /** A list preview reads as plain words: no heading, list, checkbox, bold, code or link marks. */
-        fun stripMarks(line: String): String = MARKS.fold(line) { acc, (re, to) -> re.replace(acc, to) }.trim()
+        fun stripMarks(line: String, today: java.time.LocalDate = java.time.LocalDate.now()): String =
+            MARKS.fold(line) { acc, (re, to) -> re.replace(acc, to) }.let { DUE.replace(it) { m -> TasksLogic.writtenLabel(m.groupValues[1], today).text } }.trim()
+
+        private val DUE = Regex("(?<![\\S])@(\\d{4}-\\d{2}-\\d{2}(?: (?:[01]\\d|2[0-3]):[0-5]\\d)?(?: every (?:day|weekday|week|month))?)(?![\\p{L}\\p{N}])")
     }
 }

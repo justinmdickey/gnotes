@@ -12,6 +12,33 @@ import java.util.Locale
 
 /** Task arithmetic the Tasks tab and the reminders share; no Android imports (mirrors web/src/lib/dates.ts and Tasks.svelte). */
 object TasksLogic {
+    private val FENCE = Regex("^\\s{0,3}(`{3,}|~{3,})")
+    private val TICKED = Regex("^\\s*[-*+]\\s+\\[[xX]]")
+    private val ANY_ITEM = Regex("^\\s*[-*+]\\s+\\[[ xX]]")
+
+    /** True when a note has any checklist line outside a code fence (the web shows "Hide from Tasks" only then). */
+    fun hasChecklist(text: String): Boolean = scan(text) { ANY_ITEM.containsMatchIn(it) }.isNotEmpty()
+
+    /** Takes out every ticked item below the title line, leaving code fences alone; returns the new text and how many went. */
+    fun clearDone(text: String): Pair<String, Int> {
+        val gone = scan(text) { TICKED.containsMatchIn(it) }.toSet()
+        if (gone.isEmpty()) return text to 0
+        val kept = text.split("\n").filterIndexed { i, _ -> i !in gone }
+        return kept.joinToString("\n") to gone.size
+    }
+
+    private fun scan(text: String, match: (String) -> Boolean): List<Int> {
+        var fence: String? = null
+        val out = ArrayList<Int>()
+        text.split("\n").forEachIndexed { i, line ->
+            if (i == 0) return@forEachIndexed
+            val mark = FENCE.find(line)?.groupValues?.get(1)
+            if (mark != null) fence = if (fence != null) null else mark
+            else if (fence == null && match(line)) out += i
+        }
+        return out
+    }
+
     val REPEATS = listOf("day", "weekday", "week", "month")
 
     /** `@YYYY-MM-DD [HH:MM] [every day|weekday|week|month]` as written in a line, e.g. `@2026-12-10 14:30 every week`. */
