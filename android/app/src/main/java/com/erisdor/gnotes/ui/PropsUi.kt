@@ -250,7 +250,7 @@ private fun PropValueEditor(host: PropsHost, v: PropertyValue, d: PropDef?, pane
                         .semantics { contentDescription = "${v.name}: choose" },
                     contentAlignment = Alignment.CenterStart,
                 ) { if (opt != null) OptionPill(opt) else Empty() }
-                if (edit && d != null) DropdownMenu(menu, { menu = false }) {
+                if (edit && d != null) GMenu(menu, { menu = false }) {
                     d.options.forEach { o ->
                         DropdownMenuItem(
                             text = { OptionPill(o) }, onClick = { menu = false; PropsLogic.setChoice(v, d, o.id)?.let(host.onChange) },
