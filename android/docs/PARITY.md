@@ -36,7 +36,7 @@ Findings:
 
 | Web feature | Android | Status |
 | --- | --- | --- |
-| Bottom tab bar (Notes, Tasks, Scribe/Search, Shared) | Tabs | partial (Notes and Shared; Tasks and Scribe tabs not built) |
+| Bottom tab bar (Notes, Tasks, Scribe/Search, Shared) | Tabs | partial (Notes, Tasks, Shared; no Scribe tab yet) |
 | Nested notebook sidebar / breadcrumbs | Notebook lists with crumbs; tablet: navigation rail + list-detail | done |
 | Recent (bucketed by day) | Recent screen, grouped like the web | done |
 | Today daily note | Shortcut, notes menu and launcher shortcut | partial (in the notes list; no launcher shortcut yet) |
@@ -75,11 +75,11 @@ Findings:
 
 | Web feature | Android | Status |
 | --- | --- | --- |
-| Tasks tab (up next, sections per notebook, scope chips, search, done) | Tasks screen | planned |
-| Tick / untick with undo | Checkbox with undo snackbar | planned |
-| New task to Inbox (date, time, repeat) | FAB sheet with date and time pickers | planned |
+| Tasks tab (up next, sections per notebook, scope chips, search, done) | Tasks screen | partial (sections by date, filter; no per-notebook scope chips or Up Next) |
+| Tick / untick with undo | Checkbox with undo snackbar | done |
+| New task to Inbox (date, time, repeat) | FAB sheet with date and time pickers | done |
 | Due date on a line in a note | "Due" button on the format bar | planned |
-| Repeating tasks | Server moves the date; shown as a repeat chip | planned |
+| Repeating tasks | Server moves the date; shown as a repeat chip | done |
 | Reminders (Web Push on the web) | Local notifications (AlarmManager + WorkManager), Done and Snooze actions | planned |
 | Hide a note's checkboxes from Tasks | Note menu | planned |
 

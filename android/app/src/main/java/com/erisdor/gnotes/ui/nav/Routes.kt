@@ -6,7 +6,7 @@ enum class Tab(val root: String, val label: String) {
 
     companion object {
         /** The places the bottom bar offers, left to right; grows as features land. */
-        val shown: List<Tab> = listOf(Notes, Shared)
+        val shown: List<Tab> = listOf(Notes, Tasks, Shared)
     }
 }
 
