@@ -22,8 +22,10 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
     }
     /** Debug builds have another application id, so a release APK could not update them: the updater stays off there. */
     val updates: UpdateManager by lazy {
+        val prefs = DataStoreUpdatePrefs(context.applicationContext, cipher)
         UpdateManager(
-            source = ForgejoUpdateSource(http), prefs = DataStoreUpdatePrefs(context.applicationContext, cipher),
+            // the saved token must reach the release calls, or a sign-in-only Forgejo refuses every check (0.2.0 bug)
+            source = ForgejoUpdateSource(http, token = prefs::token), prefs = prefs,
             installer = PackageInstallerApkInstaller(context.applicationContext),
             currentVersion = BuildConfig.VERSION_NAME, cacheDir = context.applicationContext.cacheDir,
             scope = appScope, enabled = !BuildConfig.DEBUG,

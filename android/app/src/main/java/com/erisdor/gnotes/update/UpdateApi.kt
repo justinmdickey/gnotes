@@ -28,7 +28,7 @@ interface UpdateSource {
 class ForgejoUpdateSource(
     private val client: OkHttpClient,
     /** The user's Forgejo token; null sends no credentials. */
-    private val token: suspend () -> String? = { null },
+    private val token: suspend () -> String?,
     private val baseUrl: String = DEFAULT_BASE,
     private val repo: String = DEFAULT_REPO,
     /** Always true in the app; tests talk to a local MockWebServer. */
