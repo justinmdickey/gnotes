@@ -25,7 +25,13 @@ class AskChatTest {
         assertEquals(listOf("user", "assistant"), t.map { it.role })
         assertEquals("Rice and salt [1]", t[1].text); assertEquals(listOf(1), t[1].cited)
         assertEquals("q", t[1].sources?.query); assertEquals(1, t[1].actions.size)
-        assertFalse(chat.busy.value)
+        assertFalse(chat.busy.value); assertTrue(t[1].finished)
+    }
+
+    @Test fun noAnswerStillFinishes() = runTest {
+        val chat = AskChat(TestScope(UnconfinedTestDispatcher(testScheduler)), { _, onS, _, _ -> onS(AskSources(query = "q")); AskDone() }, {})
+        chat.send("x")
+        assertTrue(chat.turns.value[1].finished); assertEquals("", chat.turns.value[1].text)
     }
 
     @Test fun nextQuestionCarriesTheHistory() = runTest {

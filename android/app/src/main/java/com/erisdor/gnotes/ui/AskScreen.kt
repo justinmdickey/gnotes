@@ -102,9 +102,11 @@ private fun TurnView(index: Int, t: AskTurn, streaming: Boolean, openNote: (Stri
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text(if (t.sources == null) "Looking through your notes…" else "Writing…", color = Gnotes.colors.dimFg)
             }
             t.text.isNotBlank() -> Text(t.text, style = MaterialTheme.typography.bodyLarge)
+            t.finished && t.sources?.notes.orEmpty().isNotEmpty() -> Text("Your notes don't seem to say. These came closest:", color = Gnotes.colors.dimFg)
+            t.finished && t.actions.isEmpty() -> Text("Nothing in your notes matches that. Try asking another way.", color = Gnotes.colors.dimFg)
         }
         for (a in t.actions) ActionCard(a, openNote, undo)
-        val notes = t.sources?.notes.orEmpty().let { all -> if (t.cited.isEmpty()) all else all.filter { it.n in t.cited } }
+        val notes = t.sources?.notes.orEmpty().let { all -> if (t.cited.isEmpty() || t.text.isBlank()) all else all.filter { it.n in t.cited } }
         for (n in notes) {
             Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth().clickable { openNote(n.note) }) {
                 Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {

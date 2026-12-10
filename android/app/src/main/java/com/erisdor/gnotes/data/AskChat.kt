@@ -18,6 +18,8 @@ data class AskTurn(
     val cited: List<Int> = emptyList(),
     val actions: List<AskAction> = emptyList(),
     val error: String? = null,
+    /** The server has said its last word on this turn. A finished turn with no text means Scribe found nothing to say. */
+    val finished: Boolean = false,
 )
 
 typealias AskCall = suspend (messages: List<AskMessage>, onSources: (AskSources) -> Unit, onText: (String) -> Unit, onAction: (AskAction) -> Unit) -> AskDone
@@ -48,7 +50,7 @@ class AskChat(private val scope: CoroutineScope, private val ask: AskCall, priva
                     { piece -> editLast { it.copy(text = it.text + piece) } },
                     { a -> editLast { it.copy(actions = it.actions + a) } },
                 )
-                editLast { it.copy(text = done.answer ?: it.text, cited = done.cited) }
+                editLast { it.copy(text = done.answer ?: it.text, cited = done.cited, finished = true) }
             } catch (e: GnotesException) {
                 editLast { it.copy(error = e.message ?: "Scribe couldn't answer.") }
             } finally {

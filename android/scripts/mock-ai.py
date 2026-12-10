@@ -6,7 +6,7 @@
 Then, as the demo admin, point the server's summary, vision and whisper services at http://127.0.0.1:<port> (any model name,
 no key). It answers /chat/completions and /audio/transcriptions with canned text shaped like what the server's prompts ask for.
 """
-import json, sys
+import json, re, sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -62,6 +62,22 @@ class H(BaseHTTPRequestHandler):
             req = json.loads(body)
             msgs = req.get("messages", [])
             last = msgs[-1]["content"] if msgs else ""
+            if req.get("tools"):  # Scribe: search first (or add when asked), then answer from the result
+                user = next((m["content"] for m in reversed(msgs) if m["role"] == "user"), "")
+                tools_seen = [m for m in msgs if m["role"] == "tool"]
+                adding = user.lower().startswith("add ")
+                call = None
+                if not tools_seen:
+                    call = ("search_notes", {"query": "Groceries" if adding else "pantry"})
+                elif adding and len(tools_seen) == 1:
+                    found = re.search(r'"id":\s*"([0-9a-f-]{36})"[^}]*"title":\s*"Groceries"', tools_seen[0]["content"])
+                    if found:
+                        call = ("append_to_note", {"note": found.group(1), "text": "- [ ] Milk (mock)"})
+                if call:
+                    msg = {"role": "assistant", "content": None, "tool_calls": [{"id": "c%d" % len(tools_seen), "type": "function", "function": {"name": call[0], "arguments": json.dumps(call[1])}}]}
+                else:
+                    msg = {"role": "assistant", "content": "Done. Your pantry note lists rice, olive oil and salt. [1]"}
+                return self.send_json({"choices": [{"message": msg}]})
             if msgs and msgs[0].get("role") == "system" and "numbered notes" in str(msgs[0]["content"]):
                 text = "Your pantry note lists rice, olive oil and salt. [1]"
             else:
