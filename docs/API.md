@@ -46,7 +46,7 @@ Edits a key makes show in the note's History as "Added by agent key '<name>'", a
 
 | Method and path | Does |
 | --- | --- |
-| `GET /me` | Who the key acts as, and its key: `name`, `scope` (`read`, `add` or `write`) and `notebook_id` (`null` for all notes) |
+| `GET /me` | Who the key acts as, and its key: `name`, `scope` (`read`, `add` or `write`) and `notebook_id` (`null` for all notes); `user.daily_notebook_id` is the notebook the person picked for Today (`null` when unset, or outside the key's notebook) |
 | `GET /notebooks` | Notebooks you can see, A–Z |
 | `POST /notebooks` | Make a notebook: `{ "name", "parent_id"? }` |
 | `PATCH /notebooks/{id}` | Rename a notebook, move it, or both: `{ "name"?, "parent_id"? }` |

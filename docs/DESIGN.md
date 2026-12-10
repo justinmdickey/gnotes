@@ -36,7 +36,8 @@ Server and PWA use the same Loro binary update format, which is what lets a nati
 Structure (notebooks, note placement, permissions) lives in SQL and is changed through REST. Only note content is a CRDT. Moving or renaming things goes through the server, which keeps permission checks simple.
 
 ```
-users         id, username, display_name, password_hash, is_admin, created_at
+users         id, username, display_name, password_hash, is_admin, created_at,
+              daily_notebook_id? (the notebook Today uses)
 sessions      token_hash, user_id, created_at, expires_at, user_agent
 notebooks     id, owner_id, parent_id?, name, created_at, updated_at, deleted_at?
 notes         id, owner_id, notebook_id?, title, created_at, updated_at, deleted_at?
@@ -77,6 +78,10 @@ Keys (`api_keys`, `api_keys.rs`) have an access level (`read`, `add`, `write`) a
 
 - **Add only** is enforced on the server in two places. `KeyUser` refuses anything but GET and POST, and handlers that change or remove call `require_full()`. The only way a key changes text is `write_text_by` (`rooms.rs`), which, for an add-only key, requires under the room lock that the new text starts with the text it found, and refuses any `base` version. That is the whole rule for "append": nothing before the old end is removed or altered. A Loro update can't be judged like that (a concurrent insert in the middle of the text is legal CRDT), so keys have **no WebSocket path**: `/ws` takes the session cookie only and a bearer key gets 401. Agents append over REST instead. If keys ever get the WebSocket, an add-only key must stay off it or be given a server-side import that applies the rule above to the resulting text, not to the update bytes.
 - **Notebook limit** is computed once per request into the set of that notebook and its non-trashed sub-notebooks (recursive CTE). Every v1 route checks it: lists filter, ids outside answer 404 (never 403, so existence doesn't leak), search over-fetches 500 hits and drops outside ones. Sub-notebooks are included because notebooks nest by design ("Car" holds "Parts"), and a key that can't see the notebooks inside the one it was given would be surprising.
+
+### Today's notebook
+
+Today opens the day's note (titled with the long date, `# <date>` as its first line) in a notebook. Every client finds it the same way: the notebook in `users.daily_notebook_id` when the tree holds it and you own it, else your top-level notebook named `Daily`, else a new top-level `Daily` (which is not saved as the setting). The column has a foreign key with `ON DELETE SET NULL`, so deleting the notebook for good clears it while trashing keeps it, and restoring brings the setting back. Nothing moves older daily notes. `PATCH /me/daily` sends `me_changed` to the caller's own connections so other devices refetch `/me`.
 
 ### Plain Markdown copies
 
@@ -157,6 +162,7 @@ All endpoints are under `/api` and need a session unless marked otherwise. They 
 POST   /auth/login                 (public)
 POST   /auth/logout
 GET    /me
+PATCH  /me/daily                   {notebook_id}  the notebook Today uses; null for the default "Daily"
 GET    /users                      everyone on the server, for the share picker
 
 GET    /tree                       notebooks + note metadata visible to me
@@ -357,6 +363,7 @@ A client opens one websocket to `/api/ws` (authenticated by the session cookie) 
 {"t":"role",   "note":"<id>", "role":"viewer"}   // a share changed while the note is open
 {"t":"revoked","note":"<id>"}
 {"t":"tree_changed"}                          // sent to every connection; carries no content
+{"t":"me_changed"}                            // sent to your own connections when your account setting changed
 ```
 
 ### Join and catch-up

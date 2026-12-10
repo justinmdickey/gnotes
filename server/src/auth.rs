@@ -51,6 +51,8 @@ pub struct User {
     pub display_name: String,
     pub is_admin: bool,
     pub scribe_access: ScribeAccess,
+    /// The notebook Today uses; `None` means the default, a top-level notebook named "Daily".
+    pub daily_notebook_id: Option<String>,
 }
 
 /// Each argon2 hash takes about 19 MiB, so only a few run at once: a burst of logins waits its turn
@@ -114,6 +116,7 @@ pub async fn create_user(
         display_name: display_name.into(),
         is_admin,
         scribe_access: ScribeAccess::Add,
+        daily_notebook_id: None,
     };
     let result = sqlx::query(
         "INSERT INTO users (id, username, display_name, password_hash, is_admin, created_at)
@@ -146,7 +149,7 @@ impl FromRequestParts<AppState> for CurrentUser {
         let jar = CookieJar::from_headers(&parts.headers);
         let token = jar.get(SESSION_COOKIE).ok_or(AppError::Unauthorized)?.value().to_owned();
         let user = sqlx::query_as::<_, User>(
-            "SELECT u.id, u.username, u.display_name, u.is_admin, u.scribe_access
+            "SELECT u.id, u.username, u.display_name, u.is_admin, u.scribe_access, u.daily_notebook_id
              FROM sessions s JOIN users u ON u.id = s.user_id
              WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled_at IS NULL",
         )
@@ -171,8 +174,8 @@ pub async fn login(
     jar: CookieJar,
     Json(body): Json<LoginBody>,
 ) -> ApiResult<(CookieJar, Json<User>)> {
-    let row = sqlx::query_as::<_, (String, String, String, bool, ScribeAccess, String)>(
-        "SELECT id, username, display_name, is_admin, scribe_access, password_hash FROM users WHERE username = ? AND disabled_at IS NULL",
+    let row = sqlx::query_as::<_, (String, String, String, bool, ScribeAccess, Option<String>, String)>(
+        "SELECT id, username, display_name, is_admin, scribe_access, daily_notebook_id, password_hash FROM users WHERE username = ? AND disabled_at IS NULL",
     )
     .bind(body.username.trim().to_lowercase())
     .fetch_optional(&state.db)
@@ -183,7 +186,7 @@ pub async fn login(
     if state.login_throttle.blocked(&name, ip.as_deref()) {
         return Err(AppError::TooManyAttempts);
     }
-    let Some((id, username, display_name, is_admin, scribe_access, password_hash)) = row else {
+    let Some((id, username, display_name, is_admin, scribe_access, daily_notebook_id, password_hash)) = row else {
         state.login_throttle.failed(&name, ip.as_deref());
         return Err(AppError::Unauthorized);
     };
@@ -194,7 +197,7 @@ pub async fn login(
     state.login_throttle.succeeded(&name);
 
     let jar = start_session(&state, &id, &headers, jar).await?;
-    Ok((jar, Json(User { id, username, display_name, is_admin, scribe_access })))
+    Ok((jar, Json(User { id, username, display_name, is_admin, scribe_access, daily_notebook_id })))
 }
 
 /// A random URL-safe token; only its hash is ever stored.

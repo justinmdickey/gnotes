@@ -112,6 +112,8 @@ struct UserInfo {
     id: String,
     username: String,
     display_name: String,
+    /// The notebook Today uses; `null` when unset or outside the key's notebooks.
+    daily_notebook_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -125,8 +127,9 @@ struct KeyInfo {
 
 /// `GET /v1/me`: who the key acts as, and what it may do.
 async fn me(key: KeyUser) -> Json<Me> {
+    let daily = key.user.daily_notebook_id.clone().filter(|id| key.allows_notebook(Some(id)));
     Json(Me {
-        user: UserInfo { id: key.user.id, username: key.user.username, display_name: key.user.display_name },
+        user: UserInfo { id: key.user.id, username: key.user.username, display_name: key.user.display_name, daily_notebook_id: daily },
         key: KeyInfo { name: key.key_name, scope: key.scope, notebook_id: key.notebook_id },
     })
 }

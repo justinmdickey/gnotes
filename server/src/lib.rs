@@ -196,6 +196,7 @@ pub fn router(state: AppState) -> Router {
         .route("/auth/setup", get(auth::setup_needed).post(auth::setup))
         .route("/me", get(auth::me).patch(account::update_me))
         .route("/me/scribe", patch(account::set_scribe))
+        .route("/me/daily", patch(account::set_daily))
         .route("/me/password", post(account::change_password))
         .route("/me/logout-others", post(account::logout_others))
         .route("/me/keys", get(api_keys::list_keys).post(api_keys::create_key))

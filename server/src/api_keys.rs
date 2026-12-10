@@ -235,15 +235,15 @@ impl FromRequestParts<AppState> for KeyUser {
             .map(str::trim)
             .filter(|t| t.starts_with(KEY_PREFIX))
             .ok_or(AppError::BadKey)?;
-        let row: Option<(String, String, String, Option<i64>, Option<String>, String, String, String, bool, ScribeAccess)> = sqlx::query_as(
-            "SELECT k.id, k.name, k.scope, k.last_used_at, k.notebook_id, u.id, u.username, u.display_name, u.is_admin, u.scribe_access
+        let row: Option<(String, String, String, Option<i64>, Option<String>, String, String, String, bool, ScribeAccess, Option<String>)> = sqlx::query_as(
+            "SELECT k.id, k.name, k.scope, k.last_used_at, k.notebook_id, u.id, u.username, u.display_name, u.is_admin, u.scribe_access, u.daily_notebook_id
              FROM api_keys k JOIN users u ON u.id = k.user_id
              WHERE k.token_hash = ? AND u.disabled_at IS NULL",
         )
         .bind(hash_token(token))
         .fetch_optional(&state.db)
         .await?;
-        let (key_id, key_name, scope, last_used_at, limit, id, username, display_name, is_admin, scribe_access) =
+        let (key_id, key_name, scope, last_used_at, limit, id, username, display_name, is_admin, scribe_access, daily_notebook_id) =
             row.ok_or(AppError::BadKey)?;
         let scope = Scope::parse(&scope);
         let get = matches!(parts.method, Method::GET | Method::HEAD);
@@ -261,7 +261,7 @@ impl FromRequestParts<AppState> for KeyUser {
         if last_used_at.is_none_or(|t| now - t > TOUCH_EVERY_MS) {
             sqlx::query("UPDATE api_keys SET last_used_at = ? WHERE id = ?").bind(now).bind(&key_id).execute(&state.db).await?;
         }
-        Ok(KeyUser { user: User { id, username, display_name, is_admin, scribe_access }, key_name, scope, notebook_id: limit, notebooks })
+        Ok(KeyUser { user: User { id, username, display_name, is_admin, scribe_access, daily_notebook_id }, key_name, scope, notebook_id: limit, notebooks })
     }
 }
 

@@ -669,6 +669,13 @@ Each is S. Android refreshes a note's properties when it opens the note and afte
 - GTK puts the property grid above the title, not under it.
 - A target you can't open reads "Unavailable note" whether it is trashed or not shared.
 
+## Departures found while building
+
+- **Phase 0, bad body is `400` by hand.** axum answers a body with a missing field with `422`, so `PATCH /me/daily` reads the JSON itself and answers `400` as specified.
+- **Phase 0, web picker.** The Settings row is a native `<select>` (the control the key dialog's notebook list already uses) and its first option reads "Default (Daily)", the GTK wording, because the longer text was cut off at phone width.
+- **Phase 0, GTK Today row.** It sits under Recent as specified; GTK has no Tags row, so the order is Search, Tasks, Recent, Today, Shared.
+- **Phase 0, web offline.** The saved user (`gnotes.user` in the browser) is rewritten whenever the setting changes, so Today finds the picked notebook with no network.
+
 ## Phases and effort
 
 S is 1 to 3 focused working days, M is 4 to 8. Android is extra and S per phase.

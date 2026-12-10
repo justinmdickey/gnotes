@@ -84,6 +84,32 @@ pub async fn set_scribe(
     Ok(Json(User { scribe_access: body.access, ..me }))
 }
 
+/// `PATCH /me/daily {notebook_id}`: the notebook Today uses; `null` for the default.
+pub async fn set_daily(
+    State(state): State<AppState>,
+    CurrentUser(me): CurrentUser,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<User>> {
+    // The field must be there, so a body without it is a 400; null means the default.
+    let notebook_id = match body.get("notebook_id") {
+        Some(Value::Null) => None,
+        Some(Value::String(id)) => Some(id.clone()),
+        _ => return Err(AppError::BadRequest("notebook_id is a notebook id, or null for the default".into())),
+    };
+    if let Some(id) = &notebook_id {
+        if crate::perms::notebook_role(&state.db, &me.id, id).await? != Some(crate::perms::Role::Owner) {
+            return Err(AppError::NotFound);
+        }
+    }
+    sqlx::query("UPDATE users SET daily_notebook_id = ? WHERE id = ?")
+        .bind(&notebook_id)
+        .bind(&me.id)
+        .execute(&state.db)
+        .await?;
+    state.hub.send_user(&me.id, crate::rooms::control(serde_json::json!({ "t": "me_changed" })));
+    Ok(Json(User { daily_notebook_id: notebook_id, ..me }))
+}
+
 #[derive(Deserialize)]
 pub struct PasswordChange {
     current: String,

@@ -3741,3 +3741,54 @@ async fn limited_keys_get_no_titles_links_or_citations_from_outside() {
         }
     }
 }
+
+#[tokio::test]
+async fn today_uses_the_notebook_you_pick() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let bob = user(&server, "bob").await;
+    use reqwest::Method as M;
+    let id_of = |v: Value| v["id"].as_str().unwrap().to_owned();
+    assert!(alice.get("/me").await["daily_notebook_id"].is_null());
+
+    let mine = id_of(alice.post("/notebooks", json!({ "name": "Dailies" })).await);
+    let theirs = id_of(bob.post("/notebooks", json!({ "name": "Bob's" })).await);
+    bob.post("/shares", json!({ "resource_type": "notebook", "resource_id": theirs, "username": "alice", "role": "editor" })).await;
+
+    let mut second = alice.ws().await;
+    let me = alice.send(M::PATCH, "/me/daily", json!({ "notebook_id": mine })).await;
+    assert_eq!(me.status(), 200);
+    assert_eq!(me.json::<Value>().await.unwrap()["daily_notebook_id"], mine.as_str());
+    assert_eq!(alice.get("/me").await["daily_notebook_id"], mine.as_str());
+    second.control("me_changed").await;
+
+    // An editor role, a trashed notebook, an unknown id and a missing field are all refused.
+    for body in [json!({ "notebook_id": theirs }), json!({ "notebook_id": "nope" })] {
+        assert_eq!(alice.send(M::PATCH, "/me/daily", body).await.status(), 404);
+    }
+    assert_eq!(alice.send(M::PATCH, "/me/daily", json!({})).await.status(), 400);
+    assert_eq!(alice.get("/me").await["daily_notebook_id"], mine.as_str(), "refusals change nothing");
+
+    // v1 shows it, and hides it from a key limited to another notebook.
+    let other = id_of(alice.post("/notebooks", json!({ "name": "Other" })).await);
+    let all = Agent::new(&alice, "read").await;
+    assert_eq!(all.ok(M::GET, "/me", None).await["user"]["daily_notebook_id"], mine.as_str());
+    let limited = Agent::limited(&alice, "read", "elsewhere", Some(&other)).await;
+    assert!(limited.ok(M::GET, "/me", None).await["user"]["daily_notebook_id"].is_null());
+
+    // Trashing leaves the setting, restoring brings the notebook back with it; deleting for good clears it.
+    alice.send(M::DELETE, &format!("/notebooks/{mine}"), json!({})).await;
+    assert_eq!(alice.get("/me").await["daily_notebook_id"], mine.as_str());
+    assert_eq!(alice.send(M::PATCH, "/me/daily", json!({ "notebook_id": mine })).await.status(), 404, "trashed");
+    alice.post(&format!("/trash/notebook/{mine}/restore"), json!({})).await;
+    assert_eq!(alice.get("/me").await["daily_notebook_id"], mine.as_str());
+    alice.send(M::DELETE, &format!("/notebooks/{mine}"), json!({})).await;
+    assert!(alice.send(M::DELETE, &format!("/trash/notebook/{mine}"), json!({})).await.status().is_success());
+    assert!(alice.get("/me").await["daily_notebook_id"].is_null());
+
+    // null clears it too.
+    alice.send(M::PATCH, "/me/daily", json!({ "notebook_id": other })).await;
+    let me = alice.send(M::PATCH, "/me/daily", json!({ "notebook_id": null })).await;
+    assert!(me.json::<Value>().await.unwrap()["daily_notebook_id"].is_null());
+}
