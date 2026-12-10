@@ -1,0 +1,18 @@
+{
+  "groups": [
+    {
+      "notes": [
+        {
+          "id": "01a25e92-5827-7053-bcdd-9989f51ed1a4",
+          "notebook_id": "01a25e92-57f3-7267-aef0-0b23c465d28c",
+          "title": "Dune",
+          "updated_at": 1796882984701
+        }
+      ],
+      "prop_id": "01a25e92-57ed-7391-a5ac-c4996422bc9a",
+      "prop_name": "Part of",
+      "type_id": "01a25e92-14f8-7552-87cc-ff69088f07f4",
+      "type_name": "Book"
+    }
+  ]
+}

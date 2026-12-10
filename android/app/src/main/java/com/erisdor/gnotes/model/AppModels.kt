@@ -229,3 +229,50 @@ data class OkReply(val ok: Boolean = true, val next: String? = null, val message
 
 @Serializable
 data class IdReply(val id: String = "", val note: String? = null)
+
+/** One choice of a choice property; [style] is `plain`, `accent` or `strong`. */
+@Serializable
+data class PropOption(val id: String, val label: String = "", val style: String = "plain")
+
+/** One property of a note type, as `GET /api/types` lists it. */
+@Serializable
+data class PropDef(
+    val id: String,
+    val name: String = "",
+    /** `text`, `number`, `date`, `choice`, `rating` or `link`; others may come later and are skipped. */
+    val kind: String = "text",
+    val options: List<PropOption> = emptyList(),
+    val unit: String? = null,
+    @SerialName("unit_before") val unitBefore: Boolean = false,
+    /** A link that holds a list of notes. */
+    val multi: Boolean = false,
+)
+
+/** A note type: yours, and other people's that a note you can see uses. */
+@Serializable
+data class NoteType(
+    val id: String,
+    val name: String = "",
+    val icon: String = "note",
+    val mine: Boolean = false,
+    val position: Int = 0,
+    val deleted: Boolean = false,
+    @SerialName("note_count") val noteCount: Int = 0,
+    val properties: List<PropDef> = emptyList(),
+)
+
+@Serializable
+data class TypesReply(val types: List<NoteType> = emptyList())
+
+/** Notes whose link properties point at a note, grouped by type and property (`GET /api/notes/{id}/relations`). */
+@Serializable
+data class RelationGroup(
+    @SerialName("type_id") val typeId: String = "",
+    @SerialName("type_name") val typeName: String = "",
+    @SerialName("prop_id") val propId: String = "",
+    @SerialName("prop_name") val propName: String = "",
+    val notes: List<Backlink> = emptyList(),
+)
+
+@Serializable
+data class RelationsReply(val groups: List<RelationGroup> = emptyList())

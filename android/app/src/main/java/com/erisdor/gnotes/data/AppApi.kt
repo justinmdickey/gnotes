@@ -34,6 +34,34 @@ class AppApi(private val client: OkHttpClient, private val json: Json = GnotesAp
 
     suspend fun backlinks(s: Session, id: String): List<Backlink> = get(s, "/api/notes/$id/backlinks", ListSerializer(Backlink.serializer()))
 
+    // --- note types ---
+
+    suspend fun types(s: Session): List<NoteType> = get(s, "/api/types", TypesReply.serializer()).types
+
+    /** Makes Book, Recipe and Plant for you when you have none of them; answers with the types it made. */
+    suspend fun starterTypes(s: Session): List<NoteType> = post(s, "/api/types/starter", obj(), TypesReply.serializer()).types
+
+    /** Adds a property to a type, for every note that uses it; the existing ones go back as they are (id, name, kind). */
+    suspend fun addProperty(s: Session, type: NoteType, name: String, kind: String, multi: Boolean) {
+        val props = buildJsonArray {
+            type.properties.forEach { add(buildJsonObject { put("id", it.id); put("name", it.name); put("kind", it.kind) }) }
+            add(buildJsonObject {
+                put("name", name.trim()); put("kind", kind)
+                if (kind == "choice") put("options", buildJsonArray { add(buildJsonObject { put("label", "Yes") }); add(buildJsonObject { put("label", "No") }) })
+                if (kind == "link" && multi) put("multi", true)
+            })
+        }
+        patch(s, "/api/types/${type.id}", obj("properties" to props))
+    }
+
+    /** Notes whose link properties point at this one. */
+    suspend fun relations(s: Session, id: String): List<RelationGroup> = get(s, "/api/notes/$id/relations", RelationsReply.serializer()).groups
+
+    /** The type new notes in a notebook start with, or null for none (the notebook's owner only). */
+    suspend fun setDefaultType(s: Session, notebookId: String, typeId: String?) {
+        patch(s, "/api/notebooks/$notebookId", obj("default_type_id" to (typeId?.let(::JsonPrimitive) ?: JsonNull)))
+    }
+
     // --- note and notebook changes ---
 
     suspend fun pin(s: Session, id: String, pinned: Boolean) { put(s, "/api/notes/$id/pin", obj("pinned" to JsonPrimitive(pinned))) }

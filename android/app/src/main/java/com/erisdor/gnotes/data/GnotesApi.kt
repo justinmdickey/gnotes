@@ -37,6 +37,16 @@ class GnotesApi(private val client: OkHttpClient, private val json: Json = Defau
         return Session(baseUrl, made.token, user.username, user.displayName.ifBlank { user.username }, cookie, made.key?.id?.takeIf { it.isNotEmpty() })
     }
 
+    /** Who invited you and what they shared, before you make an account (`GET /api/join/{token}`); throws the server's words for a dead link. */
+    suspend fun invitePreview(baseUrl: String, token: String): InvitePreview =
+        decode(InvitePreview.serializer(), send(client, Request.Builder().url("$baseUrl/api/join/$token").get().build()))
+
+    /** Makes the account the invite offers, then signs in as it. */
+    suspend fun join(baseUrl: String, token: String, username: String, displayName: String, password: String, deviceName: String): Session {
+        send(client, post("$baseUrl/api/join/$token", obj("username" to username, "display_name" to displayName, "password" to password)), signingIn = true)
+        return signIn(baseUrl, username, password, deviceName)
+    }
+
     suspend fun note(s: Session, id: String): Note = decode(Note.serializer(), get(s, "/api/v1/notes/$id"))
 
     suspend fun createNote(s: Session, notebookId: String?, text: String = ""): Note {
@@ -55,6 +65,18 @@ class GnotesApi(private val client: OkHttpClient, private val json: Json = Defau
 
     suspend fun moveNote(s: Session, id: String, notebookId: String?): Note {
         val body = buildJsonObject { put("notebook_id", notebookId?.let { JsonPrimitive(it) } ?: JsonNull) }
+        return decode(Note.serializer(), send(client, authed(s, "/api/v1/notes/$id").patch(body.str()).build()))
+    }
+
+    /** Gives a note a type, or takes its type off with null (`PATCH /api/v1/notes/{id}`). Its values stay in the note. */
+    suspend fun setType(s: Session, id: String, typeId: String?): Note {
+        val body = buildJsonObject { put("type", typeId?.let { JsonPrimitive(it) } ?: JsonNull) }
+        return decode(Note.serializer(), send(client, authed(s, "/api/v1/notes/$id").patch(body.str()).build()))
+    }
+
+    /** Sets property values keyed by property id, a JSON null clearing one. Answers with the note and all its properties as they now stand. */
+    suspend fun setProps(s: Session, id: String, props: Map<String, kotlinx.serialization.json.JsonElement>): Note {
+        val body = buildJsonObject { put("properties", JsonObject(props)) }
         return decode(Note.serializer(), send(client, authed(s, "/api/v1/notes/$id").patch(body.str()).build()))
     }
 

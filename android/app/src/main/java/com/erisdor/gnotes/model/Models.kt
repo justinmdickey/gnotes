@@ -17,6 +17,8 @@ data class Notebook(
     /** Has a share of its own, given by you or to you. */
     val shared: Boolean = false,
     @SerialName("shared_with") val sharedWith: List<String> = emptyList(),
+    /** New notes made here start with this type (its owner's live type). */
+    @SerialName("default_type_id") val defaultTypeId: String? = null,
 )
 
 /** A note as `GET /api/tree` lists it. */
@@ -34,6 +36,8 @@ data class NoteSummary(
     /** Its checkboxes are a plain list, kept out of Tasks. */
     @SerialName("hide_tasks") val hideTasks: Boolean = false,
     val pinned: Boolean = false,
+    /** Its note type's id, if it has one. */
+    @SerialName("type_id") val typeId: String? = null,
 ) {
     val canEdit: Boolean get() = role == "owner" || role == "editor"
 }
@@ -64,6 +68,10 @@ data class Note(
     val pinned: Boolean = false,
     val version: String = "",
     val text: String = "",
+    /** Its type, or null for a plain note (`/api/v1`). */
+    val type: TypeRef? = null,
+    /** Every property of its type in order, empty ones with no value. */
+    val properties: List<PropertyValue> = emptyList(),
 ) {
     val canEdit: Boolean get() = role == "owner" || role == "editor"
 }
@@ -94,4 +102,22 @@ data class Session(
     val baseUrl: String, val token: String, val username: String, val displayName: String, val cookie: String? = null,
     /** The id of the key minted at sign-in, so signing out can revoke it; null for a session from before the app kept it. */
     val keyId: String? = null,
+)
+
+/** A note's type as `/api/v1` names it. */
+@Serializable
+data class TypeRef(val id: String, val name: String = "", val icon: String = "note")
+
+/**
+ * One property of a note as `/api/v1` reports it. [value] is text, a number, a date string, a choice's label, a rating, or for a
+ * link `{id, title}` (a list of those when [multi]); null when empty.
+ */
+@Serializable
+data class PropertyValue(
+    val id: String,
+    val name: String = "",
+    val kind: String = "text",
+    val value: kotlinx.serialization.json.JsonElement? = null,
+    @SerialName("option_id") val optionId: String? = null,
+    val multi: Boolean = false,
 )

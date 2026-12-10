@@ -85,4 +85,22 @@ class GnotesApiTest {
         val e = runCatching { api.note(com.erisdor.gnotes.model.Session(dead, "k", "u", "U"), "n1") }.exceptionOrNull() as GnotesException
         assertTrue(e.message!!.startsWith("Can't connect"))
     }
+
+    @Test fun setPropsPatchesTheNoteWithValuesKeyedById() = runTest {
+        server.enqueue(json(fixture("note-typed.json")))
+        val s = com.erisdor.gnotes.model.Session(base, "gnk_k", "demo", "Demo")
+        val n = api.setProps(s, "n1", mapOf("p1" to kotlinx.serialization.json.JsonPrimitive(3), "p2" to kotlinx.serialization.json.JsonNull))
+        val req = server.takeRequest()
+        assertEquals("PATCH", req.method); assertEquals("/api/v1/notes/n1", req.url.encodedPath); assertEquals("Bearer gnk_k", req.headers["Authorization"])
+        assertEquals("""{"properties":{"p1":3,"p2":null}}""", req.body!!.utf8())
+        assertEquals("Book", n.type?.name); assertEquals(6, n.properties.size)
+    }
+
+    @Test fun setTypeSendsTheIdOrNullToTakeItOff() = runTest {
+        server.enqueue(json(fixture("note-typed.json"))); server.enqueue(json(fixture("note.json")))
+        val s = com.erisdor.gnotes.model.Session(base, "gnk_k", "demo", "Demo")
+        api.setType(s, "n1", "t1"); api.setType(s, "n1", null)
+        assertEquals("""{"type":"t1"}""", server.takeRequest().body!!.utf8())
+        assertEquals("""{"type":null}""", server.takeRequest().body!!.utf8())
+    }
 }

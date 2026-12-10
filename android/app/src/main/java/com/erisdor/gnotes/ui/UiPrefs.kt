@@ -27,6 +27,11 @@ class UiPrefs(context: Context) {
         get() = prefs.getBoolean("scribe", false)
         set(v) { prefs.edit().putBoolean("scribe", v).apply() }
 
+    /** Whether a typed note's properties show as a grid under the type chip (6.3). Per device, not per note; starts closed. */
+    var propsOpen: Boolean
+        get() = prefs.getBoolean("props_open", false)
+        set(v) { prefs.edit().putBoolean("props_open", v).apply() }
+
     companion object {
         private const val TASKS_SCOPE = "tasks_scope"
         private const val DYNAMIC = "dynamic_color"

@@ -28,6 +28,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- An invite link (https://your-server/join/<token>) opens the join form. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="*" android:pathPrefix="/join/" />
+                <data android:scheme="http" />
+            </intent-filter>
             <!-- Share text, a page or pictures into gnotes as a new note. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

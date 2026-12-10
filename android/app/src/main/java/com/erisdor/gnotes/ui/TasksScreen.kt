@@ -93,7 +93,7 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
             }
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { adding = true }, containerColor = Gnotes.colors.accentBg, contentColor = Gnotes.colors.accentFg) { GIconView("plus", desc = "New task") }
+            FloatingActionButton(onClick = { adding = true }, modifier = Modifier.liftForToast(), containerColor = Gnotes.colors.accentBg, contentColor = Gnotes.colors.accentFg) { GIconView("plus", desc = "New task") }
         },
     ) { pad ->
         PullToRefreshBox(isRefreshing = st.refreshing, onRefresh = { scope.launch { container.tasks.refresh() } }, modifier = Modifier.padding(pad).fillMaxSize()) {
@@ -152,7 +152,7 @@ private fun TaskRow(t: TaskItem, due: TasksLogic.Label?, onOpen: () -> Unit, onT
         ) { TickBox(t.done) }
         Column(Modifier.weight(1f).padding(vertical = GnotesTokens.Space.md)) {
             Text(
-                t.text, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                com.erisdor.gnotes.data.TreeRepository.stripMarks(t.text), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 color = if (t.done) Gnotes.colors.dimFg else Gnotes.colors.fg, textDecoration = if (t.done) TextDecoration.LineThrough else null,
             )
             val sub = listOfNotNull(t.title.ifBlank { "New note" }, t.column).joinToString(" › ") + (t.repeat?.let { " · " + TasksLogic.repeatLabel(it) } ?: "")

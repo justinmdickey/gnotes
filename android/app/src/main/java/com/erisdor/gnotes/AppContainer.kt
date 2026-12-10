@@ -42,6 +42,8 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
     val session: StateFlow<SessionState> = _session
 
     val tree by lazy { TreeRepository(api, appApi, ::currentSession, ::signedOut) }
+    val types by lazy { TypesRepository({ tree.read { a, s -> a.types(s) } }, { tree.read { a, s -> a.starterTypes(s) } },
+        { t, n, k, m -> tree.change { a, s -> a.addProperty(s, t, n, k, m) } }) }
     val reminders by lazy { com.erisdor.gnotes.reminders.ReminderScheduler(context.applicationContext) }
     val tasks by lazy {
         TasksRepository(tree).also { it.onLoaded = { list -> reminders.sync(com.erisdor.gnotes.reminders.ReminderPlanner.plan(list, System.currentTimeMillis())) } }
@@ -75,6 +77,13 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
         com.erisdor.gnotes.reminders.ReminderWorker.enqueue(context.applicationContext)
     }
 
+    suspend fun join(base: String, token: String, username: String, displayName: String, password: String) {
+        val s = api.join(base, token, username, displayName, password, "Gnotes Android")
+        sessionStore.save(s)
+        _session.value = SessionState.SignedIn(s)
+        com.erisdor.gnotes.reminders.ReminderWorker.enqueue(context.applicationContext)
+    }
+
     suspend fun signOut() {
         // Take this device's key off the server too, so sign-ins don't pile up keys there. Best effort: offline still signs out.
         val s = currentSession()
@@ -88,6 +97,7 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
         reminders.cancelAll()
         com.erisdor.gnotes.reminders.ReminderWorker.cancel(context.applicationContext)
         tree.reset()
+        types.reset()
         tasks.reset()
         askChat.clear()
         _features.value = com.erisdor.gnotes.model.Features()

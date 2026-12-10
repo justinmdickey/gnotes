@@ -40,12 +40,17 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
 
 ## Still rough
 
-- The toast sits over the floating + button for its few seconds instead of pushing it up.
-- A due label in the reading view is a square-cornered box; the web's is a pill (Compose cannot round a text span).
-- The note menu has no "Hide from Tasks" or "Clear done"; holding + shows no menu; Kanban notes are not drawn as boards;
-  there is no offline line under the header.
-- The preview line in lists is the server's raw text, so Markdown marks and written dates show there.
+- Holding + shows no menu with the web's new-item choices; Kanban notes are not drawn as boards; there is no offline line
+  under the header.
+- Invite links create an account (as the web does); accepting an invite into an existing account is not offered.
+- The rating stars are spaced 48 dp apart for touch (34 dp in the side panel, where five 48 dp stars do not fit), so the row looks looser than the web's. An unrated row shows five outline stars and no "Not rated yet" line, as on the web.
 - The editor still uses the value-based text field with a visual transformation, which the current Compose release marks
   deprecated (about 25 warnings). Moving to the state-based field is its own piece of work; long notes scroll and type
   smoothly on the emulator as they are.
-- Signing out from the avatar menu does not ask; Settings does.
+
+## 0.8.0 notes (typed notes)
+
+- Properties: not yet checked against a real long-press or screen reader; the rating stars announce as a group with
+  "n of 5". Phone and tablet, light and dark were looked at on the emulator for the Book note, type picker, select
+  editor and wide panel.
+- Link properties pick from the notes already loaded in the app; a very large tree is searched client-side.

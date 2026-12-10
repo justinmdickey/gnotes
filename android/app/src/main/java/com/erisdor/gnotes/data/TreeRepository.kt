@@ -70,6 +70,11 @@ class TreeRepository(
             }
         }
 
+    suspend fun setType(noteId: String, typeId: String?): Note =
+        guarded { api.setType(it, noteId, typeId) }.also { n -> _state.update { st -> st.copy(notes = st.notes.map { if (it.id == n.id) it.copy(typeId = n.type?.id) else it }) } }
+
+    suspend fun setProps(noteId: String, props: Map<String, kotlinx.serialization.json.JsonElement>): Note = guarded { api.setProps(it, noteId, props) }
+
     private suspend fun refreshQuietly() = try { refresh() } catch (_: Exception) {}
 
     private suspend fun <T> guarded(block: suspend (Session) -> T): T {
@@ -85,6 +90,18 @@ class TreeRepository(
     companion object {
         /** The line after the title, as the server's preview does. */
         fun previewOf(text: String): String =
-            text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.drop(1).firstOrNull().orEmpty().take(140)
+            stripMarks(text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.drop(1).firstOrNull().orEmpty()).take(140)
+
+        private val MARKS = listOf(
+            Regex("^(#{1,6}\\s+|>\\s?|[-*+]\\s+\\[[ xX]\\]\\s+|[-*+]\\s+|\\d+[.)]\\s+)+") to "",
+            Regex("!?\\[([^\\]]*)]\\([^)]*\\)") to "$1",
+            Regex("\\[\\[([^\\]]*)]]") to "$1",
+            Regex("(\\*\\*|__|~~|[*_`])") to "",
+        )
+        /** A list preview reads as plain words: no heading, list, checkbox, bold, code or link marks. */
+        fun stripMarks(line: String, today: java.time.LocalDate = java.time.LocalDate.now()): String =
+            MARKS.fold(line) { acc, (re, to) -> re.replace(acc, to) }.let { DUE.replace(it) { m -> TasksLogic.writtenLabel(m.groupValues[1], today).text } }.trim()
+
+        private val DUE = Regex("(?<![\\S])@(\\d{4}-\\d{2}-\\d{2}(?: (?:[01]\\d|2[0-3]):[0-5]\\d)?(?: every (?:day|weekday|week|month))?)(?![\\p{L}\\p{N}])")
     }
 }

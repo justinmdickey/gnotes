@@ -60,7 +60,7 @@ Findings:
 | Format bar (bold, italic, strike, code, headings, lists, quote, checklist) | Keyboard-top format bar | done (Title, Heading, Subheading, Body, styles, lists, due date, quote, indent) |
 | Checklists (tap to tick, Enter continues the list) | Tap the box; list continuation | done (verified on emulator) |
 | Fenced code blocks | Monospace tinted lines | done |
-| Web links and `[[wiki links]]` | Styled; open from the format bar; `[[` suggests titles | partial (styled; Open chip for links, [[wiki]] and #tag; no [[ suggestions) |
+| Web links and `[[wiki links]]` | Styled; open from the format bar; `[[` suggests titles | done (styled; Open chip; [[ suggests titles) |
 | Embeds (photos, files via `att:`) | Attachment strip under the note | planned |
 | Tables | Drawn as text only (no grid editor) | planned |
 | Kanban boards | Not drawn; cards still show in Tasks | planned |
@@ -113,7 +113,7 @@ Findings:
 | Share dialog (people picker, roles, remove) | Share sheet | done (people list not seen with a second user: the demo has one) |
 | Shared tab | Shared screen | done |
 | Invites (create link, unused list, revoke) | Share sheet, Settings > Pending invites | partial (list and revoke built, on-screen check pending) |
-| Join an invite link | Open `.../join/<token>` in the app | planned |
+| Join an invite link | Open `.../join/<token>` in the app | done |
 
 ## Settings and admin
 
@@ -130,7 +130,7 @@ Findings:
 
 | Web feature | Android | Status |
 | --- | --- | --- |
-| Predictive back, edge to edge | Manifest opt-in | planned |
+| Predictive back, edge to edge | Manifest opt-in | done (opt-in and enableEdgeToEdge already present) |
 | Material You colour option (gnotes accent by default) | Settings > Appearance > Use wallpaper colors | done (Android 12+; off by default, changes only the blue) |
 | Share text or images into Gnotes as a new note | System share sheet target | built, on-screen check pending |
 | App shortcuts (New note, Today) | Launcher shortcuts | built, on-screen check pending |
@@ -143,3 +143,20 @@ Findings:
 - Offline copies of every note (IndexedDB Loro snapshots): needs the Loro doc; the Android app is online-only and keeps the last
   tree and tasks in memory for a session, not on disk.
 - Desktop keyboard shortcuts, drag handles, hover menus.
+
+## Typed notes (0.8.0)
+
+| Feature | Web | Android |
+|---|---|---|
+| Type chip, picker, remove type | Yes | done (sheet; "Add starter types"; notebook default type checkbox) |
+| Properties block (collapsed summary, grid) | Yes | done, per-device open state |
+| 340 dp side panel at 1040 dp and wider | Yes | done |
+| Editors: text, number, choice, date, rating, link | Yes | done |
+| Linked by property | Yes | done (read, opens the note) |
+| Hide from Tasks, Clear done (note menu) | Yes | done |
+| Round due label, written dates in list previews | Yes | done |
+| Toast pushes the + button up | Yes | done |
+| Add property under the grid (own types) | Yes | done |
+| Hold-+ menu | Yes | not done |
+| Join invite link (`/join/<token>` opens the app; creates the account) | Yes | done |
+| [[ suggestions | Yes | done (chips above the format bar) |

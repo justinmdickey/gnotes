@@ -2,6 +2,7 @@ package com.erisdor.gnotes.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -110,6 +111,26 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
         onDispose { owner.lifecycle.removeObserver(o) }
     }
 
+    // Type, properties and Linked by property (6.3).
+    val types by vm.container.types.types.collectAsState()
+    val typeDef = remember(types, st.type) { types.firstOrNull { it.id == st.type?.id } }
+    LaunchedEffect(st.type?.id, st.loading) { if (!st.loading && (types.isEmpty() || (st.type != null && typeDef == null))) vm.container.types.refresh() }
+    var relations by remember(vm.noteId) { mutableStateOf<List<com.erisdor.gnotes.model.RelationGroup>>(emptyList()) }
+    LaunchedEffect(vm.noteId, st.loading) { if (!st.loading) runCatching { relations = vm.container.tree.read { a, s -> a.relations(s, vm.noteId) } } }
+    var propsOpen by remember { mutableStateOf(vm.container.ui.propsOpen) }
+    var linkFor by remember { mutableStateOf<com.erisdor.gnotes.model.PropertyValue?>(null) }
+    LaunchedEffect(st.propsError) { st.propsError?.let { toast.show(it, null, null); vm.editor.clearPropsError() } }
+    val notebooks = tree.notebooks
+    val host = PropsHost(
+        noteId = vm.noteId, type = st.type, def = typeDef, values = com.erisdor.gnotes.data.PropsLogic.align(typeDef, st.properties), canEdit = st.canEdit,
+        relations = relations, onChange = vm.editor::setProperty, onPickType = { sheet = "type" }, onOpenNote = { nav.openNote(it) },
+        onPickLink = { linkFor = it }, onToast = { toast.show(it, null, null) },
+        onAddProperty = if (st.canEdit && typeDef != null && typeDef.mine) ({ n, k, m ->
+            try { vm.container.types.addProperty(typeDef, n, k, m); vm.editor.poll(); null } catch (e: com.erisdor.gnotes.data.GnotesException) { e.message ?: "Couldn't add the property" }
+        }) else null,
+    )
+    val notebookName: (String?) -> String = { id -> notebooks.firstOrNull { it.id == id }?.name.orEmpty() }
+
     val dim = Gnotes.colors.dimFg
     val accent = Gnotes.colors.accent
     val style = remember(dim, accent) { MarkdownStyle(dim, accent) }
@@ -134,6 +155,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                             else -> null
                         }
                         if (status != null) Text(status, style = MaterialTheme.typography.bodySmall, color = if (st.saveFailed) MaterialTheme.colorScheme.error else Gnotes.colors.dimFg)
+                        else notebookName(summary?.notebookId).takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg, maxLines = 1) }
                     }
                 },
                 actions = {
@@ -158,6 +180,14 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                             }
                             if (features.summaries) HorizontalDivider(color = Gnotes.colors.border)
                             item("link", "Linked from…") { sheet = "links" }
+                            if (st.canEdit && summary != null && (summary.hideTasks || com.erisdor.gnotes.data.TasksLogic.hasChecklist(st.text)))
+                                item("checklist", if (summary.hideTasks) "Show in Tasks" else "Hide from Tasks") { ops.hideTasks(summary, !summary.hideTasks) }
+                            if (st.canEdit && com.erisdor.gnotes.data.TasksLogic.clearDone(st.text).second > 0) item("check", "Clear done") {
+                                val (text, n) = com.erisdor.gnotes.data.TasksLogic.clearDone(st.text)
+                                val before = st.text
+                                vm.editor.replace(text)
+                                toast.show("Cleared $n done", "Undo") { vm.editor.replace(before) }
+                            }
                             item("clock", "History…") { sheet = "history" }
                             if (summary != null) item("pin", if (summary.pinned) "Unpin" else "Pin") { ops.pin(summary) }
                             if (st.canEdit) item("move", "Move to…") { nav.showDialog(DialogSpec.Move("note", vm.noteId, title)) }
@@ -174,7 +204,18 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
             HorizontalDivider(color = Gnotes.colors.border)
         },
     ) { pad ->
-        Box(Modifier.padding(pad).fillMaxSize()) {
+        BoxWithConstraints(Modifier.padding(pad).fillMaxSize()) {
+          // A pane at least 1040 dp wide has room for the text column and a 340 dp panel; narrower, the properties sit above the title.
+          val wide = maxWidth >= PANEL_MIN_WIDTH && !st.loading && st.error == null && (host.hasGrid() || relations.isNotEmpty())
+          val head: @Composable () -> Unit = {
+              if (!st.loading && st.error == null && (st.canEdit || st.type != null)) Column(Modifier.fillMaxWidth().padding(top = GnotesTokens.Space.md)) {
+                  if (!(wide && host.hasGrid())) PropsHead(host, propsOpen) { propsOpen = !propsOpen; vm.container.ui.propsOpen = propsOpen }
+                  if (!wide && host.hasGrid() && propsOpen) { PropGrid(host); HorizontalDivider(color = Gnotes.colors.border, modifier = Modifier.padding(top = GnotesTokens.Space.sm, bottom = GnotesTokens.Space.lg)) }
+              }
+          }
+          val foot: @Composable () -> Unit = { if (!wide) RelationsBlock(relations, notebookName, { nav.openNote(it) }) }
+          Row(Modifier.fillMaxSize()) {
+          Box(Modifier.weight(1f).fillMaxHeight()) {
             when {
                 st.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp), strokeWidth = 3.dp)
                 st.error != null -> EmptyState("Couldn't open this note", st.error!!, GIcon["offline"], "Try again", vm::retry)
@@ -187,13 +228,16 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                         onToggle = { box -> MarkdownEdit.toggleCheckboxAt(st.text, box + 1)?.let { vm.editor.replace(it.text) } },
                         links = links,
                         embed = { b -> EmbedBlock(b, attach) { e, k -> openAtt = e to k } },
+                        header = head, footer = foot,
                     )
                     if (st.canEdit) FloatingActionButton(
-                        onClick = { editAt(st.text.length) }, Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                        onClick = { editAt(st.text.length) }, Modifier.align(Alignment.BottomEnd).padding(16.dp).liftForToast(),
                         containerColor = Gnotes.colors.accentBg, contentColor = Gnotes.colors.accentFg,
                     ) { GIconView("rename", desc = "Edit") }
                 }
-                else -> Column(Modifier.fillMaxSize()) { Box(Modifier.weight(1f)) { BasicTextField(
+                else -> Column(Modifier.fillMaxSize()) { Box(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Column(Modifier.fillMaxWidth()) {
+                    Box(Modifier.padding(horizontal = GUTTER)) { head() }
+                    BasicTextField(
                     value = value,
                     onValueChange = { nv ->
                         // The keyboard's Enter continues a list; everything else is taken as typed.
@@ -208,7 +252,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                     textStyle = MdType.body.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(Gnotes.colors.accentBg),
                     visualTransformation = style,
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = GUTTER, vertical = 12.dp).focusRequester(focus)
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 240.dp).padding(horizontal = GUTTER, vertical = 12.dp).focusRequester(focus)
                         .pointerInput(st.canEdit) {
                             // A tap on a checkbox ticks it. Watched without consuming, so the cursor and the keyboard behave as usual.
                             awaitEachGesture {
@@ -222,7 +266,10 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                                 up.consume()
                             }
                         },
-                ) }
+                    decorationBox = { inner -> Box { if (value.text.isEmpty()) Text("Title", style = MdType.heading(1), color = Gnotes.colors.dimFg); inner() } },
+                )
+                    Box(Modifier.padding(horizontal = GUTTER)) { foot() }
+                } }
                     AttachmentStrip(value.text, attach) { e, k -> openAtt = e to k }
                     if (st.canEdit) {
                         val target = MarkdownEdit.targetAt(value.text, value.selection.start)
@@ -231,6 +278,18 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                                 is MarkdownEdit.Target.Url -> runCatching { uri.openUri(target.url) }
                                 is MarkdownEdit.Target.Wiki -> vm.noteIdByTitle(target.title)?.let { nav.openNote(it) } ?: toast.show("No note called “${target.title}”", null, null)
                                 is MarkdownEdit.Target.Tag -> nav.go(com.erisdor.gnotes.ui.nav.Routes.tag(target.tag))
+                            }
+                        }
+                        val wiki = remember(value.text, value.selection) { if (value.selection.collapsed) MarkdownEdit.wikiQuery(value.text, value.selection.start) else null }
+                        if (wiki != null) {
+                            val q = wiki.second.trim()
+                            val picks = remember(tree.notes, q) {
+                                tree.notes.map { it.title }.filter { it.isNotBlank() && it != title && (q.isEmpty() || it.contains(q, ignoreCase = true)) }.distinct().sortedBy { !it.startsWith(q, ignoreCase = true) }.take(8)
+                            }
+                            if (picks.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(picks) { t ->
+                                    AssistChip(onClick = { value = value.apply(MarkdownEdit.completeWiki(value.edit(), wiki.first, t)); vm.editor.edit(value.text) }, label = { Text(t, maxLines = 1) })
+                                }
                             }
                         }
                         FormatBar(
@@ -242,6 +301,9 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                     }
                 }
             }
+          }
+          if (wide) PropsPanel(host, notebookName)
+          }
         }
     }
     if (pickDue) {
@@ -254,6 +316,10 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     }
 
     when (sheet) {
+        "type" -> TypePickerSheet(
+            vm.container, st.type?.id, notebooks.firstOrNull { it.id == summary?.notebookId }, isOwner = summary == null || summary.role == "owner",
+            onUse = { t -> vm.editor.setType(t?.id, t?.let { com.erisdor.gnotes.model.TypeRef(it.id, it.name, it.icon) }) }, onDismiss = { sheet = null },
+        )
         "links" -> BacklinksSheet(vm.container, vm.noteId, onOpen = { nav.openNote(it) }, onDismiss = { sheet = null })
         "summary" -> SummarySheet(vm.container, vm.noteId, onDismiss = { sheet = null })
         "tidy", "edit", "write" -> AiNoteSheet(
@@ -261,6 +327,11 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
             apply = { new -> vm.editor.replace(new) }, onDismiss = { sheet = null },
         )
         "history" -> HistorySheet(vm.container, vm.noteId, st.canEdit, onRestored = vm::retry, onDismiss = { sheet = null })
+    }
+    linkFor?.let { pv ->
+        val def = typeDef?.properties?.firstOrNull { it.id == pv.id }
+        val cur = com.erisdor.gnotes.data.PropsLogic.links(pv)
+        LinkPickerSheet(vm.container, vm.noteId, cur.map { it.id }.toSet(), onPick = { l -> com.erisdor.gnotes.data.PropsLogic.setLinks(pv, def, if (def?.multi ?: pv.multi) cur + l else listOf(l))?.let(vm.editor::setProperty) }, onDismiss = { linkFor = null })
     }
     openAtt?.let { (e, k) -> AttachmentSheet(e, k, attach, st.canEdit, features.photoText, features.transcription, onDismiss = { openAtt = null }) }
     if (recording) RecorderSheet(onDone = { f -> recording = false; attach.addRecording(f, features.transcription) }, onDismiss = { recording = false })
