@@ -1029,6 +1029,63 @@ try {
   await alice.waitForFunction(() => ![...document.querySelectorAll(".keys li")].some((li) => li.textContent.includes("Script")));
   check((await viaKey(apiKey)) === 401, "revoking a key takes it off the list and shuts it out");
 
+  // An Add only key limited to one notebook: made in the dialog, listed with both, and the server holds to it.
+  // Two notebooks of its own, and one note in the second, all gone again afterwards.
+  const [scoped, elsewhere] = await alice.evaluate(async () => {
+    const post = (path, body) => fetch(`/api${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json());
+    const a = await post("/notebooks", { name: "Scope test A" });
+    const b = await post("/notebooks", { name: "Scope test B" });
+    await post("/notes", { notebook_id: b.id });
+    return [{ id: a.id, name: "Scope test A" }, { id: b.id, name: "Scope test B" }];
+  });
+  await alice.evaluate(() => [...document.querySelectorAll(".keys button")].find((b) => b.textContent.includes("New API Key")).click());
+  await alice.waitForSelector("#new-key input");
+  await alice.type("#new-key input[placeholder^=Name]", "Hermes");
+  await alice.click("#new-key input[value=add]");
+  check(await alice.evaluate(() => !document.querySelector("#new-key select")), "the notebook list shows only once One notebook is picked");
+  await alice.evaluate(() => document.querySelector("#new-key input[name=where]:not(:checked)").click());
+  await alice.waitForSelector("#new-key select");
+  await alice.select("#new-key select", scoped.id);
+  await alice.click("dialog button[form=new-key]");
+  await alice.waitForFunction(() => document.querySelector("dialog input[aria-label='API key']")?.value.startsWith("gnk_"));
+  const addKey = await alice.$eval("dialog input[aria-label='API key']", (i) => i.value);
+  await alice.evaluate(() => [...document.querySelectorAll("dialog button")].find((b) => b.textContent === "Done").click());
+  await closed(alice);
+  check(
+    await alice.evaluate(
+      (name) => [...document.querySelectorAll(".keys li")].some((li) => li.textContent.includes("Hermes") && li.textContent.includes("Add only") && li.textContent.includes(name)),
+      scoped.name,
+    ),
+    "the key is listed as Add only, with its notebook",
+  );
+  const callV1 = (key, method, path, body) =>
+    alice.evaluate(
+      (key, method, path, body) =>
+        fetch(`/api/v1${path}`, { method, credentials: "omit", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, body: body && JSON.stringify(body) }).then(async (r) => [r.status, await r.json().catch(() => null)]),
+      key, method, path, body,
+    );
+  const [madeStatus, made] = await callV1(addKey, "POST", "/notes", { text: "# From Hermes" });
+  check(madeStatus === 200 && made.notebook_id === scoped.id, "an Add only key makes notes, in its own notebook");
+  check((await callV1(addKey, "POST", `/notes/${made.id}/append`, { text: "- a line" }))[0] === 200, "and adds to the end of one");
+  check((await callV1(addKey, "PATCH", `/notes/${made.id}`, { text: "# Rewritten" }))[0] === 403, "but can't rewrite one");
+  check((await callV1(addKey, "DELETE", `/notes/${made.id}`))[0] === 403, "or trash it");
+  const [, listed] = await callV1(addKey, "GET", "/notebooks");
+  check(listed.every((n) => n.id === scoped.id || n.parent_id), "it sees only its notebook and the ones inside it");
+  const outside = await alice.evaluate((id) => fetch("/api/tree").then((r) => r.json()).then((t) => t.notes.find((n) => n.notebook_id === id)?.id ?? null), elsewhere.id);
+  if (outside) check((await callV1(addKey, "GET", `/notes/${outside}`))[0] === 404, "a note in another notebook is a 404 to it");
+  const history = await alice.evaluate((id) => fetch(`/api/notes/${id}/history`).then((r) => r.json()), made.id);
+  check(history.some((v) => v.key_name === "Hermes"), "its edits are credited to the key in the note's history");
+  await alice.evaluate(() => [...document.querySelectorAll(".keys li")].find((li) => li.textContent.includes("Hermes")).querySelector("button.destructive").click());
+  await alice.waitForSelector("dialog[open]");
+  await alice.evaluate(() => [...document.querySelectorAll("dialog[open] button")].find((b) => b.textContent.trim() === "Revoke").click());
+  await closed(alice);
+  await alice.evaluate(async (ids) => {
+    for (const id of ids) {
+      await fetch(`/api/notebooks/${id}`, { method: "DELETE" });
+      await fetch(`/api/trash/notebook/${id}`, { method: "DELETE" });
+    }
+  }, [scoped.id, elsewhere.id]);
+
   // AI services start folded away behind a switch; switching one on opens its form.
   check(
     await alice.evaluate(() => [".stt", ".vision", ".summaries", ".embed"].every((c) => !document.querySelector(`${c} input`))),

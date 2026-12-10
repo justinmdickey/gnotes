@@ -6,7 +6,8 @@
 //            ask (the Ask tab, empty; without --ai, the page saying it isn't set up)
 //            find:<query> (typed in Ask's field, not sent, with --ai)
 //            ask:<question>[|<follow-up>...] (with --ai; --full sets Scribe to Full) service:<form> (a Settings service form, e.g. service:embed)
-//            keys (Account's API Keys) keys:new (its New API Key dialog)
+//            keys (Account's API Keys) keys:new (its New API Key dialog) keys:scoped (that dialog with Add only and a notebook picked)
+//            history:<title> (a note's History) history:<title>|open (the newest entry from an API key, opened)
 //            fab:<title> (a note with its actions open) tidy:<title> (Tidy Up's preview, with --ai)
 //            editai:<title>[|<instruction>] (Edit with AI asking, or its preview for that, with --ai)
 //            prompt:<title>[|<prompt>] (an AI Prompt block at the end of the note, or writing that, with --ai)
@@ -267,6 +268,26 @@ async function seed(page) {
   if (flag("--ai")) {
     await page.waitForFunction(async () => (await fetch("/api/search/meaning?q=dairy").then((r) => r.json())).results.length > 0, { timeout: 20000, polling: 500 });
   }
+  // API keys for the Account screen, and an agent adding a line to Pantry for its History.
+  await page.evaluate(async () => {
+    const json = { "content-type": "application/json" };
+    const tree = await fetch("/api/tree").then((r) => r.json());
+    const nb = (name) => tree.notebooks.find((n) => n.name === name)?.id ?? null;
+    const make = async (name, scope, notebook_id) => {
+      let r = await fetch("/api/me/keys", { method: "POST", headers: json, body: JSON.stringify({ name, scope, notebook_id }) });
+      // A server from before Add only and notebook limits: the closest key it has.
+      if (!r.ok) r = await fetch("/api/me/keys", { method: "POST", headers: json, body: JSON.stringify({ name, scope: "write" }) });
+      return (await r.json()).token;
+    };
+    await make("Backup script", "read", null);
+    await make("Coding agent", "write", null);
+    const hermes = await make("Hermes", "add", nb("Kitchen"));
+    await make("Recipe clipper", "add", nb("Kitchen"));
+    await make("Kitchen display", "read", nb("Kitchen"));
+    const pantry = tree.notes.find((n) => n.title === "Pantry").id;
+    await new Promise((r) => setTimeout(r, 800));
+    await fetch(`/api/v1/notes/${pantry}/append`, { method: "POST", headers: { ...json, authorization: `Bearer ${hermes}` }, body: JSON.stringify({ text: "- Oats\n- Lentils" }) });
+  });
   await page.evaluate(async () => {
     const tree = await fetch("/api/tree").then((r) => r.json());
     const del = (path) => fetch(`/api${path}`, { method: "DELETE" });
@@ -308,6 +329,7 @@ async function go(page, target) {
     prompt: `#/note/${tree.notes.find((n) => n.title === arg.split("|")[0])?.id}`,
     newtask: "#/tasks",
     remind: `#/note/${tree.notes.find((n) => n.title === arg.split("|")[0])?.id}`,
+    history: `#/note/${tree.notes.find((n) => n.title === arg.split("|")[0])?.id}`,
     alert: "#/tasks",
   }[kind];
   if (!hash || hash.endsWith("undefined")) throw new Error(`unknown screen ${target}`);
@@ -366,20 +388,36 @@ async function go(page, target) {
   if (kind === "keys") {
     await page.waitForSelector(".keys");
     await page.evaluate(() => document.querySelector(".keys").scrollIntoView({ block: "center" }));
-    if (arg === "new") {
+    if (arg === "new" || arg === "scoped") {
       await page.evaluate(() => [...document.querySelectorAll(".keys button")].find((b) => b.textContent.includes("New API Key")).click());
       await page.waitForSelector("#new-key input");
+    }
+    // keys:scoped: named, Add only, limited to Kitchen.
+    if (arg === "scoped") {
+      await page.type("#new-key input", "Hermes");
+      await page.evaluate(() => document.querySelector("#new-key input[name=scope][value=add]").click());
+      await page.evaluate(() => document.querySelector("#new-key input[name=where]:not(:checked)").click());
+      await page.waitForSelector("#new-key select");
+      await page.select("#new-key select", await page.evaluate(() => [...document.querySelectorAll("#new-key option")].find((o) => o.textContent.trim() === "Kitchen").value));
     }
   }
   // Typing: the cursor in the note, with the format bar (on phones, the keyboard bar) up.
   // The note's actions: its floating button, opened.
-  if (kind === "fab" || kind === "tidy" || kind === "editai") {
+  if (kind === "fab" || kind === "tidy" || kind === "editai" || kind === "history") {
     await page.waitForSelector(".editor button[aria-label='Note actions']");
     await settle(300);
     await page.click(".editor button[aria-label='Note actions']");
     await page.waitForSelector(".editor [role=menuitem]");
   }
   const action = (label) => page.evaluate((l) => [...document.querySelectorAll(".editor [role=menuitem]")].find((b) => b.textContent.includes(l)).click(), label);
+  if (kind === "history") {
+    await action("History");
+    await page.waitForSelector("dialog .boxed-list .row");
+    if (arg.split("|")[1] === "open") {
+      await page.evaluate(() => document.querySelectorAll("dialog .boxed-list .row")[1].click());
+      await page.waitForSelector("dialog .version-text");
+    }
+  }
   if (kind === "tidy") {
     await action("Tidy Up");
     await page.waitForSelector("dialog .tidy-page .cm-content", { timeout: 8000 });

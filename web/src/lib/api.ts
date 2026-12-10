@@ -135,10 +135,14 @@ export interface AdminUser {
 export interface ApiKey {
   id: string;
   name: string;
-  /** `read` may only GET; `write` may also change notes. */
-  scope: "read" | "write";
+  /** `read` may only GET; `add` may also make notes and add to the end of one; `write` may change anything. */
+  scope: "read" | "add" | "write";
   created_at: number;
   last_used_at: number | null;
+  /** The notebook (and those inside it) the key is limited to; null for all notes. */
+  notebook_id: string | null;
+  /** That notebook's name; null with no limit, or when the notebook is gone. */
+  notebook_name: string | null;
 }
 
 export interface AttachmentMeta {
@@ -249,6 +253,8 @@ export interface NoteVersion {
   user_id: string | null;
   display_name: string | null;
   created_at: number;
+  /** The API key that made this entry, or null for a person's own edits. */
+  key_name: string | null;
 }
 
 /** A note's AI summary. `summary` is null until someone asks for one. */
@@ -386,7 +392,8 @@ export const api = {
   changePassword: (current: string, next: string) => request("POST", "/me/password", { current, new: next }),
   logoutOthers: () => request("POST", "/me/logout-others", {}),
   apiKeys: () => request<ApiKey[]>("GET", "/me/keys"),
-  createApiKey: (name: string, scope: ApiKey["scope"]) => request<{ key: ApiKey; token: string }>("POST", "/me/keys", { name, scope }),
+  createApiKey: (name: string, scope: ApiKey["scope"], notebook_id: string | null) =>
+    request<{ key: ApiKey; token: string }>("POST", "/me/keys", { name, scope, notebook_id }),
   revokeApiKey: (id: string) => request("DELETE", `/me/keys/${id}`),
   adminUsers: () => request<AdminUser[]>("GET", "/admin/users"),
   adminUpdateUser: (id: string, patch: { is_admin?: boolean; disabled?: boolean }) =>

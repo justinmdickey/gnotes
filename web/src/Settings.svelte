@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, ApiError, inviteUrl, type AdminUser, type ApiKey, type PendingInvite, type ServiceSettings } from "./lib/api";
+  import { api, ApiError, inviteUrl, type AdminUser, type ApiKey, type PendingInvite, type ServiceSettings, type TreeNotebook } from "./lib/api";
   import Dialog from "./lib/Dialog.svelte";
   import Icon from "./lib/Icon.svelte";
   import Menu from "./lib/Menu.svelte";
@@ -52,7 +52,44 @@
 
   let keys = $state<ApiKey[]>([]);
   /** The New API Key dialog: its form, then the key itself, shown once. */
-  let newKey = $state<{ name: string; scope: ApiKey["scope"]; token: string } | null>(null);
+  let newKey = $state<{ name: string; scope: ApiKey["scope"]; notebook: string | null; token: string } | null>(null);
+  /** "One notebook" is picked, even before one is chosen from the list. */
+  let limited = $state(false);
+
+  const SCOPES = { read: "Read only", add: "Add only", write: "Read and write" };
+
+  /** Where a key works, for its row: its notebook's name, or all notes. */
+  const whereOf = (key: ApiKey) => (key.notebook_id ? (key.notebook_name ?? "Notebook removed") : "All notes");
+
+  /** Every notebook you can see, in tree order with its depth, for the key's notebook list. */
+  const notebookChoices = $derived.by(() => {
+    const ids = new Set(app.tree.notebooks.map((n) => n.id));
+    const kids = new Map<string | null, TreeNotebook[]>();
+    for (const nb of app.tree.notebooks) {
+      const parent = nb.parent_id && ids.has(nb.parent_id) ? nb.parent_id : null;
+      kids.set(parent, [...(kids.get(parent) ?? []), nb]);
+    }
+    const out: { id: string; name: string; depth: number }[] = [];
+    const walk = (parent: string | null, depth: number) => {
+      for (const nb of (kids.get(parent) ?? []).sort((a, b) => a.name.localeCompare(b.name))) {
+        out.push({ id: nb.id, name: nb.name, depth });
+        walk(nb.id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    return out;
+  });
+
+  function newKeyDialog() {
+    error = "";
+    limited = false;
+    newKey = { name: "", scope: "read", notebook: null, token: "" };
+  }
+
+  function limitTo(on: boolean) {
+    limited = on;
+    if (newKey) newKey.notebook = on ? (newKey.notebook ?? notebookChoices[0]?.id ?? null) : null;
+  }
 
   async function loadKeys() {
     keys = await api.apiKeys().catch(() => keys);
@@ -63,7 +100,7 @@
     e.preventDefault();
     const form = newKey;
     if (!form) return;
-    if (await run(async () => (form.token = (await api.createApiKey(form.name, form.scope)).token))) await loadKeys();
+    if (await run(async () => (form.token = (await api.createApiKey(form.name, form.scope, form.notebook)).token))) await loadKeys();
   }
 
   async function copyKey() {
@@ -327,18 +364,21 @@
             <span class="label">
               <span>{key.name}</span>
               <span class="dim sub">
-                {key.scope === "write" ? "Read and write" : "Read only"} · {key.last_used_at ? `Used ${ago(key.last_used_at)}` : "Never used"}
+                {SCOPES[key.scope]} · {whereOf(key)} · {key.last_used_at ? `Used ${ago(key.last_used_at)}` : "Never used"}
               </span>
             </span>
             <button class="destructive" onclick={() => revokeKey(key)}>Revoke</button>
           </li>
         {/each}
         <li>
-          <button class="flat add-person" onclick={() => ((error = ""), (newKey = { name: "", scope: "read", token: "" }))}>
+          <button class="flat add-person" onclick={newKeyDialog}>
             <Icon name="plus" /> New API Key
           </button>
         </li>
       </ul>
+      <p class="dim group-note">
+        An Add only key can make notes and add lines to the end of a note. It can never change or delete what is already there, move a note, or empty the trash.
+      </p>
 
       {#if app.user?.is_admin}
         <h2 class="group-title">People</h2>
@@ -540,9 +580,34 @@
             <span class="label">Read only<span class="dim sub">Search and read notes</span></span>
           </label>
           <label class="choice">
+            <input type="radio" name="scope" value="add" bind:group={newKey.scope} />
+            <span class="label">Add only<span class="dim sub">Also make notes and add to the end of a note. Never edits or deletes</span></span>
+          </label>
+          <label class="choice">
             <input type="radio" name="scope" value="write" bind:group={newKey.scope} />
             <span class="label">Read and write<span class="dim sub">Also make, change, move and trash notes</span></span>
           </label>
+        </div>
+        <p class="field-label">Where</p>
+        <div class="choices" role="radiogroup" aria-label="Where it works">
+          <label class="choice">
+            <input type="radio" name="where" checked={!limited} onchange={() => limitTo(false)} />
+            <span class="label">All notes<span class="dim sub">Everything you can see</span></span>
+          </label>
+          <label class="choice">
+            <input type="radio" name="where" checked={limited} disabled={!notebookChoices.length} onchange={() => limitTo(true)} />
+            <span class="label">One notebook<span class="dim sub">And the notebooks inside it</span></span>
+          </label>
+          {#if limited}
+            <div class="choice pick-notebook">
+              <Icon name="folder" />
+              <select bind:value={newKey.notebook} aria-label="Notebook">
+                {#each notebookChoices as nb (nb.id)}
+                  <option value={nb.id}>{"\u2003".repeat(nb.depth)}{nb.name}</option>
+                {/each}
+              </select>
+            </div>
+          {/if}
         </div>
         {#if error}<p class="error">{error}</p>{/if}
       </form>
@@ -858,6 +923,27 @@
 
   .choice + .choice {
     border-top: 1px solid var(--border);
+  }
+
+  .field-label {
+    margin: 4px 4px -4px;
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+
+  .pick-notebook {
+    min-height: 48px;
+    cursor: default;
+  }
+
+  .pick-notebook :global(svg) {
+    flex: none;
+    color: var(--accent);
+  }
+
+  .pick-notebook select {
+    flex: 1;
+    min-width: 0;
   }
 
   .choice input {

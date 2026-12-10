@@ -15,7 +15,7 @@
   let versions = $state<NoteVersion[] | null>(null);
   let error = $state("");
   /** The version being shown, or null for the list. */
-  let shown = $state<{ id: number | null; who: string; when: string; text: string } | null>(null);
+  let shown = $state<{ id: number | null; who: string; key: string | null; when: string; text: string } | null>(null);
   let loading = $state(false);
   let restoring = $state(false);
 
@@ -38,18 +38,18 @@
     return new Date(ms).toLocaleDateString([], { month: "short", day: "numeric" });
   }
 
-  const who = (v: NoteVersion) => v.display_name || v.user_id || "Someone";
+  const who = (v: NoteVersion) => (v.key_name ?? v.display_name) || v.user_id || "Someone";
 
   /** Opens the "Current" row, or fetches a saved version's text. */
   async function open(v: NoteVersion | null) {
     if (v === null) {
-      shown = { id: null, who: "Current", when: "now", text: current() };
+      shown = { id: null, who: "Current", key: null, when: "now", text: current() };
       return;
     }
     loading = true;
     try {
       const { text } = await api.historyVersion(noteId, v.id);
-      shown = { id: v.id, who: who(v), when: ago(v.created_at), text };
+      shown = { id: v.id, who: who(v), key: v.key_name, when: ago(v.created_at), text };
     } catch (err) {
       toast(err instanceof ApiError ? err.message : "Couldn't reach the server");
     }
@@ -73,7 +73,7 @@
 
 <Dialog title="History" onclose={onclose}>
   {#if shown}
-    <p class="state dim">{shown.who} · {shown.when}</p>
+    <p class="state dim">{shown.key ? `Added by agent key ‘${shown.key}’` : shown.who} · {shown.when}</p>
     <pre class="version-text">{shown.text}</pre>
   {:else if error}
     <p class="state error-text">{error}</p>
@@ -93,8 +93,11 @@
       {#each versions as v (v.id)}
         <li>
           <button class="flat row" disabled={loading} onclick={() => open(v)}>
-            <Icon name="clock" />
-            <span class="label">{who(v)}</span>
+            <Icon name={v.key_name ? "key" : "clock"} />
+            <span class="label">
+              {who(v)}
+              {#if v.key_name}<span class="dim sub">Agent key</span>{/if}
+            </span>
             <span class="dim when">{ago(v.created_at)}</span>
           </button>
         </li>
@@ -146,6 +149,12 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .label .sub {
+    display: block;
+    font-size: var(--text-sm);
+    font-weight: 400;
   }
 
   .when {
