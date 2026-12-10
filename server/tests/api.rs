@@ -4400,3 +4400,67 @@ async fn the_property_index_is_rebuilt_from_the_docs() {
     let tree = alice.get("/tree").await;
     assert_eq!(tree["notes"][0]["type_id"], idv(&book));
 }
+
+/// Android saves note text over REST as `PATCH /api/v1/notes/{id}` with `{ text, version }`, with no
+/// Loro of its own. That full-text save must keep a typed note's type and values, merge with what
+/// was written since, and still refuse a version the note never had.
+#[tokio::test]
+async fn a_full_text_save_over_rest_keeps_a_typed_notes_properties() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let _book = book(&alice).await;
+    let agent = Agent::new(&alice, "write").await;
+
+    let note = agent
+        .ok(M::POST, "/notes", Some(json!({ "text": "# The Overstory\n\nTrees.\n", "type": "book", "properties": { "Author": "Richard Powers", "Status": "Reading", "Rating": 4 } })))
+        .await;
+    let id = idv(&note);
+    let version = note["version"].as_str().unwrap().to_owned();
+    let values = |n: &Value| -> Vec<(String, Value)> {
+        n["properties"].as_array().unwrap().iter().map(|p| (p["name"].as_str().unwrap().to_owned(), p["value"].clone())).collect()
+    };
+    let before = values(&note);
+    assert!(before.contains(&("Author".into(), json!("Richard Powers"))));
+
+    // The phone's save: the whole text from the version it read.
+    let saved = agent.ok(M::PATCH, &format!("/notes/{id}"), Some(json!({ "text": "# The Overstory\n\nTrees, and more trees.\n", "version": version }))).await;
+    assert_eq!(saved["text"], "# The Overstory\n\nTrees, and more trees.\n");
+    assert_eq!(saved["type"]["name"], "Book", "the type survives a text save");
+    assert_eq!(values(&saved), before, "the values survive a text save");
+
+    // The app's raw view of the doc agrees.
+    let raw: Value = alice.send(M::PATCH, &format!("/notes/{id}/props"), json!({ "properties": {} })).await.json().await.unwrap();
+    assert_eq!(raw["props"].as_object().unwrap().len(), 3, "{raw}");
+    assert!(raw["type_id"].is_string());
+
+    // Alice types in the open note while the phone saves from the older version: both merge and
+    // the properties stay.
+    let mut ws = alice.ws().await;
+    let doc = LoroDoc::new();
+    let (_, _, data) = ws.join_and_sync(&id, None).await;
+    doc.import(&data).unwrap();
+    let stale = saved["version"].as_str().unwrap().to_owned();
+    let len = doc.get_text("body").len_unicode();
+    ws.send_frame(0x01, &id, &edit(&doc, len, "Alice was here.\n")).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let merged = agent.ok(M::PATCH, &format!("/notes/{id}"), Some(json!({ "text": "# The Overstory\n\nTrees, and many more trees.\n", "version": stale }))).await;
+    assert!(merged["text"].as_str().unwrap().contains("Alice was here."), "{merged}");
+    assert!(merged["text"].as_str().unwrap().contains("many more trees"), "{merged}");
+    assert_eq!(values(&merged), before, "values survive a merged save");
+    assert_eq!(merged["type"]["name"], "Book");
+
+    // A version the note never had is still a 400, and writes nothing.
+    let elsewhere = LoroDoc::new();
+    let _ = edit(&elsewhere, 0, "x");
+    let foreign = URL_SAFE_NO_PAD.encode(elsewhere.oplog_frontiers().encode());
+    for v in [foreign.as_str(), "not base64!"] {
+        let (status, _) = agent.call(M::PATCH, &format!("/notes/{id}"), Some(json!({ "text": "x", "version": v }))).await;
+        assert_eq!(status, 400, "version {v}");
+    }
+    let after = agent.ok(M::GET, &format!("/notes/{id}"), None).await;
+    assert_eq!(after["text"], merged["text"]);
+    assert_eq!(values(&after), before);
+    drop(ws);
+}
