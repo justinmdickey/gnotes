@@ -148,10 +148,14 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
                     }
                 }
             }
-            if (UiPrefs.dynamicSupported(android.os.Build.VERSION.SDK_INT)) item(key = "look") {
+            item(key = "look") {
                 Group("Appearance") {
-                    val dynamic by container.ui.dynamicColor.collectAsState()
-                    Line("Use wallpaper colors", "Takes the blue from your wallpaper. Everything else stays Gnotes.", trailing = { Switch(dynamic, null) }) { container.ui.setDynamicColor(!dynamic) }
+                    val theme by container.ui.theme.collectAsState()
+                    Line("Theme", "Both are dark. OLED is pure black.", trailing = { Hint(theme.label) }) {
+                        container.ui.setTheme(if (theme == AppTheme.Adwaita) AppTheme.Oled else AppTheme.Adwaita)
+                    }
+                    val md by container.ui.openInMarkdown.collectAsState()
+                    Line("Open notes in Markdown", "Show the raw text instead of the rich editor.", trailing = { Switch(md, null) }) { container.ui.setOpenInMarkdown(!md) }
                 }
             }
             item(key = "devices") {
