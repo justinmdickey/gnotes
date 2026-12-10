@@ -33,3 +33,14 @@ class TreeLogicTest {
     @Test fun noteCountIncludesSubNotebooks() = assertEquals(4, TreeLogic.noteCount(notes, nbs, "home"))
     @Test fun blankTitleReadsUntitled() = assertEquals("Untitled", TreeLogic.displayTitle(" "))
 }
+
+class TodayNotebookRuleTest {
+    private fun nb(id: String, name: String, role: String = "owner", parent: String? = null) = com.erisdor.gnotes.model.Notebook(id = id, name = name, role = role, parentId = parent)
+    private val tree = listOf(nb("d", "Daily"), nb("j", "Journal"), nb("s", "Shared", role = "editor"), nb("n", "Daily", parent = "j"))
+
+    @org.junit.Test fun pickedOwnedNotebookWins() = org.junit.Assert.assertEquals("j", TodayNote.notebook("j", tree)?.id)
+    @org.junit.Test fun pickedThatIsNotOwnedFallsBackToDaily() = org.junit.Assert.assertEquals("d", TodayNote.notebook("s", tree)?.id)
+    @org.junit.Test fun pickedThatIsGoneFallsBackToDaily() = org.junit.Assert.assertEquals("d", TodayNote.notebook("zzz", tree)?.id)
+    @org.junit.Test fun noSettingUsesTopLevelDailyOnly() = org.junit.Assert.assertEquals("d", TodayNote.notebook(null, tree)?.id)
+    @org.junit.Test fun nothingAtAllMeansMakeOne() = org.junit.Assert.assertNull(TodayNote.notebook(null, listOf(nb("n", "Daily", parent = "j"), nb("s", "Daily", role = "editor"))))
+}

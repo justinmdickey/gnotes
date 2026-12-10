@@ -13,6 +13,7 @@ import com.erisdor.gnotes.update.UpdateState
 /** The avatar at the top right of each tab: who you are, Settings, updates, sign out. */
 @Composable
 fun AccountMenu(displayName: String, baseUrl: String, updates: UpdateManager, onSettings: () -> Unit, onSignOut: () -> Unit) {
+    val nav = LocalNavigator.current
     var menu by remember { mutableStateOf(false) }
     var showUpdates by remember { mutableStateOf(false) }
     val updateState by updates.state.collectAsState()
@@ -23,6 +24,7 @@ fun AccountMenu(displayName: String, baseUrl: String, updates: UpdateManager, on
                 text = { Column { Text(displayName); Text(baseUrl, style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg) } },
                 onClick = { menu = false }, enabled = false,
             )
+            DropdownMenuItem(text = { Text("Today notebook…") }, onClick = { menu = false; nav.showDialog(DialogSpec.TodayNotebook) })
             DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onSettings() })
             DropdownMenuItem(
                 text = { Text(if (updateState is UpdateState.Available) "Update available" else "Check for updates") },

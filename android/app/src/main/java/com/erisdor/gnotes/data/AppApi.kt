@@ -196,6 +196,18 @@ class AppApi(private val client: OkHttpClient, private val json: Json = GnotesAp
 
     suspend fun attachmentMeta(s: Session, id: String): AttachmentMeta = get(s, "/api/attachments/$id/meta", AttachmentMeta.serializer())
 
+    /** The file's bytes, capped at [limit]; larger files are refused rather than held in memory. */
+    suspend fun downloadAttachment(s: Session, id: String, limit: Long = 100L shl 20): ByteArray = withContext(Dispatchers.IO) {
+        try {
+            client.newCall(authed(s, "/api/attachments/$id").get().build()).execute().use { r ->
+                if (!r.isSuccessful) throw Errors.forStatus(r.code, null)
+                val len = r.body?.contentLength() ?: -1
+                if (len > limit) throw GnotesException("That file is too big to open here")
+                r.body?.bytes() ?: ByteArray(0)
+            }
+        } catch (e: GnotesException) { throw e } catch (e: IOException) { throw Errors.network(e) }
+    }
+
     suspend fun photoText(s: Session, id: String): String = post(s, "/api/attachments/$id/text", obj(), VersionText.serializer()).text
 
     suspend fun transcribe(s: Session, id: String): String = post(s, "/api/attachments/$id/transcribe", obj(), VersionText.serializer()).text
@@ -215,6 +227,10 @@ class AppApi(private val client: OkHttpClient, private val json: Json = GnotesAp
 
     suspend fun setScribeAccess(s: Session, access: String): Me =
         decode(Me.serializer(), send(authed(s, "/api/me/scribe").patch(obj("access" to JsonPrimitive(access)).str()).build()))
+
+    /** Picks the notebook Today uses; null goes back to the default. */
+    suspend fun setDailyNotebook(s: Session, notebookId: String?): Me =
+        decode(Me.serializer(), send(authed(s, "/api/me/daily").patch(obj("notebook_id" to (notebookId?.let(::JsonPrimitive) ?: JsonNull)).str()).build()))
 
     suspend fun changePassword(s: Session, current: String, next: String) {
         post(s, "/api/me/password", obj("current" to JsonPrimitive(current), "new" to JsonPrimitive(next)))

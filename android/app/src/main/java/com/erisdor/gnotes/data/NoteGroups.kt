@@ -46,6 +46,11 @@ object TodayNote {
     fun title(today: LocalDate, locale: Locale = Locale.getDefault()): String =
         today.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale))
 
+    /** The picked notebook when you still own it, else a top-level notebook named Daily you own, else null (make one, without saving the setting). */
+    fun notebook(picked: String?, notebooks: List<com.erisdor.gnotes.model.Notebook>): com.erisdor.gnotes.model.Notebook? =
+        picked?.let { id -> notebooks.firstOrNull { it.id == id && it.role == "owner" } }
+            ?: notebooks.firstOrNull { it.name == NOTEBOOK && it.role == "owner" && it.parentId == null }
+
     /** The note a new daily note starts as: the date as a heading. */
     fun starterText(title: String) = "# $title\n"
 }

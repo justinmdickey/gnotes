@@ -21,6 +21,7 @@ sealed interface DialogSpec {
     data class Move(val kind: String, val id: String, val name: String) : DialogSpec
     data class Export(val id: String, val name: String) : DialogSpec
     data class Share(val kind: String, val id: String, val name: String) : DialogSpec
+    data object TodayNotebook : DialogSpec
 }
 
 data class SheetAction(val icon: ImageVector, val label: String, val destructive: Boolean = false, val onClick: () -> Unit)

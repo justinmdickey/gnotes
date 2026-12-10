@@ -39,7 +39,7 @@ Findings:
 | Bottom tab bar (Notes, Tasks, Scribe/Search, Shared) | Tabs | done (Scribe tab shows when the server has Ask) |
 | Nested notebook sidebar / breadcrumbs | Notebook lists with crumbs; tablet: navigation rail + list-detail | done |
 | Recent (bucketed by day) | Recent screen, grouped like the web | done |
-| Today daily note | Shortcut, notes menu and launcher shortcut | partial (in the notes list; no launcher shortcut yet) |
+| Today daily note | Notes row; the picked Today notebook (account menu) or Daily | partial (no launcher shortcut yet) |
 | Pinned notes | Pin / unpin, pinned group | done |
 | Row actions (pin, move, share, rename, export, trash) | Swipe actions and long-press sheet | done |
 | Move dialog (notes and notebooks) | Move sheet with notebook tree | done |
@@ -104,7 +104,7 @@ Findings:
 | Photo text (OCR) | Tap the tile in the attachment strip | done (seen live against a mock) |
 | Voice memo with transcript | Recorder sheet, uploaded then transcribed | done (seen live; transcribed after recording) |
 | Live transcript while recording | Needs the server's realtime websocket; transcribed after recording instead | planned |
-| Files (PDF etc.) as chips | Attachment strip | partial (attach and show; unit-tested, not seen live; no open/download yet) |
+| Files (PDF etc.) as chips | Attachment strip, Open hands the downloaded file to another app | done (seen live: opened in the Photos viewer) |
 
 ## Sharing
 

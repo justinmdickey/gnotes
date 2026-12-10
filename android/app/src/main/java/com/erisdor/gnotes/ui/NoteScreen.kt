@@ -153,8 +153,10 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                     value = value,
                     onValueChange = { nv ->
                         // The keyboard's Enter continues a list; everything else is taken as typed.
-                        val fixed = MarkdownEdit.afterEnter(Edit(value.text, value.selection.start), Edit(nv.text, nv.selection.start))
-                        value = if (fixed.text == nv.text) nv else TextFieldValue(fixed.text, TextRange(fixed.start, fixed.end))
+                        val g = com.erisdor.gnotes.data.EmbedGuard.apply(value.text, nv.text, nv.selection.start, nv.selection.end)
+                        val guarded = if (g.text == nv.text && g.start == nv.selection.start && g.end == nv.selection.end) nv else TextFieldValue(g.text, TextRange(g.start, g.end))
+                        val fixed = MarkdownEdit.afterEnter(Edit(value.text, value.selection.start), Edit(guarded.text, guarded.selection.start))
+                        value = if (fixed.text == guarded.text) guarded else TextFieldValue(fixed.text, TextRange(fixed.start, fixed.end))
                         vm.editor.edit(value.text)
                     },
                     onTextLayout = { layout = it },
@@ -169,7 +171,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                                 val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
                                 if (!st.canEdit || (up.position - down.position).getDistance() > 12f) return@awaitEachGesture
-                                val off = layout?.getOffsetForPosition(up.position) ?: return@awaitEachGesture
+                                val off = layout?.getOffsetForPosition(up.position)?.let { com.erisdor.gnotes.data.CollapseMap.of(value.text).toOriginal(it) } ?: return@awaitEachGesture
                                 val e = MarkdownEdit.toggleCheckboxAt(value.text, off) ?: return@awaitEachGesture
                                 value = TextFieldValue(e.text, value.selection)
                                 vm.editor.edit(e.text)

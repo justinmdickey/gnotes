@@ -62,7 +62,9 @@ class Ops(private val c: AppContainer, private val toast: Toaster) {
     fun openToday(onOpen: (String) -> Unit, today: LocalDate = LocalDate.now()) = run("Couldn't open today's note.") {
         val title = TodayNote.title(today)
         if (!c.tree.state.value.loaded) c.tree.refresh()
-        fun daily() = c.tree.state.value.notebooks.firstOrNull { it.name == TodayNote.NOTEBOOK && it.role == "owner" && it.parentId == null }
+        // The picked notebook can change on another device: ask the server, and fall back to the default when offline.
+        val picked = runCatching { c.tree.read { api, s -> api.me(s) }.dailyNotebookId }.getOrNull()
+        fun daily() = TodayNote.notebook(picked, c.tree.state.value.notebooks)
         var nb = daily()
         if (nb == null) {
             c.tree.createNotebook(TodayNote.NOTEBOOK, null)
