@@ -76,7 +76,10 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
     }
 
     suspend fun signOut() {
-        // The key stays valid on the server until revoked in Account > API Keys; v0.1 only forgets it here.
+        // Take this device's key off the server too, so sign-ins don't pile up keys there. Best effort: offline still signs out.
+        val s = currentSession()
+        val id = s?.keyId
+        if (s != null && id != null) kotlinx.coroutines.withTimeoutOrNull(4000) { runCatching { appApi.revokeApiKey(s, id) } }
         sessionStore.clear()
         signedOut()
     }
