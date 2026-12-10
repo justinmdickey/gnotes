@@ -1,0 +1,206 @@
+{
+    "types": [
+        {
+            "deleted": false,
+            "icon": "book",
+            "id": "01a25ed8-46f7-70a2-add8-ce1871412e73",
+            "mine": true,
+            "name": "Book",
+            "note_count": 8,
+            "owner": "demo",
+            "owner_id": "01a25ed7-fe20-7169-9b99-c78cef6b5738",
+            "position": 0,
+            "properties": [
+                {
+                    "id": "01a25ed8-46f7-70a2-add8-ce19a052f738",
+                    "kind": "text",
+                    "name": "Author"
+                },
+                {
+                    "id": "01a25ed8-46f7-70a2-add8-ce1ab9737cd2",
+                    "kind": "choice",
+                    "name": "Status",
+                    "options": [
+                        {
+                            "id": "01a25ed8-46f7-70a2-add8-ce1b2541e08d",
+                            "label": "To read",
+                            "style": "plain"
+                        },
+                        {
+                            "id": "01a25ed8-46f7-70a2-add8-ce1ca2103015",
+                            "label": "Reading",
+                            "style": "accent"
+                        },
+                        {
+                            "id": "01a25ed8-46f7-70a2-add8-ce1d8e2f017f",
+                            "label": "Done",
+                            "style": "strong"
+                        }
+                    ]
+                },
+                {
+                    "id": "01a25ed8-46f7-70a2-add8-ce1e8dfcd23a",
+                    "kind": "rating",
+                    "name": "Rating"
+                },
+                {
+                    "id": "01a25ed8-46f7-70a2-add8-ce1f3f49d8c1",
+                    "kind": "date",
+                    "name": "Started"
+                }
+            ],
+            "removed_properties": [],
+            "updated_at": 1796887561975
+        },
+        {
+            "deleted": false,
+            "icon": "recipe",
+            "id": "01a25ed8-46fa-72c2-bea0-a90c8228acca",
+            "mine": true,
+            "name": "Recipe",
+            "note_count": 1,
+            "owner": "demo",
+            "owner_id": "01a25ed7-fe20-7169-9b99-c78cef6b5738",
+            "position": 1,
+            "properties": [
+                {
+                    "id": "01a25ed8-46fa-72c2-bea0-a90d7c68673b",
+                    "kind": "number",
+                    "name": "Time",
+                    "unit": "min",
+                    "unit_before": false
+                },
+                {
+                    "id": "01a25ed8-46fa-72c2-bea0-a90ee203a919",
+                    "kind": "number",
+                    "name": "Serves"
+                },
+                {
+                    "id": "01a25ed8-46fa-72c2-bea0-a90f15bae3d0",
+                    "kind": "text",
+                    "name": "Source"
+                },
+                {
+                    "id": "01a25ed8-46fa-72c2-bea0-a91008e9fd6a",
+                    "kind": "date",
+                    "name": "Last made"
+                }
+            ],
+            "removed_properties": [],
+            "updated_at": 1796887561979
+        },
+        {
+            "deleted": false,
+            "icon": "plant",
+            "id": "01a25ed8-46fe-75f0-b070-95a68ed46e5a",
+            "mine": true,
+            "name": "Plant",
+            "note_count": 0,
+            "owner": "demo",
+            "owner_id": "01a25ed7-fe20-7169-9b99-c78cef6b5738",
+            "position": 2,
+            "properties": [
+                {
+                    "id": "01a25ed8-46fe-75f0-b070-95a75f0d1591",
+                    "kind": "text",
+                    "name": "Bed"
+                },
+                {
+                    "id": "01a25ed8-46fe-75f0-b070-95a8ac7e4fa5",
+                    "kind": "date",
+                    "name": "Planted"
+                },
+                {
+                    "id": "01a25ed8-46fe-75f0-b070-95a9268c03df",
+                    "kind": "choice",
+                    "name": "Sun",
+                    "options": [
+                        {
+                            "id": "01a25ed8-46fe-75f0-b070-95aa3bb942ce",
+                            "label": "Full sun",
+                            "style": "plain"
+                        },
+                        {
+                            "id": "01a25ed8-46fe-75f0-b070-95ab052384eb",
+                            "label": "Part shade",
+                            "style": "plain"
+                        },
+                        {
+                            "id": "01a25ed8-46fe-75f0-b070-95acebd9f254",
+                            "label": "Shade",
+                            "style": "plain"
+                        }
+                    ]
+                },
+                {
+                    "id": "01a25ed8-46fe-75f0-b070-95adcb6240e0",
+                    "kind": "choice",
+                    "name": "Water",
+                    "options": [
+                        {
+                            "id": "01a25ed8-46fe-75f0-b070-95ae954caee0",
+                            "label": "Daily",
+                            "style": "plain"
+                        },
+                        {
+                            "id": "01a25ed8-46fe-75f0-b070-95afa5dd425d",
+                            "label": "Twice a week",
+                            "style": "plain"
+                        },
+                        {
+                            "id": "01a25ed8-46fe-75f0-b070-95b028d1a016",
+                            "label": "Weekly",
+                            "style": "plain"
+                        }
+                    ]
+                }
+            ],
+            "removed_properties": [],
+            "updated_at": 1796887561982
+        },
+        {
+            "deleted": false,
+            "icon": "car",
+            "id": "01a25ed8-4701-70aa-be5f-920154c79526",
+            "mine": true,
+            "name": "Car service",
+            "note_count": 0,
+            "owner": "demo",
+            "owner_id": "01a25ed7-fe20-7169-9b99-c78cef6b5738",
+            "position": 3,
+            "properties": [
+                {
+                    "id": "01a25ed8-4701-70aa-be5f-92021da16acf",
+                    "kind": "link",
+                    "name": "Belongs to"
+                },
+                {
+                    "id": "01a25ed8-4701-70aa-be5f-9203cbb118f0",
+                    "kind": "date",
+                    "name": "Date"
+                },
+                {
+                    "id": "01a25ed8-4701-70aa-be5f-9204f522c402",
+                    "kind": "number",
+                    "name": "Odometer",
+                    "unit": "mi",
+                    "unit_before": false
+                },
+                {
+                    "id": "01a25ed8-4701-70aa-be5f-92058ed888f4",
+                    "kind": "number",
+                    "name": "Cost",
+                    "unit": "$",
+                    "unit_before": true
+                },
+                {
+                    "id": "01a25ed8-4701-70aa-be5f-92068294b5f9",
+                    "kind": "text",
+                    "name": "Next due"
+                }
+            ],
+            "removed_properties": [],
+            "updated_at": 1796887561985
+        }
+    ]
+}

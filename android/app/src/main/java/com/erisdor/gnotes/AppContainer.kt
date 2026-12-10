@@ -44,6 +44,15 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
     val tree by lazy { TreeRepository(api, appApi, ::currentSession, ::signedOut) }
     val types by lazy { TypesRepository({ tree.read { a, s -> a.types(s) } }, { tree.read { a, s -> a.starterTypes(s) } },
         { t, n, k, m -> tree.change { a, s -> a.addProperty(s, t, n, k, m) } }) }
+    val views by lazy {
+        ViewsRepository(object : ViewsRemote {
+            override suspend fun list() = tree.read { a, s -> a.views(s) }
+            override suspend fun create(name: String, query: com.erisdor.gnotes.model.ViewQuery, layout: kotlinx.serialization.json.JsonObject) = tree.read { a, s -> a.createView(s, name, query, layout) }
+            override suspend fun update(id: String, name: String?, query: com.erisdor.gnotes.model.ViewQuery?, layout: kotlinx.serialization.json.JsonObject?) = tree.read { a, s -> a.updateView(s, id, name, query, layout) }
+            override suspend fun delete(id: String) = tree.read { a, s -> a.deleteView(s, id) }
+            override suspend fun run(query: com.erisdor.gnotes.model.ViewQuery, limit: Int, offset: Int) = tree.read { a, s -> a.runQuery(s, query, limit, offset) }
+        })
+    }
     val reminders by lazy { com.erisdor.gnotes.reminders.ReminderScheduler(context.applicationContext) }
     val tasks by lazy {
         TasksRepository(tree).also { it.onLoaded = { list -> reminders.sync(com.erisdor.gnotes.reminders.ReminderPlanner.plan(list, System.currentTimeMillis())) } }
@@ -98,6 +107,7 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
         com.erisdor.gnotes.reminders.ReminderWorker.cancel(context.applicationContext)
         tree.reset()
         types.reset()
+        views.reset()
         tasks.reset()
         askChat.clear()
         _features.value = com.erisdor.gnotes.model.Features()

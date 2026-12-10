@@ -276,3 +276,62 @@ data class RelationGroup(
 
 @Serializable
 data class RelationsReply(val groups: List<RelationGroup> = emptyList())
+
+// --- saved views (Phase 3; `/api/views`, `/api/query`, mirrored by web/src/lib/api.ts) ---
+
+/** One condition of a view; `empty` and `not_empty` take no value, a choice takes an option id or a list of them. */
+@Serializable
+data class ViewCond(val field: String, val op: String, val value: kotlinx.serialization.json.JsonElement? = null)
+
+@Serializable
+data class ViewSort(val field: String, val dir: String = "asc")
+
+/** A view is always over one type, which gives the table its columns. */
+@Serializable
+data class ViewQuery(
+    @SerialName("type_id") val typeId: String,
+    @SerialName("where") val conds: List<ViewCond> = emptyList(),
+    val sort: List<ViewSort> = emptyList(),
+)
+
+/** The layout is kept as the server sent it, so keys this version doesn't know (a board's) go back unchanged. */
+@Serializable
+data class SavedView(
+    val id: String,
+    val name: String = "",
+    val query: ViewQuery,
+    val layout: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap()),
+    val position: Int = 0,
+    @SerialName("updated_at") val updatedAt: Long = 0,
+    /** How many notes it holds now; null when its type is gone. */
+    val count: Int? = null,
+)
+
+@Serializable
+data class ViewsReply(val views: List<SavedView> = emptyList())
+
+@Serializable
+data class ViewRow(
+    val id: String,
+    val title: String = "",
+    @SerialName("notebook_id") val notebookId: String? = null,
+    @SerialName("updated_at") val updatedAt: Long = 0,
+    val pinned: Boolean = false,
+    val tags: List<String> = emptyList(),
+    /** The stored values by property id: numbers, text, option ids, note ids. */
+    val props: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap(),
+)
+
+/** A condition or sort key whose property was removed, which the run skipped. */
+@Serializable
+data class ViewIgnored(val field: String = "", @SerialName("in") val where: String = "")
+
+@Serializable
+data class ViewRun(
+    val total: Int = 0,
+    @SerialName("type_total") val typeTotal: Int = 0,
+    val ignored: List<ViewIgnored> = emptyList(),
+    val rows: List<ViewRow> = emptyList(),
+    /** The titles of the notes the rows link to, by id. */
+    val links: Map<String, String> = emptyMap(),
+)

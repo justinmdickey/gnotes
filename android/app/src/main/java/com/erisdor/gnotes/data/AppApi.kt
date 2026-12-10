@@ -62,6 +62,32 @@ class AppApi(private val client: OkHttpClient, private val json: Json = GnotesAp
         patch(s, "/api/notebooks/$notebookId", obj("default_type_id" to (typeId?.let(::JsonPrimitive) ?: JsonNull)))
     }
 
+    // --- saved views ---
+
+    suspend fun views(s: Session): List<SavedView> = get(s, "/api/views", ViewsReply.serializer()).views
+
+    suspend fun createView(s: Session, name: String, query: ViewQuery, layout: JsonObject): SavedView =
+        post(s, "/api/views", obj("name" to JsonPrimitive(name), "query" to viewJson(ViewQuery.serializer(), query), "layout" to layout), SavedView.serializer())
+
+    /** Changes any of the name, the question and the layout; what is null stays as it was. */
+    suspend fun updateView(s: Session, id: String, name: String? = null, query: ViewQuery? = null, layout: JsonObject? = null): SavedView {
+        val body = buildJsonObject {
+            if (name != null) put("name", name)
+            if (query != null) put("query", viewJson(ViewQuery.serializer(), query))
+            if (layout != null) put("layout", layout)
+        }
+        return decode(SavedView.serializer(), send(authed(s, "/api/views/$id").patch(body.str()).build()))
+    }
+
+    suspend fun deleteView(s: Session, id: String) { delete(s, "/api/views/$id") }
+
+    /** Runs a question without saving it. */
+    suspend fun runQuery(s: Session, query: ViewQuery, limit: Int = 200, offset: Int = 0): ViewRun =
+        post(s, "/api/query", obj("query" to viewJson(ViewQuery.serializer(), query), "limit" to JsonPrimitive(limit), "offset" to JsonPrimitive(offset)), ViewRun.serializer())
+
+    suspend fun runView(s: Session, id: String, limit: Int = 200, offset: Int = 0): ViewRun =
+        get(s, "/api/views/$id/notes?limit=$limit&offset=$offset", ViewRun.serializer())
+
     // --- note and notebook changes ---
 
     suspend fun pin(s: Session, id: String, pinned: Boolean) { put(s, "/api/notes/$id/pin", obj("pinned" to JsonPrimitive(pinned))) }
@@ -339,9 +365,14 @@ class AppApi(private val client: OkHttpClient, private val json: Json = GnotesAp
         return Request.Builder().url(s.baseUrl + path).header("Cookie", "$SESSION_COOKIE=$cookie")
     }
 
+    /** Views are sent with every field present (an empty `where` stays) and no nulls. */
+    private fun <T> viewJson(ser: KSerializer<T>, v: T): JsonElement = VIEW_JSON.encodeToJsonElement(ser, v)
     private fun obj(vararg pairs: Pair<String, JsonElement>) = buildJsonObject { pairs.forEach { (k, v) -> put(k, v) } }
     private fun JsonObject.str(): RequestBody = json.encodeToString(JsonObject.serializer(), this).toRequestBody(JSON)
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
 
-    private companion object { val JSON = "application/json".toMediaType() }
+    private companion object {
+        val JSON = "application/json".toMediaType()
+        val VIEW_JSON = Json { encodeDefaults = true; explicitNulls = false }
+    }
 }
