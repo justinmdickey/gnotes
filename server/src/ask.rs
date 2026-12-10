@@ -136,9 +136,34 @@ fn tools_for(access: ScribeAccess) -> Value {
                 },
             }),
         ),
+        tool("list_types", "List your note types (Book, Recipe...) with their properties and how many notes use each.", json!({ "type": "object", "properties": {} })),
     ];
     if access.rank() >= ScribeAccess::Add.rank() {
         tools.extend([
+            tool(
+                "create_type",
+                "Make a note type: a name, an icon (note, book, recipe, car, plant, person, place, project, money, health, home or star) and properties. A choice needs `options`.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "name": { "type": "string" },
+                        "icon": { "type": "string" },
+                        "properties": { "type": "array", "items": json!({
+                        "type": "object",
+                        "properties": {
+                            "name": { "type": "string" },
+                            "kind": { "type": "string", "enum": ["text", "number", "date", "choice", "rating", "link"] },
+                            "options": { "type": "array", "items": { "type": "string" }, "description": "For a choice: its labels" },
+                            "unit": { "type": "string", "description": "For a number, like min or $" },
+                            "unit_before": { "type": "boolean" },
+                            "multi": { "type": "boolean", "description": "For a link: more than one note" },
+                        },
+                        "required": ["name", "kind"],
+                    }) },
+                    },
+                    "required": ["name"],
+                }),
+            ),
             tool(
                 "create_note",
                 "Make a new note. `notebook` is the notebook's name or \"A/B\" path; leave it out for the top level.",
@@ -230,6 +255,39 @@ fn tools_for(access: ScribeAccess) -> Value {
                     "type": "object",
                     "properties": { "notebook": { "type": "string" }, "into": { "type": "string" } },
                     "required": ["notebook"],
+                }),
+            ),
+            tool(
+                "update_type",
+                "Change one of your types, by name or id: rename it, change its icon, add or change properties by name (`new_name` renames one; a property's kind can't change), or remove some with `remove_properties`. Properties you don't mention stay.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "type": { "type": "string" },
+                        "name": { "type": "string" },
+                        "icon": { "type": "string" },
+                        "properties": { "type": "array", "items": { "type": "object", "properties": { "name": { "type": "string" }, "new_name": { "type": "string" }, "kind": { "type": "string" }, "options": { "type": "array", "items": { "type": "string" } }, "unit": { "type": "string" }, "unit_before": { "type": "boolean" }, "multi": { "type": "boolean" } }, "required": ["name"] } },
+                        "remove_properties": { "type": "array", "items": { "type": "string" } },
+                    },
+                    "required": ["type"],
+                }),
+            ),
+            tool(
+                "set_notebook_default_type",
+                "Make new notes in a notebook start with a type. `notebook` is its name or \"A/B\" path, `type` one of your types by name; leave `type` out (or null) to clear it. Only for notebooks you own.",
+                json!({
+                    "type": "object",
+                    "properties": { "notebook": { "type": "string" }, "type": { "type": ["string", "null"] } },
+                    "required": ["notebook"],
+                }),
+            ),
+            tool(
+                "set_note_props",
+                "Set a note's type and property values. `note` is the note's id. `type` is a type's name or id (null removes it). `properties` maps property names to values; null clears one. A choice takes its label, a rating 0-5, a date YYYY-MM-DD, a link a note id.",
+                json!({
+                    "type": "object",
+                    "properties": { "note": { "type": "string" }, "type": { "type": ["string", "null"] }, "properties": { "type": "object" } },
+                    "required": ["note"],
                 }),
             ),
             tool(
@@ -689,9 +747,9 @@ async fn run_tool(state: &AppState, me: &User, name: &str, args: &Value, found: 
     let err = |message: &str| Err(ToolError::Other(message.to_owned()));
     // A tool above the level isn't offered, but a model may still call it; refuse it then.
     let required = match name {
-        "search_notes" | "read_note" | "list_tasks" => ScribeAccess::Read,
-        "create_note" | "create_notebook" | "append_to_note" | "add_task" | "set_task_done" => ScribeAccess::Add,
-        "replace_in_note" | "move_note" | "trash_note" | "rename_notebook" | "move_notebook" => ScribeAccess::Full,
+        "search_notes" | "read_note" | "list_tasks" | "list_types" => ScribeAccess::Read,
+        "create_note" | "create_type" | "create_notebook" | "append_to_note" | "add_task" | "set_task_done" => ScribeAccess::Add,
+        "replace_in_note" | "update_type" | "set_notebook_default_type" | "set_note_props" | "move_note" | "trash_note" | "rename_notebook" | "move_notebook" => ScribeAccess::Full,
         _ => return Err(ToolError::Other(format!("Unknown tool {name}"))),
     };
     if me.scribe_access.rank() < required.rank() {
@@ -789,6 +847,137 @@ async fn run_tool(state: &AppState, me: &User, name: &str, args: &Value, found: 
             Ok((
                 json!({ "note": id, "title": title }).to_string(),
                 Some(Action { kind: "created".into(), note: id, title, text: text.to_owned(), before: None, after: None, line: None }),
+            ))
+        }
+        "list_types" => {
+            let seen = crate::types::visible_types(state, me).await?;
+            let list: Vec<Value> = seen
+                .iter()
+                .filter(|t| t.row.deleted_at.is_none() && t.row.owner_id == me.id)
+                .map(|t| json!({
+                    "id": t.row.id, "name": t.row.name, "icon": t.row.icon, "notes": t.count,
+                    "properties": t.row.live().map(|p| json!({ "name": p.name, "kind": p.kind, "options": p.options.as_ref().map(|o| o.iter().map(|o| o.label.clone()).collect::<Vec<_>>()), "unit": p.unit, "multi": p.multi })).collect::<Vec<_>>(),
+                }))
+                .collect();
+            Ok((json!({ "types": list }).to_string(), None))
+        }
+        "create_type" => {
+            let Some(name) = args.get("name").and_then(|v| v.as_str()).filter(|n| !n.trim().is_empty()) else {
+                return err("Send the type's name");
+            };
+            let properties: Vec<crate::types::PropIn> = match args.get("properties") {
+                Some(Value::Array(list)) => list.iter().map(prop_in).collect::<Result<_, _>>().map_err(ToolError::Other)?,
+                _ => Vec::new(),
+            };
+            let body = crate::types::NewType { id: None, name: name.to_owned(), icon: args.get("icon").and_then(|v| v.as_str()).map(str::to_owned), properties };
+            let made = crate::types::create_for(state, me, body).await?;
+            let id = made["id"].as_str().unwrap_or_default().to_owned();
+            let title = made["name"].as_str().unwrap_or_default().to_owned();
+            Ok((
+                json!({ "type": id, "name": title }).to_string(),
+                Some(Action { kind: "type_created".into(), note: id, title, text: String::new(), before: None, after: None, line: None }),
+            ))
+        }
+        "update_type" => {
+            let Some(key) = args.get("type").and_then(|v| v.as_str()).filter(|n| !n.trim().is_empty()) else {
+                return err("Send the type's name");
+            };
+            let t = find_type(state, me, key).await?;
+            let old = json!({ "name": t.name, "icon": t.icon, "properties": t.live().collect::<Vec<_>>() });
+            let mut list: Vec<crate::types::PropIn> = t
+                .live()
+                .map(|p| serde_json::from_value(json!({ "id": p.id })).expect("a property by id"))
+                .collect();
+            let live: Vec<&crate::types::Property> = t.live().collect();
+            let position = |name: &str| live.iter().position(|p| p.name.to_lowercase() == name.trim().to_lowercase());
+            let mut touched = false;
+            if let Some(Value::Array(changes)) = args.get("properties") {
+                for c in changes {
+                    touched = true;
+                    let Some(name) = c.get("name").and_then(|v| v.as_str()) else { return err("Every property needs a name") };
+                    match position(name) {
+                        Some(i) => {
+                            let mut c = c.clone();
+                            if let Some(new_name) = c.get("new_name").and_then(|v| v.as_str()).map(str::to_owned) {
+                                c["name"] = json!(new_name);
+                            } else {
+                                c.as_object_mut().map(|o| o.remove("name"));
+                            }
+                            c.as_object_mut().map(|o| o.remove("new_name"));
+                            let mut p = prop_in(&c).map_err(ToolError::Other)?;
+                            p.id = Some(live[i].id.clone());
+                            list[i] = p;
+                        }
+                        None => list.push(prop_in(c).map_err(ToolError::Other)?),
+                    }
+                }
+            }
+            if let Some(Value::Array(gone)) = args.get("remove_properties") {
+                for g in gone {
+                    touched = true;
+                    let Some(i) = g.as_str().and_then(position) else { return err("No such property to remove") };
+                    let id = live[i].id.clone();
+                    list.retain(|p| p.id.as_deref() != Some(id.as_str()));
+                }
+            }
+            let name = args.get("name").and_then(|v| v.as_str()).map(str::to_owned);
+            let icon = args.get("icon").and_then(|v| v.as_str()).map(str::to_owned);
+            if name.is_none() && icon.is_none() && !touched {
+                return err("Send what to change");
+            }
+            let patch = crate::types::TypePatch { name, icon, position: None, properties: touched.then_some(list) };
+            let made = crate::types::update_for(state, me, &t.id, patch).await?;
+            let title = made["name"].as_str().unwrap_or_default().to_owned();
+            Ok((
+                json!({ "ok": true, "properties": made["properties"] }).to_string(),
+                Some(Action { kind: "type_updated".into(), note: t.id.clone(), title: title.clone(), text: title, before: Some(old.to_string()), after: None, line: None }),
+            ))
+        }
+        "set_notebook_default_type" => {
+            let Some(target) = args.get("notebook").and_then(|v| v.as_str()).filter(|n| !n.trim().is_empty()) else {
+                return err("Send the notebook's name");
+            };
+            let id = find_notebook(state, me, target).await?.ok_or_else(|| AppError::BadRequest(format!("There's no notebook named {target} you can change")))?;
+            let (type_id, type_name) = match args.get("type").and_then(|v| v.as_str()).filter(|n| !n.trim().is_empty()) {
+                Some(key) => {
+                    let t = find_type(state, me, key).await?;
+                    (Some(t.id), t.name)
+                }
+                None => (None, "none".to_owned()),
+            };
+            let old: Option<String> = sqlx::query_scalar("SELECT default_type_id FROM notebooks WHERE id = ?").bind(&id).fetch_one(&state.db).await?;
+            crate::tree::set_default_type(state, &me.id, &id, type_id.as_deref()).await?;
+            let path = notebook_path(state, me, &id).await?;
+            Ok((
+                json!({ "notebook": path, "default_type": type_name }).to_string(),
+                Some(Action { kind: "notebook_default_type".into(), note: id, title: path, text: type_name, before: old, after: None, line: None }),
+            ))
+        }
+        "set_note_props" => {
+            let Ok(uuid) = note_id() else { return err("Send the note's id") };
+            let id = uuid.to_string();
+            let mut body = serde_json::Map::new();
+            if let Some(t) = args.get("type") {
+                match t.as_str().filter(|n| !n.trim().is_empty()) {
+                    Some(key) => {
+                        let t = find_type(state, me, key).await?;
+                        body.insert("type".into(), json!(t.id));
+                    }
+                    None => {
+                        body.insert("type".into(), Value::Null);
+                    }
+                }
+            }
+            if let Some(p @ Value::Object(_)) = args.get("properties") {
+                body.insert("properties".into(), p.clone());
+            }
+            let body: crate::types::PropsBody = serde_json::from_value(Value::Object(body)).map_err(|e| ToolError::Other(e.to_string()))?;
+            let before = crate::types::state_json(state, &id).await?;
+            let after = crate::types::patch_note_for(state, me, &id, body, None).await?;
+            let (title, _) = read_note_text(state, &me.id, uuid).await?;
+            Ok((
+                json!({ "note": id, "title": title, "type_id": after["type_id"], "props": after["props"] }).to_string(),
+                Some(Action { kind: "props_set".into(), note: id, title, text: String::new(), before: Some(before.to_string()), after: None, line: None }),
             ))
         }
         "create_notebook" => {
@@ -1110,6 +1299,29 @@ async fn find_notebook(state: &AppState, me: &User, name: &str) -> ApiResult<Opt
     }
 }
 
+/// A model's property (strings for a choice's options) as the types API reads it.
+fn prop_in(v: &Value) -> Result<crate::types::PropIn, String> {
+    let mut v = v.clone();
+    if let Some(Value::Array(options)) = v.get_mut("options") {
+        for o in options.iter_mut() {
+            if let Value::String(label) = o {
+                *o = json!({ "label": label });
+            }
+        }
+    }
+    serde_json::from_value(v).map_err(|e| format!("A property isn't right: {e}"))
+}
+
+/// One of the user's own live types, by its name (case-insensitive) or id.
+async fn find_type(state: &AppState, me: &User, key: &str) -> ApiResult<crate::types::TypeRow> {
+    let seen = crate::types::visible_types(state, me).await?;
+    let key = key.trim().to_lowercase();
+    seen.into_iter()
+        .map(|s| s.row)
+        .find(|t| t.owner_id == me.id && t.deleted_at.is_none() && (t.id == key || t.name.to_lowercase() == key))
+        .ok_or_else(|| AppError::BadRequest(format!("You have no type called {key}; list_types shows them")))
+}
+
 /// A notebook's "A/B" path, as the user sees it.
 async fn notebook_path(state: &AppState, me: &User, id: &str) -> ApiResult<String> {
     let tree = load_tree(state, me).await?;
@@ -1155,6 +1367,48 @@ pub async fn undo(State(state): State<AppState>, CurrentUser(me): CurrentUser, J
         }
         "notebook_moved" => {
             change_notebook(&state, &me.id, &a.note, None, Some(a.before.as_deref())).await?;
+            return Ok(Json(json!({ "ok": true })));
+        }
+        "notebook_default_type" => {
+            crate::tree::set_default_type(&state, &me.id, &a.note, a.before.as_deref()).await?;
+            return Ok(Json(json!({ "ok": true })));
+        }
+        "type_created" => {
+            crate::types::delete_for(&state, &me, &a.note).await?;
+            return Ok(Json(json!({ "ok": true })));
+        }
+        "type_updated" => {
+            let old: Value = a.before.as_deref().and_then(|b| serde_json::from_str(b).ok()).ok_or_else(|| AppError::Conflict("Nothing to put back".into()))?;
+            let mut props = old["properties"].clone();
+            if let Value::Array(list) = &mut props {
+                for p in list {
+                    p.as_object_mut().map(|o| o.remove("removed"));
+                }
+            }
+            let patch: crate::types::TypePatch = serde_json::from_value(json!({ "name": old["name"], "icon": old["icon"], "properties": props }))
+                .map_err(|_| AppError::Conflict("Nothing to put back".into()))?;
+            crate::types::update_for(&state, &me, &a.note, patch).await?;
+            return Ok(Json(json!({ "ok": true })));
+        }
+        "props_set" => {
+            let old: Value = a.before.as_deref().and_then(|b| serde_json::from_str(b).ok()).ok_or_else(|| AppError::Conflict("Nothing to put back".into()))?;
+            let now = crate::types::state_json(&state, &a.note).await?;
+            let nothing = || AppError::Conflict("Nothing to put back".into());
+            // Values Scribe added go first, while the note still has the type they belong to.
+            let old_values = old["props"].as_object().cloned().unwrap_or_default();
+            let added: serde_json::Map<String, Value> =
+                now["props"].as_object().into_iter().flat_map(|o| o.keys()).filter(|k| !old_values.contains_key(*k)).map(|k| (k.clone(), Value::Null)).collect();
+            if !added.is_empty() && now["type_id"].is_string() {
+                let clear: crate::types::PropsBody = serde_json::from_value(json!({ "properties": added })).map_err(|_| nothing())?;
+                crate::types::patch_note_for(&state, &me, &a.note, clear, None).await?;
+            }
+            let mut back = serde_json::Map::new();
+            back.insert("type".into(), old["type_id"].clone());
+            if old["type_id"].is_string() && !old_values.is_empty() {
+                back.insert("properties".into(), Value::Object(old_values));
+            }
+            let body: crate::types::PropsBody = serde_json::from_value(Value::Object(back)).map_err(|_| nothing())?;
+            crate::types::patch_note_for(&state, &me, &a.note, body, None).await?;
             return Ok(Json(json!({ "ok": true })));
         }
         _ => {}

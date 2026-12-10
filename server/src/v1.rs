@@ -42,12 +42,14 @@ pub fn router() -> Router<AppState> {
         .route("/me", get(me))
         .route("/notebooks", get(list_notebooks).post(create_notebook))
         .route("/notebooks/{id}", patch(update_notebook))
-        .route("/types", get(list_types))
+        .route("/types", get(list_types).post(create_type))
+        .route("/types/{id}", patch(update_type).delete(delete_type))
         .route("/views", get(list_views))
         .route("/views/{id}/notes", get(view_notes))
         .route("/notes", get(list_notes).post(create_note))
         .route("/notes/{id}", get(get_note).patch(update_note).delete(delete_note))
         .route("/notes/{id}/append", post(append))
+        .route("/notes/{id}/props", patch(set_props))
         .route("/notes/{id}/relations", get(relations))
         .route(
             "/notes/{id}/attachments",
@@ -197,9 +199,12 @@ struct NotebookPatch {
     /// Moves the notebook into this one; `null` moves it to the top level.
     #[serde(default, deserialize_with = "double_option")]
     parent_id: Option<Option<String>>,
+    /// The type new notes here start with: one of your live types, or `null` for none. Owner only.
+    #[serde(default, deserialize_with = "double_option")]
+    default_type_id: Option<Option<String>>,
 }
 
-/// `PATCH /v1/notebooks/:id`: renames a notebook, moves it, or both.
+/// `PATCH /v1/notebooks/:id`: renames a notebook, moves it, sets its default type, or any of these.
 async fn update_notebook(
     State(state): State<AppState>,
     key: KeyUser,
@@ -212,10 +217,15 @@ async fn update_notebook(
     if let Some(target) = &body.parent_id {
         key.check_notebook(target.as_deref())?;
     }
-    if body.name.is_none() && body.parent_id.is_none() {
-        return Err(AppError::BadRequest("Send name, parent_id or both".into()));
+    if body.name.is_none() && body.parent_id.is_none() && body.default_type_id.is_none() {
+        return Err(AppError::BadRequest("Send name, parent_id, default_type_id or a mix".into()));
     }
-    change_notebook(&state, &key.user.id, &id, body.name.as_deref(), body.parent_id.as_ref().map(|p| p.as_deref())).await?;
+    if let Some(default) = &body.default_type_id {
+        crate::tree::set_default_type(&state, &key.user.id, &id, default.as_deref()).await?;
+    }
+    if body.name.is_some() || body.parent_id.is_some() {
+        change_notebook(&state, &key.user.id, &id, body.name.as_deref(), body.parent_id.as_ref().map(|p| p.as_deref())).await?;
+    }
     load_notebook(&state, &key.user, &id).await
 }
 
@@ -276,6 +286,20 @@ struct TypeInfo {
     removed_properties: Vec<serde_json::Value>,
 }
 
+fn type_info(s: crate::types::Seen) -> TypeInfo {
+    TypeInfo {
+        id: s.row.id.clone(),
+        owner: s.owner,
+        name: s.row.name.clone(),
+        icon: s.row.icon.clone(),
+        updated_at: timestamp(s.row.updated_at),
+        deleted: s.row.deleted_at.is_some(),
+        note_count: s.count,
+        properties: s.row.live().cloned().collect(),
+        removed_properties: s.row.properties.iter().filter(|p| p.removed).map(|p| serde_json::json!({ "id": p.id, "name": p.name, "kind": p.kind })).collect(),
+    }
+}
+
 /// `GET /v1/types`: the note types you can see, with their properties. A key limited to a notebook
 /// sees only the types in use on notes inside it.
 async fn list_types(State(state): State<AppState>, key: KeyUser) -> ApiResult<Json<Vec<TypeInfo>>> {
@@ -286,22 +310,51 @@ async fn list_types(State(state): State<AppState>, key: KeyUser) -> ApiResult<Js
     } else {
         None
     };
-    Ok(Json(
-        seen.into_iter()
-            .filter(|s| in_use.as_ref().is_none_or(|ids| ids.contains(&s.row.id)))
-            .map(|s| TypeInfo {
-                id: s.row.id.clone(),
-                owner: s.owner,
-                name: s.row.name.clone(),
-                icon: s.row.icon.clone(),
-                updated_at: timestamp(s.row.updated_at),
-                deleted: s.row.deleted_at.is_some(),
-                note_count: s.count,
-                properties: s.row.live().cloned().collect(),
-                removed_properties: s.row.properties.iter().filter(|p| p.removed).map(|p| serde_json::json!({ "id": p.id, "name": p.name, "kind": p.kind })).collect(),
-            })
-            .collect(),
-    ))
+    Ok(Json(seen.into_iter().filter(|s| in_use.as_ref().is_none_or(|ids| ids.contains(&s.row.id))).map(type_info).collect()))
+}
+
+/// Types belong to the whole account, so only a full key with no notebook limit may change them.
+fn types_key(key: &KeyUser) -> ApiResult<()> {
+    key.require_full()?;
+    if key.notebooks.is_some() {
+        return Err(AppError::NotAllowed("Types belong to the whole account; use a key without a notebook limit".into()));
+    }
+    Ok(())
+}
+
+async fn one_type(state: &AppState, key: &KeyUser, id: &str) -> ApiResult<Json<TypeInfo>> {
+    let seen = crate::types::visible_types(state, &key.user).await?;
+    Ok(Json(type_info(seen.into_iter().find(|s| s.row.id == id).ok_or(AppError::NotFound)?)))
+}
+
+/// `POST /v1/types`: makes a type. The same body and checks as the app's.
+async fn create_type(State(state): State<AppState>, key: KeyUser, Body(body): Body<crate::types::NewType>) -> ApiResult<Json<TypeInfo>> {
+    types_key(&key)?;
+    let made = crate::types::create_for(&state, &key.user, body).await?;
+    one_type(&state, &key, made["id"].as_str().unwrap_or_default()).await
+}
+
+/// `PATCH /v1/types/:id`: renames a type, changes its icon, or edits its properties.
+async fn update_type(State(state): State<AppState>, key: KeyUser, Path(id): Path<String>, Body(body): Body<crate::types::TypePatch>) -> ApiResult<Json<TypeInfo>> {
+    types_key(&key)?;
+    let made = crate::types::update_for(&state, &key.user, &id, body).await?;
+    one_type(&state, &key, made["id"].as_str().unwrap_or_default()).await
+}
+
+/// `DELETE /v1/types/:id`: removes a type. Notes keep their values.
+async fn delete_type(State(state): State<AppState>, key: KeyUser, Path(id): Path<String>) -> ApiResult<Json<serde_json::Value>> {
+    types_key(&key)?;
+    crate::types::delete_for(&state, &key.user, &id).await?;
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+/// `PATCH /v1/notes/:id/props`: sets a note's type and values and nothing else; the same body as
+/// `type` and `properties` on `PATCH /v1/notes/:id`. Reads back `{ type_id, props, version }`.
+async fn set_props(State(state): State<AppState>, key: KeyUser, Path(id): Path<String>, Body(body): Body<crate::types::PropsBody>) -> ApiResult<Json<serde_json::Value>> {
+    let id = parse_id(&id).ok_or(AppError::NotFound)?;
+    key.check_note(&state, &id).await?;
+    key.require_full()?;
+    Ok(Json(crate::types::patch_note_for(&state, &key.user, &id, body, Some(&by(&key))).await?))
 }
 
 /// `GET /v1/views`: your saved views with how many notes each holds, inside the key's notebook limit.

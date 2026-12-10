@@ -108,6 +108,56 @@ export interface Backlink {
   updated_at: number;
 }
 
+/** One condition of a saved view; `empty` and `not_empty` take no value. */
+export interface ViewCond {
+  field: string;
+  op: string;
+  value?: string | number | boolean | string[];
+}
+export interface ViewSort {
+  field: string;
+  dir: "asc" | "desc";
+}
+/** A view is always over one type, which gives the table its columns. */
+export interface ViewQuery {
+  type_id: string;
+  where: ViewCond[];
+  sort: ViewSort[];
+}
+export interface ViewLayout {
+  kind: "table";
+  columns: string[];
+}
+export interface SavedView {
+  id: string;
+  name: string;
+  query: ViewQuery;
+  layout: ViewLayout;
+  position: number;
+  updated_at: number;
+  /** How many notes it holds now; `null` when its type is gone. */
+  count: number | null;
+}
+export interface ViewRow {
+  id: string;
+  title: string;
+  notebook_id: string | null;
+  updated_at: number;
+  pinned: boolean;
+  tags: string[];
+  /** The stored values by property id: numbers, text, option ids, note ids. */
+  props: Record<string, string | number | string[]>;
+}
+export interface ViewRun {
+  total: number;
+  type_total: number;
+  /** Conditions and sort keys whose property was removed, which didn't apply. */
+  ignored: { field: string; in: "where" | "sort" }[];
+  rows: ViewRow[];
+  /** The titles of the notes the rows link to, by id. */
+  links: Record<string, string>;
+}
+
 /** A #tag and how many of your notes hold it, as /tags lists them. */
 export interface TagInfo {
   tag: string;
@@ -295,7 +345,7 @@ export interface AskDone {
 /** One thing Scribe did in a turn, as an `action` event. Undo sends it back as it came; `before` and `after` are for the server. */
 export interface AskAction {
   /** What changed. */
-  kind: "created" | "appended" | "task_added" | "task_done" | "replaced" | "moved" | "trashed" | "notebook_created" | "notebook_renamed" | "notebook_moved";
+  kind: "created" | "appended" | "task_added" | "task_done" | "replaced" | "moved" | "trashed" | "notebook_created" | "notebook_renamed" | "notebook_moved" | "notebook_default_type" | "type_created" | "type_updated" | "props_set";
   /** The note's id, or the notebook's for a notebook_ kind. */
   note: string;
   title: string;
@@ -504,6 +554,12 @@ export const api = {
   backlinks: (id: string) => request<Backlink[]>("GET", `/notes/${id}/backlinks`),
   /** Every #tag in your notes with its count, sorted by tag; trashed notes don't count. */
   tags: () => request<TagInfo[]>("GET", "/tags"),
+  views: () => request<{ views: SavedView[] }>("GET", "/views").then((r) => r.views),
+  createView: (v: { name: string; query: ViewQuery; layout: ViewLayout }) => request<SavedView>("POST", "/views", v),
+  updateView: (id: string, patch: { name?: string; query?: ViewQuery; layout?: ViewLayout; position?: number }) => request<SavedView>("PATCH", `/views/${id}`, patch),
+  deleteView: (id: string) => request("DELETE", `/views/${id}`),
+  /** Runs a query without saving it. */
+  runQuery: (query: ViewQuery, limit = 200, offset = 0) => request<ViewRun>("POST", "/query", { query, limit, offset }),
   /** The notes holding `tag`, newest first; only the ones the caller can see. */
   tagNotes: (tag: string) => request<TagNote[]>("GET", `/tags/${tag}/notes`),
   deleteNotebook: (id: string) => request("DELETE", `/notebooks/${id}`),
