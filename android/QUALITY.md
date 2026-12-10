@@ -40,8 +40,7 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
 
 ## Still rough
 
-- Holding + shows no menu with the web's new-item choices; Kanban notes are not drawn as boards; there is no offline line
-  under the header.
+- Kanban notes are not drawn as boards; there is no offline line under the header.
 - Invite links create an account (as the web does); accepting an invite into an existing account is not offered.
 - The rating stars are spaced 48 dp apart for touch (34 dp in the side panel, where five 48 dp stars do not fit), so the row looks looser than the web's. An unrated row shows five outline stars and no "Not rated yet" line, as on the web.
 - The editor still uses the value-based text field with a visual transformation, which the current Compose release marks
@@ -54,3 +53,21 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
   "n of 5". Phone and tablet, light and dark were looked at on the emulator for the Book note, type picker, select
   editor and wide panel.
 - Link properties pick from the notes already loaded in the app; a very large tree is searched client-side.
+
+## 0.9.0 notes (saved views)
+
+- Looked at on the emulator against a throwaway server with demo data (8 Books): phone and tablet, light and dark, the Views
+  group in the Notes list, a card list, a table, the filter menu, the Rating condition sheet, and the "Edited" bar after adding a
+  filter. Not looked at: save as new, rename, delete, the Columns sheet, the date and link condition editors, the offline line,
+  Load more past 200 rows, a screen reader or TalkBack. Their logic has unit tests; their screens were written, not seen.
+- Found by looking: ratings stored by the server as 5.0 drew no stars (parsed as an integer); fixed with a test. The empty
+  state bar left a 48 dp gap under the filters on a saved, unedited view; now 12 dp.
+- Views need a connection (there is no websocket on Android). They refetch on open, on pull-to-refresh and when the Notes
+  list shows; a stale list is not pushed in from other devices while you stay on a screen.
+- The table shows at 560 dp and wider, cards below it. On a tablet a view fills the width (the 380 dp list pane gives way) and a
+  note opened from it replaces it, with Back to return. The web keeps a pane.
+- The Tags column hides when no row has a tag. The filter editor is a sheet, not an inline popover. Saved views come from the
+  server only (no local cache), so with no connection the Views group is dimmed and shows what was last loaded.
+- Holding + on the Notes list offers New note, New notebook and New task (task goes to the Inbox). The web also offers Voice memo
+  and Photo; Android does not here (it has its own share and capture paths).
+- Layout is kept as raw JSON so a board view's keys survive a save from here, but boards are not drawn.
