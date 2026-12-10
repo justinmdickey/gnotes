@@ -90,6 +90,15 @@ class TreeRepository(
     companion object {
         /** The line after the title, as the server's preview does. */
         fun previewOf(text: String): String =
-            text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.drop(1).firstOrNull().orEmpty().take(140)
+            stripMarks(text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.drop(1).firstOrNull().orEmpty()).take(140)
+
+        private val MARKS = listOf(
+            Regex("^(#{1,6}\\s+|>\\s?|[-*+]\\s+\\[[ xX]\\]\\s+|[-*+]\\s+|\\d+[.)]\\s+)+") to "",
+            Regex("!?\\[([^\\]]*)]\\([^)]*\\)") to "$1",
+            Regex("\\[\\[([^\\]]*)]]") to "$1",
+            Regex("(\\*\\*|__|~~|[*_`])") to "",
+        )
+        /** A list preview reads as plain words: no heading, list, checkbox, bold, code or link marks. */
+        fun stripMarks(line: String): String = MARKS.fold(line) { acc, (re, to) -> re.replace(acc, to) }.trim()
     }
 }

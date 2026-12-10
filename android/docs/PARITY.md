@@ -130,7 +130,7 @@ Findings:
 
 | Web feature | Android | Status |
 | --- | --- | --- |
-| Predictive back, edge to edge | Manifest opt-in | planned |
+| Predictive back, edge to edge | Manifest opt-in | done (opt-in and enableEdgeToEdge already present) |
 | Material You colour option (gnotes accent by default) | Settings > Appearance > Use wallpaper colors | done (Android 12+; off by default, changes only the blue) |
 | Share text or images into Gnotes as a new note | System share sheet target | built, on-screen check pending |
 | App shortcuts (New note, Today) | Launcher shortcuts | built, on-screen check pending |
@@ -143,3 +143,15 @@ Findings:
 - Offline copies of every note (IndexedDB Loro snapshots): needs the Loro doc; the Android app is online-only and keeps the last
   tree and tasks in memory for a session, not on disk.
 - Desktop keyboard shortcuts, drag handles, hover menus.
+
+## Typed notes (0.8.0)
+
+| Feature | Web | Android |
+|---|---|---|
+| Type chip, picker, remove type | Yes | done (sheet; "Add starter types"; notebook default type checkbox) |
+| Properties block (collapsed summary, grid) | Yes | done, per-device open state |
+| 340 dp side panel at 1040 dp and wider | Yes | done |
+| Editors: text, number, choice, date, rating, link | Yes | done |
+| Linked by property | Yes | done (read, opens the note) |
+| Hide from Tasks, Clear done, hold-+ menu, round due label | Yes | not done |
+| Join invite link, [[ suggestions | Yes | not done |

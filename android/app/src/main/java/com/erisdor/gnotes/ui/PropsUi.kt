@@ -215,7 +215,7 @@ private fun PropValueEditor(host: PropsHost, v: PropertyValue, d: PropDef?, pane
         "rating" -> {
             val r = PropsLogic.rating(v)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.semantics { contentDescription = "${v.name}: ${if (r == 0) "not rated" else "$r of 5"}" }) {
+                Row(Modifier.offset(x = (-8).dp).semantics { contentDescription = "${v.name}: ${if (r == 0) "not rated" else "$r of 5"}" }) {
                     (1..5).forEach { n ->
                         val lit = n <= r
                         Box(

@@ -138,4 +138,12 @@ class PropsLogicTest {
         assertNotNull(tree.notebooks.first { it.name == "Library" }.defaultTypeId)
         assertEquals(setOf("Dune", "Piranesi", "Dune Saga", ""), tree.notes.filter { it.typeId != null && it.notebookId != null && it.title != "Shakshuka" }.map { it.title }.toSet())
     }
+
+    @Test fun listPreviewsLoseTheirMarkdownMarks() {
+        assertEquals("Buy milk", TreeRepository.stripMarks("- [ ] Buy milk"))
+        assertEquals("Chapter one", TreeRepository.stripMarks("## Chapter one"))
+        assertEquals("bold and code and a link", TreeRepository.stripMarks("**bold** and `code` and [a link](https://x.y)"))
+        assertEquals("see Dune", TreeRepository.stripMarks("see [[Dune]]"))
+        assertEquals("first", TreeRepository.previewOf("Title\n\n1. first"))
+    }
 }
