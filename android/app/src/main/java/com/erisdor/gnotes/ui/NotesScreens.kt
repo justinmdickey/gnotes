@@ -147,21 +147,8 @@ fun NoteListScreen(
                 }
             }
         }
-        if (place !is Place.SharedWithYou) ComposeBar(onClick = { ops.newNote(folder, onCreated = nav.openNote) }, modifier = Modifier.liftForToast())
     }
     sheet?.let { (t, actions) -> ActionsSheet(t, actions, onDismiss = { sheet = null }) }
-}
-
-/** The 48 dp "New note" bar above the tab bar: raised plate, blue plus. */
-@Composable
-private fun ComposeBar(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier.fillMaxWidth().padding(8.dp).height(48.dp).clip(RoundedCornerShape(10.dp)).background(Gnotes.colors.raised).clickable(onClickLabel = "New note", role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        GIconView("plus", tint = Gnotes.colors.accent)
-        Text("New note", color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp))
-    }
 }
 
 /** The Views group under the notebooks: a row per view with its count, or one "New view" row when there is a type but no view. */
