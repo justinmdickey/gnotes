@@ -123,7 +123,7 @@ pub struct ViewPage {
     page: glib::WeakRef<adw::NavigationPage>,
     title: adw::WindowTitle,
     count: gtk::Label,
-    chips: gtk::FlowBox,
+    chips: adw::WrapBox,
     state: gtk::Label,
     save: gtk::Button,
     save_new: gtk::Button,
@@ -134,6 +134,9 @@ pub struct ViewPage {
     empty: adw::StatusPage,
     more: gtk::Button,
     scroller: gtk::ScrolledWindow,
+    table_scroll: gtk::ScrolledWindow,
+    cards: gtk::ListBox,
+    bar: gtk::Box,
 }
 
 /// The columns a new view over `ty` starts with: its properties in order, then tags.
@@ -145,20 +148,14 @@ fn default_layout(ty: &NoteType) -> ViewLayout {
 
 pub fn page(main: &Rc<Main>, id: &str) -> adw::NavigationPage {
     let page = adw::NavigationPage::builder().title("View").tag("view").build();
-    let title = adw::WindowTitle::new("View", "");
+    let title = adw::WindowTitle::new("View", "Views");
     let count = gtk::Label::builder().xalign(0.0).css_classes(["dim-label", "caption"]).build();
-    let chips = gtk::FlowBox::builder()
-        .selection_mode(gtk::SelectionMode::None)
-        .homogeneous(false)
-        .column_spacing(6)
-        .row_spacing(6)
-        .max_children_per_line(30)
-        .css_classes(["view-chips"])
-        .build();
-    let state = gtk::Label::builder().xalign(0.0).hexpand(true).css_classes(["caption-heading"]).build();
+    let chips = adw::WrapBox::builder().child_spacing(6).line_spacing(6).css_classes(["view-chips"]).build();
+    let state = gtk::Label::builder().xalign(0.0).hexpand(true).css_classes(["dim-label", "caption"]).build();
     let save = gtk::Button::builder().label("Save View").css_classes(["suggested-action", "pill"]).build();
     let save_new = gtk::Button::builder().label("Save as New…").css_classes(["pill"]).build();
-    let new_note = gtk::Button::builder().label("New").css_classes(["suggested-action"]).build();
+    let new_note = gtk::Button::builder().icon_name("document-edit-symbolic").tooltip_text("New").css_classes(["suggested-action"]).build();
+    let cards = gtk::ListBox::builder().selection_mode(gtk::SelectionMode::None).css_classes(["boxed-list", "view-cards"]).activate_on_single_click(true).visible(false).build();
     let model = gio::ListStore::new::<glib::BoxedAnyObject>();
     let table = gtk::ColumnView::builder()
         .model(&gtk::NoSelection::new(Some(model.clone())))
@@ -194,20 +191,28 @@ pub fn page(main: &Rc<Main>, id: &str) -> adw::NavigationPage {
         empty: empty.clone(),
         more: more.clone(),
         scroller: gtk::ScrolledWindow::new(),
+        table_scroll: gtk::ScrolledWindow::new(),
+        cards: cards.clone(),
+        bar: gtk::Box::builder().spacing(8).build(),
     });
 
     // The table scrolls sideways when it's wider than the pane; the page scrolls down.
-    let table_scroll = gtk::ScrolledWindow::builder().hscrollbar_policy(gtk::PolicyType::Automatic).vscrollbar_policy(gtk::PolicyType::Never).propagate_natural_height(true).child(&table).build();
+    let table_scroll = me.table_scroll.clone();
+    table_scroll.set_hscrollbar_policy(gtk::PolicyType::Automatic);
+    table_scroll.set_vscrollbar_policy(gtk::PolicyType::Never);
+    table_scroll.set_propagate_natural_height(true);
+    table_scroll.set_child(Some(&table));
     let body = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(10).margin_top(12).margin_bottom(24).margin_start(12).margin_end(12).build();
     body.append(&count);
     body.append(&chips);
-    let bar = gtk::Box::builder().spacing(8).build();
+    let bar = me.bar.clone();
     bar.append(&state);
     bar.append(&save_new);
     bar.append(&save);
     body.append(&bar);
     let tbl = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).build();
     tbl.append(&table_scroll);
+    tbl.append(&cards);
     tbl.append(&more);
     stack.add_named(&adw::Spinner::new(), Some("loading"));
     stack.add_named(&tbl, Some("table"));
@@ -226,6 +231,21 @@ pub fn page(main: &Rc<Main>, id: &str) -> adw::NavigationPage {
     toolbar.set_content(Some(&me.scroller));
     page.set_child(Some(&toolbar));
 
+    // Under 560px the table becomes a list of cards, the same rows.
+    {
+        let weak = Rc::downgrade(&me);
+        let narrow = Cell::new(false);
+        me.scroller.add_tick_callback(move |sc, _| {
+            let Some(p) = weak.upgrade() else { return glib::ControlFlow::Break };
+            let w = sc.width();
+            if w > 0 && (w < 560) != narrow.get() {
+                narrow.set(w < 560);
+                p.table_scroll.set_visible(w >= 560);
+                p.cards.set_visible(w < 560);
+            }
+            glib::ControlFlow::Continue
+        });
+    }
     me.init();
     me.wire();
     CURRENT.with(|c| *c.borrow_mut() = Rc::downgrade(&me));
@@ -317,6 +337,14 @@ impl ViewPage {
         self.table.connect_activate(move |_, pos| {
             let Some(p) = weak.upgrade() else { return };
             let id = p.model.item(pos).and_downcast::<glib::BoxedAnyObject>().map(|o| o.borrow::<ViewRow>().id.clone());
+            if let (Some(id), Some(main)) = (id, p.main()) {
+                main.open_note(&id, true);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        self.cards.connect_row_activated(move |_, row| {
+            let Some(p) = weak.upgrade() else { return };
+            let id = p.rows.borrow().get(row.index() as usize).map(|r| r.id.clone());
             if let (Some(id), Some(main)) = (id, p.main()) {
                 main.open_note(&id, true);
             }
@@ -418,7 +446,8 @@ impl ViewPage {
         match &ty {
             Some(t) if t.mine => {
                 self.new_note.set_visible(true);
-                self.new_note.set_label(&format!("New {}", t.name));
+                self.new_note.set_tooltip_text(Some(&format!("New {}", t.name)));
+                self.new_note.update_property(&[gtk::accessible::Property::Label(&format!("New {}", t.name))]);
             }
             _ => self.new_note.set_visible(false),
         }
@@ -447,15 +476,16 @@ impl ViewPage {
                 (label, t.id == q.type_id, Box::new(move || weak.upgrade().iter().for_each(|p| p.change_type(&tid))) as Box<dyn Fn()>)
             })
             .collect();
-        let type_btn = menu_chip(&format!("Type is {}", ty.as_ref().map_or("gone", |t| t.name.as_str())), ty.as_ref().map(|t| type_icon(&t.icon)), type_items);
+        let type_btn = menu_chip("Type is", Some(ty.as_ref().map_or("gone", |t| t.name.as_str())), ty.as_ref().map(|t| type_icon(&t.icon)), type_items);
         self.chips.append(&type_btn);
 
         // Conditions.
         for (i, c) in q.conds.iter().enumerate() {
             let Some(f) = fields.iter().find(|f| f.id == c.field) else { continue };
-            let text = self.cond_text(f, c);
-            let chip = gtk::Box::builder().css_classes(["view-chip", "linked-chip"]).build();
-            let main_btn = gtk::Button::builder().label(&text).css_classes(["flat", "chip-main"]).build();
+            let (head, value) = self.cond_parts(f, c);
+            let chip = gtk::Box::builder().css_classes(["view-chip", "linked-chip"]).halign(gtk::Align::Start).build();
+            let main_btn = gtk::Button::builder().css_classes(["flat", "chip-main"]).build();
+            main_btn.set_child(Some(&gtk::Label::builder().use_markup(true).label(chip_markup(&head, value.as_deref())).build()));
             main_btn.update_property(&[gtk::accessible::Property::Label(&format!("Change {} condition", f.name))]);
             let (w2, f2) = (weak.clone(), f.clone());
             main_btn.connect_clicked(move |_| {
@@ -487,7 +517,7 @@ impl ViewPage {
                 (f.name.clone(), false, Box::new(move || w.upgrade().iter().for_each(|p| p.edit_cond(None, &f2))) as Box<dyn Fn()>)
             })
             .collect();
-        let add = menu_chip("Filter", Some("list-add-symbolic"), add_items);
+        let add = menu_chip("Filter", None, Some("list-add-symbolic"), add_items);
         add.add_css_class("add-chip");
         self.chips.append(&add);
 
@@ -510,33 +540,49 @@ impl ViewPage {
                 sort_items.push((format!("{}: {}", f.name, w), on, Box::new(move || wk.upgrade().iter().for_each(|p| p.set_sort(Some((fid.clone(), dir))))) as Box<dyn Fn()>));
             }
         }
-        let sort = menu_chip(&format!("Sort: {label}"), None, sort_items);
+        let sort = menu_chip("Sort:", Some(&label), None, sort_items);
         self.chips.append(&sort);
+
+        // FlowBox spreads a line's spare room over its chips; keep each at its own width.
+        let mut ch = self.chips.first_child();
+        while let Some(w) = ch {
+            w.set_halign(gtk::Align::Start);
+            w.set_hexpand(false);
+            if let Some(inner) = w.first_child() {
+                inner.set_hexpand(false);
+            }
+            ch = w.next_sibling();
+        }
 
         // State bar.
         let (saved, edited) = (self.saved().is_some(), self.edited());
         if id == "new" {
             self.state.set_label("Not saved yet");
-            self.state.remove_css_class("accent");
+            self.state.set_visible(true);
+            self.bar.set_visible(true);
             self.save.set_visible(true);
             self.save_new.set_visible(false);
         } else if edited {
             self.state.set_label("Edited");
-            self.state.add_css_class("accent");
+            self.state.set_visible(true);
+            self.bar.set_visible(true);
             self.save.set_visible(true);
             self.save_new.set_visible(true);
         } else {
-            self.state.set_label(if self.stale.get() { "Saved · offline, showing the last result" } else if saved { "Saved" } else { "" });
-            self.state.remove_css_class("accent");
+            // A saved view that hasn't changed needs no bar; only the offline note shows.
+            let note = self.stale.get() && saved;
+            self.state.set_label(if note { "Offline, showing the last result" } else { "" });
+            self.state.set_visible(note);
+            self.bar.set_visible(note);
             self.save.set_visible(false);
             self.save_new.set_visible(false);
         }
     }
 
-    fn cond_text(&self, f: &Field, c: &ViewCond) -> String {
+    fn cond_parts(&self, f: &Field, c: &ViewCond) -> (String, Option<String>) {
         let head = format!("{} {}", f.name, word(&c.op));
         if !needs_value(&c.op) {
-            return head;
+            return (head, None);
         }
         let v = c.value.clone().unwrap_or(Value::Null);
         let text = match f.kind.as_str() {
@@ -565,7 +611,7 @@ impl ViewPage {
             "pinned" => if v == json!(true) { "pinned".into() } else { "not pinned".into() },
             _ => v.as_str().map_or_else(|| v.to_string(), str::to_owned),
         };
-        format!("{head} {text}")
+        (head, Some(text))
     }
 
     /// The question or columns changed here: show it, run it.
@@ -795,8 +841,13 @@ impl ViewPage {
                 let nb = weak.upgrade().and_then(|p| p.main()).map(|m| super::sidebar::path_of(&m.store.tree.borrow(), row.notebook_id.clone())).unwrap_or_default();
                 let (text, class) = cell(&row, &id2, ty2.as_ref(), &links, &nb);
                 l.set_label(&text);
-                for c in ["dim-label", "title-cell", "stars-cell"] {
+                for c in ["dim-label", "title-cell", "stars-cell", "status-pill", "pill-plain", "pill-accent", "pill-strong"] {
                     l.remove_css_class(c);
+                }
+                let pill = class.is_some_and(|c| c.starts_with("pill-"));
+                l.set_halign(if pill { gtk::Align::Start } else { gtk::Align::Fill });
+                if pill {
+                    l.add_css_class("status-pill");
                 }
                 if let Some(c) = class {
                     l.add_css_class(c);
@@ -814,7 +865,7 @@ impl ViewPage {
         let layout = self.layout.borrow().clone();
         for cid in layout.map(|l| l.columns).unwrap_or_default() {
             let Some((id, name)) = self.all_columns().into_iter().find(|(i, _)| *i == cid) else { continue };
-            let numeric = ty.as_ref().and_then(|t| t.properties.iter().find(|p| p.id == id)).is_some_and(|p| p.kind == "number" || p.kind == "rating");
+            let numeric = ty.as_ref().and_then(|t| t.properties.iter().find(|p| p.id == id)).is_some_and(|p| p.kind == "number");
             self.table.append_column(&make(&id, &name, false, numeric));
         }
     }
@@ -842,11 +893,72 @@ impl ViewPage {
                 c.set_visible(!hidden);
             }
         }
+        self.cards.remove_all();
         for r in self.rows.borrow().iter() {
             self.model.append(&glib::BoxedAnyObject::new(r.clone()));
+            self.cards.append(&self.card(r, any_tags));
         }
         self.more.set_visible(run.total > self.rows.borrow().len() as i64);
         self.stack.set_visible_child_name("table");
+    }
+
+    /// One row as a card for a narrow pane: the title, a dim line of plain values, then pills and stars, with only numbers labelled.
+    fn card(&self, r: &ViewRow, any_tags: bool) -> gtk::ListBoxRow {
+        let ty = self.ty();
+        let links = self.run.borrow().as_ref().map(|x| x.links.clone()).unwrap_or_default();
+        let nb = self.main().map(|m| super::sidebar::path_of(&m.store.tree.borrow(), r.notebook_id.clone())).unwrap_or_default();
+        let col = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).margin_top(12).margin_bottom(12).margin_start(14).margin_end(14).build();
+        let title = if r.title.trim().is_empty() { "New Note".to_owned() } else { r.title.clone() };
+        col.append(&gtk::Label::builder().label(&title).xalign(0.0).wrap(true).css_classes(["heading"]).build());
+        let mut meta: Vec<String> = Vec::new();
+        let pills = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).column_spacing(6).row_spacing(6).max_children_per_line(30).halign(gtk::Align::Start).build();
+        let mut pill_count = 0;
+        let mut add_pill = |text: &str, class: &str| {
+            let l = gtk::Label::builder().label(text).css_classes(["status-pill", class]).halign(gtk::Align::Start).build();
+            pills.append(&l);
+            if let Some(p) = l.parent() {
+                p.set_halign(gtk::Align::Start);
+            }
+            pill_count += 1;
+        };
+        let layout = self.layout.borrow().clone();
+        for cid in layout.map(|l| l.columns).unwrap_or_default() {
+            if cid == "tags" && !any_tags {
+                continue;
+            }
+            let (text, class) = cell(r, &cid, ty.as_ref(), &links, &nb);
+            if cid == "tags" {
+                for t in &r.tags {
+                    add_pill(&format!("#{t}"), "pill-plain");
+                }
+                continue;
+            }
+            if text.is_empty() {
+                continue;
+            }
+            let kind = ty.as_ref().and_then(|t| t.properties.iter().find(|p| p.id == cid)).map(|p| p.kind.as_str());
+            match (kind, class) {
+                (_, Some(c)) if c.starts_with("pill-") => add_pill(&text, c),
+                (Some("rating"), _) => add_pill(&text, "pill-plain"),
+                (Some("number"), _) => {
+                    let name = self.all_columns().into_iter().find(|(i, _)| *i == cid).map(|(_, n)| n).unwrap_or_default();
+                    meta.push(format!("\u{1}{name} {text}"));
+                }
+                _ => meta.push(text),
+            }
+        }
+        let plain: Vec<&String> = meta.iter().filter(|m| !m.starts_with('\u{1}')).collect();
+        let nums: Vec<String> = meta.iter().filter_map(|m| m.strip_prefix('\u{1}').map(str::to_owned)).collect();
+        let line: Vec<String> = plain.iter().map(|s| s.to_string()).chain(nums).collect();
+        if !line.is_empty() {
+            col.append(&gtk::Label::builder().label(line.join(" · ")).xalign(0.0).wrap(true).css_classes(["dim-label"]).build());
+        }
+        if pill_count > 0 {
+            col.append(&pills);
+        }
+        let row = gtk::ListBoxRow::builder().activatable(true).child(&col).build();
+        row.update_property(&[gtk::accessible::Property::Label(&title)]);
+        row
     }
 
     fn fill_columns_if_empty(self: &Rc<Self>) {
@@ -1006,12 +1118,12 @@ impl ViewPage {
             "title": self.title.title().to_string(),
             "count": self.count.label().to_string(),
             "chips": chips,
-            "state": self.state.label().to_string(),
+            "state": if self.bar.is_visible() { self.state.label().to_string() } else { "Saved".to_owned() },
             "save_shown": self.save.is_visible(),
             "heads": heads,
             "rows": rows,
             "shown": self.stack.visible_child_name().map(|s| s.to_string()),
-            "new_label": self.new_note.is_visible().then(|| self.new_note.label().map(|l| l.to_string())),
+            "new_label": self.new_note.is_visible().then(|| self.new_note.tooltip_text().map(|l| l.to_string())),
         })
     }
 }
@@ -1020,7 +1132,7 @@ impl ViewPage {
 fn chip_text(w: &gtk::Widget) -> String {
     fn walk(w: &gtk::Widget, out: &mut Vec<String>) {
         if let Some(l) = w.downcast_ref::<gtk::Label>() {
-            out.push(l.label().to_string());
+            out.push(l.text().to_string());
             return;
         }
         if let Some(b) = w.downcast_ref::<gtk::Button>() {
@@ -1054,7 +1166,10 @@ fn cell(r: &ViewRow, col: &str, ty: Option<&NoteType>, links: &std::collections:
                 "number" => (v.as_f64().map(|n| show_number(n, p)).unwrap_or_default(), None),
                 "rating" => (v.as_f64().map(stars).unwrap_or_default(), Some("stars-cell")),
                 "date" => (v.as_str().map(short_date).unwrap_or_default(), None),
-                "choice" => (p.options.as_ref().and_then(|os| os.iter().find(|o| Some(o.id.as_str()) == v.as_str())).map(|o| o.label.clone()).unwrap_or_default(), None),
+                "choice" => match p.options.as_ref().and_then(|os| os.iter().find(|o| Some(o.id.as_str()) == v.as_str())) {
+                    Some(o) => (o.label.clone(), Some(match o.style.as_str() { "accent" => "pill-accent", "strong" => "pill-strong", _ => "pill-plain" })),
+                    None => (String::new(), None),
+                },
                 "link" => {
                     let ids: Vec<&Value> = match v {
                         Value::Array(a) => a.iter().collect(),
@@ -1068,15 +1183,24 @@ fn cell(r: &ViewRow, col: &str, ty: Option<&NoteType>, links: &std::collections:
     }
 }
 
+/// A chip's words as Pango markup: the sentence plain, the value in bold, like the web.
+fn chip_markup(head: &str, value: Option<&str>) -> String {
+    let esc = |t: &str| glib::markup_escape_text(t).to_string();
+    match value {
+        Some(v) => format!("{} <b>{}</b>", esc(head), esc(v)),
+        None => esc(head),
+    }
+}
+
 /// A menu button that looks like a chip, its popover a plain list. Each item: label, checked, action.
-fn menu_chip(label: &str, icon: Option<&str>, items: Vec<(String, bool, Box<dyn Fn()>)>) -> gtk::MenuButton {
+fn menu_chip(head: &str, value: Option<&str>, icon: Option<&str>, items: Vec<(String, bool, Box<dyn Fn()>)>) -> gtk::MenuButton {
     let inner = gtk::Box::builder().spacing(6).build();
     if let Some(i) = icon {
         inner.append(&gtk::Image::from_icon_name(i));
     }
-    inner.append(&gtk::Label::new(Some(label)));
-    let btn = gtk::MenuButton::builder().child(&inner).css_classes(["view-chip", "flat"]).build();
-    btn.update_property(&[gtk::accessible::Property::Label(label)]);
+    inner.append(&gtk::Label::builder().use_markup(true).label(chip_markup(head, value)).build());
+    let btn = gtk::MenuButton::builder().child(&inner).css_classes(["view-chip", "flat"]).halign(gtk::Align::Start).build();
+    btn.update_property(&[gtk::accessible::Property::Label(&format!("{head} {}", value.unwrap_or("")).trim().to_owned())]);
     let pop = gtk::Popover::new();
     let col = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
     for (text, on, act) in items {

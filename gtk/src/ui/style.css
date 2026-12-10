@@ -421,3 +421,9 @@ button.props-header {
 .view-table .stars-cell {
   letter-spacing: 1px;
 }
+
+/* Saved view table: header text lines up with the cells; chips keep their own width. */
+.view-table > header > button {
+  padding-left: 10px;
+  padding-right: 10px;
+}

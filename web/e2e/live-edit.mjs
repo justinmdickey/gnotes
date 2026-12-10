@@ -3346,7 +3346,7 @@ try {
   await alice.type("dialog input", "Quick dinners");
   await alice.keyboard.press("Enter");
   await closed(alice);
-  await alice.waitForFunction(() => document.querySelector(".statebar")?.textContent.includes("Saved"), { timeout: 8000 }).catch(async () => {
+  await alice.waitForFunction(() => document.querySelector(".statebar.empty") && location.hash.startsWith("#/view/") && !location.hash.endsWith("/new"), { timeout: 8000 }).catch(async () => {
     throw new Error(`FAILED: after Save View the bar says ${JSON.stringify(await alice.evaluate(() => [document.querySelector(".statebar")?.textContent, location.hash, document.querySelector(".hero h1")?.textContent]))} ${JSON.stringify(await alice.evaluate(() => fetch("/api/views").then((r) => r.text())))}`);
   });
   await alice.waitForFunction(() => [...document.querySelectorAll(".pane.sidebar .row")].some((r) => r.textContent.includes("Quick dinners")), { timeout: 8000 });

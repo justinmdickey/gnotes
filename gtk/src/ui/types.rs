@@ -49,7 +49,7 @@ pub fn pick(main: &Rc<Main>, current: Option<String>, notebook: Option<String>, 
         });
         list.append(&row);
     };
-    add("No type".into(), "Just text".into(), "text-x-generic-symbolic", None);
+    add("No type".into(), "A plain note, as now".into(), "text-x-generic-symbolic", None);
     for t in &types {
         add(t.name.clone(), t.summary(), type_icon(&t.icon), Some(t.id.clone()));
     }
@@ -94,7 +94,7 @@ pub fn pick(main: &Rc<Main>, current: Option<String>, notebook: Option<String>, 
         actions.append(&starters);
     }
     body.append(&actions);
-    body.append(&gtk::Label::builder().label("A type gives notes properties, such as an Author or a Rating. Your text stays as it is.").wrap(true).xalign(0.0).css_classes(["dim-label", "caption"]).build());
+    body.append(&gtk::Label::builder().label("A type gives notes properties, such as an Author or a Rating. The note's text stays as it is.").wrap(true).xalign(0.0).css_classes(["dim-label", "caption"]).build());
     let toolbar = adw::ToolbarView::new();
     toolbar.add_top_bar(&adw::HeaderBar::new());
     toolbar.set_content(Some(&body));

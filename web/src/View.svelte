@@ -432,7 +432,7 @@
     <button class="flat icon circular back-icon phone-only" title="Back to Notes" aria-label="Back to Notes" onclick={goBack}>
       <Icon name="back" />
     </button>
-    <div class="title" class:shown={compact || !media.phone} aria-hidden={!(compact || !media.phone)}>
+    <div class="title" class:shown={compact} aria-hidden={!compact}>
       <strong>{name}</strong>
     </div>
     <div class="actions">
@@ -486,7 +486,7 @@
         <p class="note dim">{result.ignored.length === 1 ? "A property this view used was removed, so one condition or sort is skipped." : "Properties this view used were removed, so some conditions or sorts are skipped."}</p>
       {/if}
 
-      <div class="statebar">
+      <div class="statebar" class:empty={id !== "new" && !edited && !stale}>
         {#if id === "new"}
           <span class="state dim">Not saved yet</span>
           <button class="suggested" disabled={busy} onclick={() => askName("save")}>Save View</button>
@@ -494,8 +494,6 @@
           <span class="state edited">Edited</span>
           <button disabled={busy} onclick={() => askName("saveas")}>Save as New…</button>
           <button class="suggested" disabled={busy} onclick={saveView}>Save View</button>
-        {:else}
-          <span class="state dim"><Icon name="check" size={14} /> Saved</span>
         {/if}
         {#if stale}<span class="dim offline">Offline, showing the last result</span>{/if}
       </div>
@@ -503,49 +501,50 @@
       {#if result === null}
         <div class="loading dim">{stale ? "Offline" : "Loading…"}</div>
       {:else if filtered || (result.total === 0 && result.type_total === 0)}
-        <StatusPage icon="table" title="No notes match" description={result.type_total === 0 ? `You have no ${type?.name.toLowerCase() ?? ""} notes yet.` : undefined} tone="neutral">
+        <StatusPage icon="table" title="No Notes Match" description={result.type_total === 0 ? `You have no ${type?.name.toLowerCase() ?? ""} notes yet.` : undefined} tone="neutral">
           {#if query.where.length}<button class="pill" onclick={() => query && (query.where = [])}>Clear Filters</button>{/if}
         </StatusPage>
       {:else}
         <div class="tablebox" class:loading>
-          <table>
-            <thead>
-              <tr>
-                <th class="title-col">Title</th>
+          <!-- svelte-ignore a11y_no_redundant_roles -->
+          <table role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                <th role="columnheader" class="title-col">Title</th>
                 {#each columns as c (c.id)}
                   {@const p = propOf(c.id)}
-                  <th class:num={p?.kind === "number" || p?.kind === "rating"}>{c.name}</th>
+                  <th role="columnheader" class:num={p?.kind === "number" || p?.kind === "rating"}>{c.name}</th>
                 {/each}
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {#each rows as r (r.id)}
-                <tr tabindex="0" onclick={() => open(r.id)} onkeydown={(e) => e.key === "Enter" && open(r.id)}>
-                  <td class="title-col">{r.title || "New Note"}</td>
+                <tr role="row" tabindex="0" onclick={() => open(r.id)} onkeydown={(e) => e.key === "Enter" && open(r.id)}>
+                  <td role="cell" class="title-col">{r.title || "New Note"}</td>
                   {#each columns as c (c.id)}
                     {@const p = propOf(c.id)}
                     {@const v = r.props[c.id]}
                     {#if c.id === "tags"}
-                      <td>{#each r.tags as t (t)}<span class="tag">#{t}</span>{/each}</td>
+                      <td role="cell" class="pills" data-label={c.name}>{#each r.tags as t (t)}<span class="tag">#{t}</span>{/each}</td>
                     {:else if c.id === "notebook"}
-                      <td class="dim">{pathOf(r.notebook_id).join(" › ")}</td>
+                      <td role="cell" class="dim meta" data-label={c.name}>{pathOf(r.notebook_id).join(" › ")}</td>
                     {:else if c.id === "updated"}
-                      <td class="dim">{shortDate(new Date(r.updated_at).toLocaleDateString("en-CA"))}</td>
+                      <td role="cell" class="dim meta" data-label={c.name}>{shortDate(new Date(r.updated_at).toLocaleDateString("en-CA"))}</td>
                     {:else if !p || v === undefined}
-                      <td></td>
+                      <td role="cell" class="empty"></td>
                     {:else if p.kind === "number"}
-                      <td class="num">{formatNumber(v as number, p)}</td>
+                      <td role="cell" class="num labelled" data-label={c.name}>{formatNumber(v as number, p)}</td>
                     {:else if p.kind === "rating"}
-                      <td class="num stars" aria-label="{v} of 5">{stars(v as number)}</td>
+                      <td role="cell" class="num stars pills" data-label={c.name} aria-label="{v} of 5">{stars(v as number)}</td>
                     {:else if p.kind === "date"}
-                      <td>{shortDate(v as string)}</td>
+                      <td role="cell" class="meta" data-label={c.name}>{shortDate(v as string)}</td>
                     {:else if p.kind === "choice"}
                       {@const o = p.options?.find((x) => x.id === v)}
-                      <td>{#if o}<span class="status {o.style}">{o.label}</span>{/if}</td>
+                      <td role="cell" class="pills" data-label={c.name}>{#if o}<span class="status {o.style}">{o.label}</span>{/if}</td>
                     {:else if p.kind === "link"}
-                      <td>{(Array.isArray(v) ? v : [v]).map((x) => result?.links[x as string] ?? "").filter(Boolean).join(", ")}</td>
+                      <td role="cell" class="meta" data-label={c.name}>{(Array.isArray(v) ? v : [v]).map((x) => result?.links[x as string] ?? "").filter(Boolean).join(", ")}</td>
                     {:else}
-                      <td>{v}</td>
+                      <td role="cell" class="meta" data-label={c.name}>{v}</td>
                     {/if}
                   {/each}
                 </tr>
@@ -553,7 +552,7 @@
             </tbody>
           </table>
           {#if result.total > rows.length}
-            <button class="flat more" onclick={() => load(true)}>Load more</button>
+            <button class="flat more" onclick={() => load(true)}>Load More</button>
           {/if}
         </div>
       {/if}
@@ -792,6 +791,10 @@
     font-size: var(--text-sm);
   }
 
+  .statebar.empty {
+    display: none;
+  }
+
   .statebar {
     display: flex;
     align-items: center;
@@ -964,6 +967,96 @@
     font-size: var(--text-xs);
   }
 
+  /* Phone-width pane: each row becomes a card. Title, a dim line of plain values, then pills and stars;
+     only numbers keep their label. The ARIA roles on the table stay, since display:block drops the native ones. */
+  .tablebox {
+    container-type: inline-size;
+  }
+
+  @container (max-width: 560px) {
+    table,
+    thead,
+    tbody,
+    tr,
+    td {
+      display: block;
+    }
+
+    thead {
+      display: none;
+    }
+
+    tbody tr {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 4px 8px;
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+    }
+
+    tbody tr:first-child {
+      border-top: 0;
+    }
+
+    tbody tr::before {
+      content: "";
+      order: 2;
+      flex-basis: 100%;
+      height: 0;
+      margin-top: -4px;
+    }
+
+    td {
+      padding: 0;
+      border: 0;
+      white-space: normal;
+    }
+
+    td.empty {
+      display: none;
+    }
+
+    td.title-col {
+      flex: 0 0 100%;
+      order: 0;
+      min-width: 0;
+      max-width: none;
+      font-size: var(--text-md);
+    }
+
+    td.meta,
+    td.dim {
+      order: 1;
+      color: var(--dim-fg);
+      font-size: var(--text-sm);
+    }
+
+    td.meta ~ td.meta::before,
+    td.dim ~ td.meta::before,
+    td.meta ~ td.dim::before,
+    td.dim ~ td.dim::before {
+      content: "·";
+      margin-right: 8px;
+    }
+
+    td.pills,
+    td.labelled {
+      order: 3;
+    }
+
+    td.num {
+      text-align: left;
+    }
+
+    td.labelled::before {
+      content: attr(data-label) " ";
+      color: var(--dim-fg);
+      font-size: var(--text-xs);
+      margin-right: 4px;
+    }
+  }
+
   @media (max-width: 700px) {
     .scroll {
       padding: 0 16px 96px;
@@ -972,6 +1065,20 @@
     .headerbar .title {
       align-items: center;
       text-align: center;
+    }
+
+    .filterbar :global(.chip),
+    .chip {
+      min-height: 44px;
+    }
+
+    .chip .chip-main {
+      min-height: 44px;
+    }
+
+    .chip-x {
+      min-width: 44px;
+      min-height: 44px;
     }
   }
 </style>
