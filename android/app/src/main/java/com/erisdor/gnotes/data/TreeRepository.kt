@@ -46,6 +46,17 @@ class TreeRepository(
 
     suspend fun createNote(notebookId: String?, text: String = "", typeId: String? = null): Note = guarded { api.createNote(it, notebookId, text, typeId) }.also { refreshQuietly() }
 
+    /**
+     * Makes the note and shows it in the lists at once, without waiting for a full tree fetch (the caller refreshes behind it).
+     * An empty note has no title or preview yet; the first save fills them in.
+     */
+    suspend fun createNoteNow(notebookId: String?, typeId: String? = null): Note = guarded { api.createNote(it, notebookId, "", typeId) }.also { n ->
+        _state.update { st ->
+            if (st.notes.any { it.id == n.id }) st
+            else st.copy(notes = st.notes + NoteSummary(id = n.id, notebookId = n.notebookId, title = n.title, owner = n.owner, role = n.role, updatedAt = System.currentTimeMillis(), pinned = n.pinned, typeId = n.type?.id))
+        }
+    }
+
     suspend fun createNotebook(name: String, parentId: String?): String =
         guarded { app.createNotebook(it, name.trim(), parentId) }.also { refreshQuietly() }
 

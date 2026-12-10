@@ -44,6 +44,7 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
     var query by rememberSaveable { mutableStateOf("") }
     var picked by rememberSaveable { mutableStateOf(container.ui.tasksScope) }
     var showDone by rememberSaveable { mutableStateOf(false) }
+    val pulling = rememberPulling()
     var adding by remember { mutableStateOf(false) }
     // The clock, for Up Next: once a minute is as fine as its labels get.
     var now by remember { mutableStateOf(LocalDateTime.now()) }
@@ -97,7 +98,7 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
             FloatingActionButton(onClick = { adding = true }, modifier = Modifier.liftForToast(), containerColor = Gnotes.colors.accentBg, contentColor = Gnotes.colors.accentFg) { GIconView("plus", desc = "New task") }
         },
     ) { pad ->
-        PullToRefreshBox(isRefreshing = st.refreshing, onRefresh = { scope.launch { container.tasks.refresh() } }, modifier = Modifier.padding(pad).fillMaxSize()) {
+        PullToRefreshBox(isRefreshing = pulling.active, onRefresh = { scope.launch { pulling.run { container.tasks.refresh() } } }, modifier = Modifier.padding(pad).fillMaxSize()) {
             when {
                 !st.loaded -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp) }
                 board.isEmpty && query.isNotBlank() -> EmptyState("No results", "No open task has “${query.trim()}”.", GIcon["search"])

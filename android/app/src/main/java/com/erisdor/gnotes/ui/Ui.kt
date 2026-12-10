@@ -97,3 +97,20 @@ fun GSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) =
     onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     containerColor = Gnotes.colors.dialogBg, contentColor = Gnotes.colors.fg, content = content,
 )
+
+/**
+ * Whether the pull-to-refresh indicator shows. It follows the person's pull and nothing else: a refresh the app starts itself
+ * (opening a list, switching tabs, coming back from a note, after a create or a move) never shows the arrow.
+ */
+class Pulling {
+    var active by mutableStateOf(false)
+        private set
+
+    suspend fun run(block: suspend () -> Unit) {
+        active = true
+        try { block() } finally { active = false }
+    }
+}
+
+@Composable
+fun rememberPulling() = remember { Pulling() }

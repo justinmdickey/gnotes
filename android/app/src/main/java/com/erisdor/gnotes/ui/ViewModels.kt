@@ -3,6 +3,7 @@ package com.erisdor.gnotes.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.erisdor.gnotes.AppContainer
+import com.erisdor.gnotes.data.DraftNotes
 import com.erisdor.gnotes.data.GnotesException
 import com.erisdor.gnotes.data.NoteEditor
 import com.erisdor.gnotes.data.TreeState
@@ -12,9 +13,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class NoteViewModel(val container: AppContainer, private val id: String) : ViewModel() {
+    private val create = if (DraftNotes.isDraft(id)) container.drafts[id] ?: { throw GnotesException("This note wasn't saved before the app closed") } else null
     val editor = NoteEditor(container.appScope, id, load = { container.tree.load(it) }, save = { i, t, v -> container.tree.save(i, t, v) },
-        saveType = { i, t -> container.tree.setType(i, t) }, saveProps = { i, p -> container.tree.setProps(i, p) })
-    val noteId get() = id
+        saveType = { i, t -> container.tree.setType(i, t) }, saveProps = { i, p -> container.tree.setProps(i, p) }, create = create)
+    /** The note's id; a local draft id until a note being made has been made on the server. */
+    val noteId: String get() = editor.state.value.id.ifEmpty { id }
     val state get() = editor.state
     val trashError = MutableStateFlow<String?>(null)
 
@@ -32,7 +35,7 @@ class NoteViewModel(val container: AppContainer, private val id: String) : ViewM
     fun trash(onDone: () -> Unit) {
         editor.flush()
         viewModelScope.launch {
-            try { container.tree.trash(id); onDone() } catch (e: GnotesException) { trashError.value = e.message }
+            try { container.tree.trash(noteId); onDone() } catch (e: GnotesException) { trashError.value = e.message }
         }
     }
 

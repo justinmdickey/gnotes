@@ -48,6 +48,7 @@ fun NoteListScreen(
     val toast = LocalToast.current
     val tree by container.tree.state.collectAsState()
     val scope = rememberCoroutineScope()
+    val pulling = rememberPulling()
     LaunchedEffect(Unit) { container.tree.refresh(); container.foregroundRefresh.mark() }          // show what we have, refresh behind it
     RefreshOnForeground(container)
     val views by container.views.state.collectAsState()
@@ -119,7 +120,7 @@ fun NoteListScreen(
             if (place !is Place.SharedWithYou) NewFab(onClick = { ops.newNote(folder, onCreated = nav.openNote) }, onHold = { fabMenu = true }, modifier = Modifier.liftForToast())
         },
     ) { pad ->
-        PullToRefreshBox(isRefreshing = tree.refreshing, onRefresh = { scope.launch { container.tree.refresh() } }, modifier = Modifier.padding(pad).fillMaxSize()) {
+        PullToRefreshBox(isRefreshing = pulling.active, onRefresh = { scope.launch { pulling.run { container.tree.refresh() } } }, modifier = Modifier.padding(pad).fillMaxSize()) {
             if (!tree.loaded && tree.refreshing) {
                 Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             } else if (shownFolders.isEmpty() && notes.isEmpty() && !isRoot) {
