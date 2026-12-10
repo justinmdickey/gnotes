@@ -58,6 +58,18 @@ class GnotesApi(private val client: OkHttpClient, private val json: Json = Defau
         return decode(Note.serializer(), send(client, authed(s, "/api/v1/notes/$id").patch(body.str()).build()))
     }
 
+    /** Gives a note a type, or takes its type off with null (`PATCH /api/v1/notes/{id}`). Its values stay in the note. */
+    suspend fun setType(s: Session, id: String, typeId: String?): Note {
+        val body = buildJsonObject { put("type", typeId?.let { JsonPrimitive(it) } ?: JsonNull) }
+        return decode(Note.serializer(), send(client, authed(s, "/api/v1/notes/$id").patch(body.str()).build()))
+    }
+
+    /** Sets property values keyed by property id, a JSON null clearing one. Answers with the note and all its properties as they now stand. */
+    suspend fun setProps(s: Session, id: String, props: Map<String, kotlinx.serialization.json.JsonElement>): Note {
+        val body = buildJsonObject { put("properties", JsonObject(props)) }
+        return decode(Note.serializer(), send(client, authed(s, "/api/v1/notes/$id").patch(body.str()).build()))
+    }
+
     suspend fun trashNote(s: Session, id: String) {
         send(client, authed(s, "/api/v1/notes/$id").delete().build())
     }

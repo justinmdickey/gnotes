@@ -70,6 +70,11 @@ class TreeRepository(
             }
         }
 
+    suspend fun setType(noteId: String, typeId: String?): Note =
+        guarded { api.setType(it, noteId, typeId) }.also { n -> _state.update { st -> st.copy(notes = st.notes.map { if (it.id == n.id) it.copy(typeId = n.type?.id) else it }) } }
+
+    suspend fun setProps(noteId: String, props: Map<String, kotlinx.serialization.json.JsonElement>): Note = guarded { api.setProps(it, noteId, props) }
+
     private suspend fun refreshQuietly() = try { refresh() } catch (_: Exception) {}
 
     private suspend fun <T> guarded(block: suspend (Session) -> T): T {

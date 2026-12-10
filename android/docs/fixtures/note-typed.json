@@ -1,0 +1,59 @@
+{
+  "id": "01a25e92-5827-7053-bcdd-9989f51ed1a4",
+  "notebook_id": "01a25e92-57f3-7267-aef0-0b23c465d28c",
+  "title": "Dune",
+  "owner": "demo",
+  "role": "owner",
+  "updated_at": "2026-12-10T06:09:44.701Z",
+  "pinned": false,
+  "type": {
+    "icon": "book",
+    "id": "01a25e92-14f8-7552-87cc-ff69088f07f4",
+    "name": "Book"
+  },
+  "properties": [
+    {
+      "id": "01a25e92-14f9-7689-95e3-b9d87098f68b",
+      "kind": "text",
+      "name": "Author",
+      "value": "Frank Herbert"
+    },
+    {
+      "id": "01a25e92-14f9-7689-95e3-b9d9288b4067",
+      "kind": "choice",
+      "name": "Status",
+      "option_id": "01a25e92-14f9-7689-95e3-b9dcf2f6a173",
+      "value": "Done"
+    },
+    {
+      "id": "01a25e92-14f9-7689-95e3-b9dd4e5f9a54",
+      "kind": "rating",
+      "name": "Rating",
+      "value": 5
+    },
+    {
+      "id": "01a25e92-14f9-7689-95e3-b9de3f0d5c6c",
+      "kind": "date",
+      "name": "Started",
+      "value": "2026-11-10"
+    },
+    {
+      "id": "01a25e92-57ed-7391-a5ac-c4996422bc9a",
+      "kind": "link",
+      "multi": false,
+      "name": "Part of",
+      "value": {
+        "id": "01a25e92-5809-72c4-8c4a-8c08998fc29e",
+        "title": "Dune Saga"
+      }
+    },
+    {
+      "id": "01a25e92-57ed-7391-a5ac-c49a24b07d1d",
+      "kind": "number",
+      "name": "Pages",
+      "value": 688
+    }
+  ],
+  "version": "Aajc0PiKpNiXLwA",
+  "text": "# Dune\n\nA desert planet, a spice, a boy who becomes more than he should. Reread for the **ecology** chapters.\n\n- [x] Finish part one\n- [ ] Part two @2026-12-12"
+}

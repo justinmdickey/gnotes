@@ -34,6 +34,21 @@ class AppApi(private val client: OkHttpClient, private val json: Json = GnotesAp
 
     suspend fun backlinks(s: Session, id: String): List<Backlink> = get(s, "/api/notes/$id/backlinks", ListSerializer(Backlink.serializer()))
 
+    // --- note types ---
+
+    suspend fun types(s: Session): List<NoteType> = get(s, "/api/types", TypesReply.serializer()).types
+
+    /** Makes Book, Recipe and Plant for you when you have none of them; answers with the types it made. */
+    suspend fun starterTypes(s: Session): List<NoteType> = post(s, "/api/types/starter", obj(), TypesReply.serializer()).types
+
+    /** Notes whose link properties point at this one. */
+    suspend fun relations(s: Session, id: String): List<RelationGroup> = get(s, "/api/notes/$id/relations", RelationsReply.serializer()).groups
+
+    /** The type new notes in a notebook start with, or null for none (the notebook's owner only). */
+    suspend fun setDefaultType(s: Session, notebookId: String, typeId: String?) {
+        patch(s, "/api/notebooks/$notebookId", obj("default_type_id" to (typeId?.let(::JsonPrimitive) ?: JsonNull)))
+    }
+
     // --- note and notebook changes ---
 
     suspend fun pin(s: Session, id: String, pinned: Boolean) { put(s, "/api/notes/$id/pin", obj("pinned" to JsonPrimitive(pinned))) }

@@ -12,7 +12,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class NoteViewModel(val container: AppContainer, private val id: String) : ViewModel() {
-    val editor = NoteEditor(container.appScope, id, load = { container.tree.load(it) }, save = { i, t, v -> container.tree.save(i, t, v) })
+    val editor = NoteEditor(container.appScope, id, load = { container.tree.load(it) }, save = { i, t, v -> container.tree.save(i, t, v) },
+        saveType = { i, t -> container.tree.setType(i, t) }, saveProps = { i, p -> container.tree.setProps(i, p) })
     val noteId get() = id
     val state get() = editor.state
     val trashError = MutableStateFlow<String?>(null)

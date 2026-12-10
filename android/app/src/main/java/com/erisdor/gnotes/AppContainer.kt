@@ -42,6 +42,7 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
     val session: StateFlow<SessionState> = _session
 
     val tree by lazy { TreeRepository(api, appApi, ::currentSession, ::signedOut) }
+    val types by lazy { TypesRepository({ tree.read { a, s -> a.types(s) } }, { tree.read { a, s -> a.starterTypes(s) } }) }
     val reminders by lazy { com.erisdor.gnotes.reminders.ReminderScheduler(context.applicationContext) }
     val tasks by lazy {
         TasksRepository(tree).also { it.onLoaded = { list -> reminders.sync(com.erisdor.gnotes.reminders.ReminderPlanner.plan(list, System.currentTimeMillis())) } }
@@ -88,6 +89,7 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
         reminders.cancelAll()
         com.erisdor.gnotes.reminders.ReminderWorker.cancel(context.applicationContext)
         tree.reset()
+        types.reset()
         tasks.reset()
         askChat.clear()
         _features.value = com.erisdor.gnotes.model.Features()

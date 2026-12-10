@@ -1,6 +1,9 @@
 package com.erisdor.gnotes.data
 
 import com.erisdor.gnotes.model.Note
+import com.erisdor.gnotes.model.PropertyValue
+import com.erisdor.gnotes.model.TypeRef
+import kotlinx.serialization.json.JsonElement
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -22,6 +25,11 @@ data class EditorState(
     val revision: Int = 0,
     val dirty: Boolean = false,
     val saveFailed: Boolean = false,
+    /** The note's type and every property of it, as last read or as just changed here. */
+    val type: TypeRef? = null,
+    val properties: List<PropertyValue> = emptyList(),
+    /** Set when a type or property change was refused; the screen shows it once and calls [NoteEditor.clearPropsError]. */
+    val propsError: String? = null,
 )
 
 /**
@@ -35,6 +43,8 @@ class NoteEditor(
     private val save: suspend (id: String, text: String, version: String) -> Note,
     private val debounceMs: Long = 700,
     private val retryMs: Long = 4000,
+    private val saveType: suspend (id: String, typeId: String?) -> Note = { _, _ -> throw GnotesException("Types aren't available here") },
+    private val saveProps: suspend (id: String, props: Map<String, JsonElement>) -> Note = { _, _ -> throw GnotesException("Properties aren't available here") },
 ) {
     private val _state = MutableStateFlow(EditorState())
     val state: StateFlow<EditorState> = _state
@@ -47,7 +57,7 @@ class NoteEditor(
         try {
             val n = load(noteId)
             version = n.version
-            _state.update { it.copy(loading = false, canEdit = n.canEdit, text = n.text, revision = it.revision + 1, dirty = false) }
+            _state.update { it.copy(loading = false, canEdit = n.canEdit, text = n.text, revision = it.revision + 1, dirty = false, type = n.type, properties = n.properties) }
         } catch (e: GnotesException) {
             _state.update { it.copy(loading = false, error = e.message) }
         }
@@ -75,11 +85,53 @@ class NoteEditor(
         if (cur.loading || cur.error != null || cur.dirty || pending?.isActive == true) return
         try {
             val n = load(noteId)
+            // Type and properties are separate from the text: pick up changes from elsewhere unless one of ours is on its way.
+            if (propsPending == 0 && (n.type != _state.value.type || n.properties != _state.value.properties)) {
+                _state.update { it.copy(type = n.type, properties = n.properties) }
+            }
             if (n.version != version && !_state.value.dirty) {
                 version = n.version
                 if (n.text != _state.value.text) _state.update { it.copy(text = n.text, revision = it.revision + 1, canEdit = n.canEdit) }
             }
         } catch (_: GnotesException) { /* try again next tick */ }
+    }
+
+    private var propsPending = 0
+    private val propsLock = Mutex()
+
+    fun clearPropsError() = _state.update { it.copy(propsError = null) }
+
+    /** Gives the note a type, or none with null. It shows at once; a refusal puts the note back as the server has it. */
+    fun setType(typeId: String?, ref: TypeRef?) {
+        if (!_state.value.canEdit || ref?.id == _state.value.type?.id) return
+        _state.update { it.copy(type = ref, properties = if (ref == null) emptyList() else it.properties) }
+        sendProps { saveType(noteId, typeId) }
+    }
+
+    /** Changes one property; the new value shows at once and goes to the server in order with the other changes. */
+    fun setProperty(change: PropChange) {
+        if (!_state.value.canEdit) return
+        _state.update { st -> st.copy(properties = st.properties.map { if (it.id == change.shown.id) change.shown else it }) }
+        sendProps { saveProps(noteId, mapOf(change.shown.id to change.send)) }
+    }
+
+    private fun sendProps(call: suspend () -> Note) {
+        propsPending++
+        scope.launch {
+            withContext(NonCancellable) {
+                propsLock.withLock {
+                    try {
+                        val n = call()
+                        propsPending--
+                        if (propsPending == 0) _state.update { it.copy(type = n.type, properties = n.properties) }
+                    } catch (e: GnotesException) {
+                        propsPending--
+                        _state.update { it.copy(propsError = e.message ?: "Couldn't save that") }
+                        if (propsPending == 0) try { val n = load(noteId); _state.update { it.copy(type = n.type, properties = n.properties) } } catch (_: GnotesException) {}
+                    }
+                }
+            }
+        }
     }
 
     /** Saves now (leaving the note, the app going to the background). */

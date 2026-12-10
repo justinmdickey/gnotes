@@ -63,11 +63,15 @@ fun MarkdownView(
     onToggle: (Int) -> Unit,
     links: MdLinkHandler,
     embed: @Composable (MdBlock.Embed) -> Unit,
+    /** Drawn above the first line and below the last, in the page's column (a typed note's properties, Linked by property). */
+    header: (@Composable () -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = null,
 ) {
     val blocks = remember(text) { MarkdownDoc.parse(text) }
     val palette = palette()
     val quiet = remember { MutableInteractionSource() }
     LazyColumn(modifier, state = state, contentPadding = PaddingValues(top = S.lg, bottom = 112.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (header != null) item(key = "header") { Box(Modifier.widthIn(max = GnotesTokens.Markdown.measure).fillMaxWidth().padding(horizontal = GUTTER)) { header() } }
         itemsIndexed(blocks) { i, b ->
             val gap = gapAbove(blocks.getOrNull(i - 1), b)
             Box(
@@ -77,6 +81,7 @@ fun MarkdownView(
                 BlockView(b, palette, links, canEdit, onToggle, embed)
             }
         }
+        if (footer != null) item(key = "footer") { Box(Modifier.widthIn(max = GnotesTokens.Markdown.measure).fillMaxWidth().padding(horizontal = GUTTER, vertical = GnotesTokens.Space.xl)) { footer() } }
     }
 }
 

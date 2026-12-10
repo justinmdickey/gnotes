@@ -176,4 +176,16 @@ class AppApiTest {
         val r = server.takeRequest(); assertEquals("POST", r.method); assertEquals("/api/notes/n1/history/7/restore", r.url.encodedPath)
         assertEquals("/api/notebooks/b1/export", server.takeRequest().url.encodedPath)
     }
+
+    @Test fun typesRelationsAndTheNotebookDefaultUseTheAppsOwnRoutes() = runTest {
+        server.enqueue(json(fixture("types.json"))); server.enqueue(json(fixture("relations.json"))); server.enqueue(json("{}")); server.enqueue(json(fixture("types.json")))
+        assertTrue(api.types(s).map { it.name }.containsAll(listOf("Book", "Recipe")))
+        assertEquals("Part of", api.relations(s, "n1").single().propName)
+        api.setDefaultType(s, "nb1", "t1"); api.starterTypes(s)
+        val types = server.takeRequest(); val rel = server.takeRequest(); val def = server.takeRequest(); val starter = server.takeRequest()
+        assertEquals("/api/types", types.url.encodedPath); assertEquals("gnotes_session=cookie123", types.headers["Cookie"])
+        assertEquals("/api/notes/n1/relations", rel.url.encodedPath)
+        assertEquals("PATCH", def.method); assertEquals("/api/notebooks/nb1", def.url.encodedPath); assertEquals("""{"default_type_id":"t1"}""", def.body!!.utf8())
+        assertEquals("POST", starter.method); assertEquals("/api/types/starter", starter.url.encodedPath)
+    }
 }
