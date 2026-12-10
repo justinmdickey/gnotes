@@ -73,6 +73,7 @@ for (const [t, a, st, r, d] of [
   const bookType = (await demo.ann.call("GET", "/types")).types.find((t) => t.name === "Book");
   const pid = (n) => bookType.properties.find((p) => p.name === n).id;
   await demo.ann.call("POST", "/views", { name: "Bookshelf", query: { type_id: bookType.id, where: [], sort: [{ field: pid("Rating"), dir: "desc" }] }, layout: { kind: "table", columns: [pid("Author"), pid("Status"), pid("Rating"), pid("Started"), "tags"] } });
+  await demo.ann.call("POST", "/views", { name: "All books", query: { type_id: bookType.id, where: [], sort: [{ field: pid("Rating"), dir: "desc" }] }, layout: { kind: "board", columns: [], group_by: bookType.properties.find((p) => p.name === "Status").id } });
 }
 
 // A car and a service pointing at it, for the relationship screens.

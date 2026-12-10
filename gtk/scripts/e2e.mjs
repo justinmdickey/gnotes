@@ -798,6 +798,63 @@ check("a new server's first account is made from sign-in", code === 0 && setupDu
   }
 }
 
+// Saved views as a board: a column per Status option, moving a card sets Status on the server, and
+// "New Book" in a column makes a Book with that Status.
+{
+  const bookType = (await ann.call("GET", "/types")).types.find((t) => t.name === "Book");
+  const pid = (n) => bookType.properties.find((p) => p.name === n).id;
+  const status = bookType.properties.find((p) => p.name === "Status");
+  const opt = (label) => status.options.find((o) => o.label === label).id;
+  const books = {};
+  for (const [title, st] of [["Dune", "To read"], ["Piranesi Board", "Reading"], ["Emma", "Reading"], ["Ulysses", "Done"], ["Walden", "To read"]]) {
+    const id = await ann.note();
+    await demo.write(ann, id, `# ${title}\n\nA book.`);
+    await ann.call("PATCH", `/notes/${id}/props`, { type: "Book", properties: { Status: st, Author: "Someone" } });
+    books[title] = id;
+  }
+  await ann.call("POST", "/views", { name: "Shelf board", query: { type_id: bookType.id, where: [{ field: pid("Author"), op: "is", value: "Someone" }], sort: [] }, layout: { kind: "board", columns: [], group_by: status.id } });
+  const runBoard = demo.runApp({
+    env: {
+      GNOTES_DRIVE: [
+        "wait-tree",
+        "open view:Shelf board",
+        "wait-view-title Shelf board",
+        "sleep 2000",
+        `dump ${f("board-1.json")}`,
+        "view-move Walden|Done",
+        "sleep 1500",
+        `dump ${f("board-2.json")}`,
+        "view-kind table",
+        "sleep 800",
+        `dump ${f("board-table.json")}`,
+        "view-kind board",
+        "sleep 800",
+        "view-new-in Reading",
+        "wait-loaded",
+        "sleep 800",
+        `dump ${f("board-new.json")}`,
+        "quit",
+      ].join("\n"),
+    },
+  });
+  ({ code, stderr } = await runBoard);
+  check("the app runs the board flow", code === 0, { code, stderr });
+  if (code === 0) {
+    const one = dump("board-1.json").view.board, two = dump("board-2.json").view.board, tbl = dump("board-table.json").view;
+    check("a Book board has a column per Status option, in order", one.columns.map((c) => c.name).join(",") === "To read,Reading,Done", one.columns.map((c) => c.name));
+    check("its cards sit in their columns", one.columns[0].cards.includes("Dune") && one.columns[1].cards.includes("Piranesi Board") && one.columns[2].cards.includes("Ulysses"), one.columns);
+    check("moving Walden to Done shows it there at once", two.columns[2].cards.includes("Walden") && !two.columns[0].cards.includes("Walden"), two.columns);
+    const done = (await ann.call("POST", "/query", { query: { type_id: bookType.id, where: [{ field: status.id, op: "is", value: opt("Done") }], sort: [] } })).rows.map((r) => r.title);
+    check("and the server holds Walden's new Status", done.includes("Walden"), done);
+    check("Table switches back to the table, with its columns", tbl.kind === "table" && tbl.heads.includes("Author") && tbl.board === null, tbl);
+    // An untitled note is cleaned up when the app closes, so read the new note as it opened.
+    const made = dump("board-new.json");
+    check("New Book in Reading opens a new note already typed, with Status Reading", made.note && made.props_layout.chip_shown && made.props_layout.summary.join("|") === "Reading", made.props_layout);
+    const saved = (await ann.call("GET", "/views")).views.find((v) => v.name === "Shelf board");
+    check("the saved view is still a board on the server", saved.layout.kind === "board" && saved.layout.group_by === status.id, saved.layout);
+  }
+}
+
 // Relationships: a link property set in the app reaches the server, and the linked note lists it.
 {
   const car = await ann.note();
