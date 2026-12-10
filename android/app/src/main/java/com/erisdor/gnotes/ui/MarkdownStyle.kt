@@ -55,10 +55,10 @@ class MarkdownStyle(private val dim: Color, private val accent: Color) : VisualT
                     addStyle(SpanStyle(fontWeight = h.fontWeight, fontSize = h.fontSize), pos, end)
                     addStyle(SpanStyle(color = dim, fontWeight = FontWeight.Normal), pos, pos + level)
                 } else if (line.trimStart().startsWith(">")) {
-                    addStyle(SpanStyle(color = dim, fontStyle = FontStyle.Italic), pos, end)
+                    addStyle(SpanStyle(color = dim), pos, end)
                 } else {
                     val mark = listMark(line)
-                    if (mark > 0) addStyle(SpanStyle(color = accent, fontWeight = FontWeight.Bold), pos, pos + mark)
+                    if (mark > 0) addStyle(SpanStyle(color = dim), pos, pos + mark)
                     if (DONE.containsMatchIn(line)) addStyle(SpanStyle(color = dim, textDecoration = TextDecoration.LineThrough), pos + mark, end)
                 }
                 inline(line, pos)
@@ -77,12 +77,12 @@ class MarkdownStyle(private val dim: Color, private val accent: Color) : VisualT
                 if (mark > 0 && b - a > 2 * mark) { addStyle(SpanStyle(color = dim, fontWeight = FontWeight.Normal), a, a + mark); addStyle(SpanStyle(color = dim, fontWeight = FontWeight.Normal), b - mark, b) }
             }
         }
-        span(BOLD, SpanStyle(fontWeight = FontWeight.Bold), 2)
+        span(BOLD, SpanStyle(fontWeight = MdType.bold), 2)
         span(ITALIC, SpanStyle(fontStyle = FontStyle.Italic), 1)
         span(STRIKE, SpanStyle(textDecoration = TextDecoration.LineThrough), 2)
-        span(CODE, SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp, background = dim.copy(alpha = 0.12f)), 1)
+        span(CODE, SpanStyle(fontFamily = FontFamily.Monospace, fontSize = MdType.inlineCode, background = dim.copy(alpha = 0.12f)), 1)
         span(WIKI, SpanStyle(color = accent))
-        span(URL, SpanStyle(color = accent, textDecoration = TextDecoration.Underline))
+        span(URL, SpanStyle(color = accent))
         span(TAG, SpanStyle(color = accent))
         TasksLogic.findWhen(line)?.let { addStyle(SpanStyle(color = accent), pos + it.from, pos + it.to) }
     }

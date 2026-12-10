@@ -33,12 +33,14 @@ import com.erisdor.gnotes.data.LaunchActions
 
 /** Two big buttons on the home screen: a new note, and today's note. Needs no data, so it never shows stale words. */
 class GnotesWidget : GlanceAppWidget() {
+    private val T = com.erisdor.gnotes.ui.GnotesTokens.Light
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         provideContent {
             Row(GlanceModifier.fillMaxSize().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Button(context, "New note", LaunchActions.NEW_NOTE, Color(0xFF3584E4), Color.White, GlanceModifier.defaultWeight())
+                Button(context, "New note", LaunchActions.NEW_NOTE, T.accentBg, T.accentFg, GlanceModifier.defaultWeight())
                 Spacer(GlanceModifier.width(6.dp))
-                Button(context, "Today", LaunchActions.TODAY, Color(0xFFE5A50A), Color(0xFF241F00), GlanceModifier.defaultWeight())
+                Button(context, "Today", LaunchActions.TODAY, T.popoverBg, T.accent, GlanceModifier.defaultWeight())
             }
         }
     }
@@ -47,7 +49,7 @@ class GnotesWidget : GlanceAppWidget() {
     private fun Button(context: Context, label: String, action: String, bg: Color, fg: Color, modifier: GlanceModifier) {
         val intent = Intent(context, MainActivity::class.java).setAction(action)
         Box(
-            modifier.fillMaxWidth().height(48.dp).cornerRadius(16.dp).background(ColorProvider(bg)).clickable(actionStartActivity(intent)),
+            modifier.fillMaxWidth().height(48.dp).cornerRadius(com.erisdor.gnotes.ui.GnotesTokens.Radius.lg).background(ColorProvider(bg)).clickable(actionStartActivity(intent)),
             contentAlignment = Alignment.Center,
         ) { Text(label, style = TextStyle(color = ColorProvider(fg), fontSize = 15.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)) }
     }

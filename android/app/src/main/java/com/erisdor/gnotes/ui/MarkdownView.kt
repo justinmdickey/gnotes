@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import com.erisdor.gnotes.data.MarkdownDoc
 import com.erisdor.gnotes.data.MdBlock
 import com.erisdor.gnotes.data.MdInline
+import com.erisdor.gnotes.data.TasksLogic
 
 /** What a tap on a link, `[[wiki link]]` or `#tag` in the reading view asks for. */
 fun interface MdLinkHandler { fun open(kind: MdInline.Kind, target: String) }
@@ -66,11 +67,11 @@ fun MarkdownView(
     val blocks = remember(text) { MarkdownDoc.parse(text) }
     val palette = palette()
     val quiet = remember { MutableInteractionSource() }
-    LazyColumn(modifier, state = state, contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 112.dp)) {
+    LazyColumn(modifier, state = state, contentPadding = PaddingValues(top = S.lg, bottom = 112.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         itemsIndexed(blocks) { i, b ->
             val gap = gapAbove(blocks.getOrNull(i - 1), b)
             Box(
-                Modifier.fillMaxWidth().padding(top = gap)
+                Modifier.widthIn(max = GnotesTokens.Markdown.measure).fillMaxWidth().padding(start = GUTTER, end = GUTTER, top = gap)
                     .then(if (canEdit && b !is MdBlock.Embed) Modifier.clickable(quiet, indication = null) { onEditAt(b.end) } else Modifier),
             ) {
                 BlockView(b, palette, links, canEdit, onToggle, embed)
@@ -82,8 +83,7 @@ fun MarkdownView(
 @Composable
 private fun palette(): MdPalette {
     val c = Gnotes.colors
-    val fg = MaterialTheme.colorScheme.onSurface
-    return remember(c, fg) { MdPalette(fg, c.dimFg, c.accent, c.entryBg, c.border, c.accentBg) }
+    return remember(c) { MdPalette(c) }
 }
 
 @Composable
@@ -94,8 +94,8 @@ private fun BlockView(b: MdBlock, p: MdPalette, links: MdLinkHandler, canEdit: B
         is MdBlock.Paragraph -> Text(inline(b.text, p, links), style = MdType.body, color = fg)
         is MdBlock.Item -> ItemRow(b, p, links, canEdit, onToggle)
         is MdBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
-            Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(p.accentBg.copy(alpha = 0.55f)))
-            Text(inline(b.text, p, links), Modifier.padding(start = 14.dp, top = 2.dp, bottom = 2.dp), style = MdType.body.copy(fontStyle = FontStyle.Italic), color = p.dim)
+            Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(p.border))
+            Text(inline(b.text, p, links), Modifier.padding(start = S.lg), style = MdType.body, color = p.dim)
         }
         is MdBlock.Code -> CodeCard(b, p)
         is MdBlock.Rule -> HorizontalDivider(Modifier.padding(vertical = 6.dp), color = p.border)
@@ -118,21 +118,29 @@ fun MarkdownText(text: String, modifier: Modifier = Modifier, links: MdLinkHandl
     }
 }
 
-data class MdPalette(val fg: Color, val dim: Color, val accent: Color, val codeBg: Color, val border: Color, val accentBg: Color, val today: java.time.LocalDate = java.time.LocalDate.now())
+/** The colours a note is drawn in, and the day its dates are counted from. */
+data class MdPalette(val c: GnotesColors, val today: java.time.LocalDate = java.time.LocalDate.now()) {
+    val fg get() = c.fg; val dim get() = c.dimFg; val accent get() = c.accent; val codeBg get() = c.codeBg; val border get() = c.border
+}
+
+/** The note's side gutter on a phone (6.3). */
+val GUTTER = 18.dp
+private val S = GnotesTokens.Space
+private val R = GnotesTokens.Radius
 
 /** Space above a block: list rows sit close together, a heading gets air, everything else a regular gap. */
 private fun gapAbove(prev: MdBlock?, b: MdBlock) = when {
     prev == null -> 0.dp
-    b is MdBlock.Item && prev is MdBlock.Item -> 2.dp
-    b is MdBlock.Heading -> if (b.level <= 2) 26.dp else 20.dp
-    prev is MdBlock.Heading -> 8.dp
-    else -> 12.dp
+    b is MdBlock.Item && prev is MdBlock.Item -> S.xs2
+    b is MdBlock.Heading -> if (b.level <= 2) S.xl2 else S.xl
+    prev is MdBlock.Heading -> S.md
+    else -> S.lg
 }
 
 @Composable
 private fun ItemRow(b: MdBlock.Item, p: MdPalette, links: MdLinkHandler, canEdit: Boolean, onToggle: (Int) -> Unit) {
     val done = b.kind == MdBlock.Item.Kind.Done
-    Row(Modifier.fillMaxWidth().padding(start = (b.depth * 22).dp), verticalAlignment = Alignment.Top) {
+    Row(Modifier.fillMaxWidth().padding(start = S.xl2 * b.depth), verticalAlignment = Alignment.Top) {
         when (b.kind) {
             MdBlock.Item.Kind.Bullet -> Box(Modifier.width(24.dp).height(26.dp), Alignment.Center) {
                 Box(Modifier.size(if (b.depth % 2 == 0) 6.dp else 5.dp).clip(CircleShape).then(
@@ -140,14 +148,14 @@ private fun ItemRow(b: MdBlock.Item, p: MdPalette, links: MdLinkHandler, canEdit
                 ))
             }
             MdBlock.Item.Kind.Number -> Text(
-                b.number + ".", Modifier.widthIn(min = 24.dp).padding(end = 6.dp), style = MdType.body, color = p.dim, textAlign = TextAlign.End,
+                b.number + ".", Modifier.widthIn(min = 24.dp).padding(end = S.sm), style = MdType.body.copy(fontWeight = MdType.bold), color = p.dim, textAlign = TextAlign.End,
             )
             else -> Box(
                 Modifier.width(31.dp).height(30.dp)
                     .then(if (canEdit) Modifier.clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Checkbox) { onToggle(b.box) } else Modifier)
                     .semantics { contentDescription = if (done) "Done, tap to reopen" else "Open task, tap to tick" },
                 Alignment.CenterStart,
-            ) { TickBox(done, p) }
+            ) { TickBox(done, p.c) }
         }
         Text(
             inline(b.text, p, links), Modifier.weight(1f).padding(vertical = if (b.kind == MdBlock.Item.Kind.Open || done) 2.dp else 0.dp).heightIn(min = 26.dp).wrapContentHeight(Alignment.CenterVertically),
@@ -156,19 +164,18 @@ private fun ItemRow(b: MdBlock.Item, p: MdPalette, links: MdLinkHandler, canEdit
     }
 }
 
-/** The gnotes tick box: a rounded square, filled blue with a white check when done. */
+/** The gnotes checkbox, the same in a note and in Tasks: a circle, filled blue with a white check when done. */
 @Composable
-fun TickBox(done: Boolean, p: MdPalette = MdPalette(Color.Unspecified, Gnotes.colors.dimFg, Gnotes.colors.accent, Color.Unspecified, Gnotes.colors.border, Gnotes.colors.accentBg)) {
-    val shape = RoundedCornerShape(6.dp)
+fun TickBox(done: Boolean, c: GnotesColors = Gnotes.colors) {
     Box(
-        Modifier.size(21.dp).clip(shape).then(if (done) Modifier.background(p.accentBg) else Modifier.border(1.8.dp, p.dim, shape)),
+        Modifier.size(GnotesTokens.Markdown.checkbox).clip(CircleShape).then(if (done) Modifier.background(c.accentBg) else Modifier.border(1.5.dp, c.dimFg, CircleShape)),
         Alignment.Center,
-    ) { if (done) GIconView("check", tint = Color.White, size = 15) }
+    ) { if (done) GIconView("check", tint = c.accentFg, size = 14) }
 }
 
 @Composable
 private fun CodeCard(b: MdBlock.Code, p: MdPalette) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(p.codeBg).border(1.dp, p.border, RoundedCornerShape(10.dp))) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(R.base)).background(p.codeBg)) {
         if (b.lang.isNotBlank()) Text(
             b.lang, Modifier.align(Alignment.End).padding(top = 6.dp, end = 12.dp),
             style = MaterialTheme.typography.bodySmall, color = p.dim,
@@ -187,11 +194,11 @@ private class GridSize { var cols = IntArray(0); var rows = IntArray(0) }
 private fun TableGrid(b: MdBlock.Table, p: MdPalette, links: MdLinkHandler) {
     val grid = remember(b) { GridSize() }
     val n = b.header.size
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(R.md)
     Box(Modifier.horizontalScroll(rememberScrollState())) {
         Layout(
             modifier = Modifier.clip(shape).border(1.dp, p.border, shape).drawBehind {
-                if (grid.rows.isNotEmpty()) drawRect(p.codeBg, size = androidx.compose.ui.geometry.Size(size.width, grid.rows[0].toFloat()))
+                if (grid.rows.isNotEmpty()) drawRect(p.c.hover, size = androidx.compose.ui.geometry.Size(size.width, grid.rows[0].toFloat()))
                 var y = 0f
                 for (r in 0 until grid.rows.size - 1) { y += grid.rows[r]; drawLine(p.border, Offset(0f, y), Offset(size.width, y), 1.dp.toPx()) }
                 var x = 0f
@@ -228,28 +235,36 @@ private fun TableGrid(b: MdBlock.Table, p: MdPalette, links: MdLinkHandler) {
 @Composable
 private fun Cell(text: String, align: MdBlock.Table.Align, header: Boolean, p: MdPalette, links: MdLinkHandler) {
     Text(
-        inline(text, p, links), Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-        style = MdType.body.copy(fontSize = 15.sp, lineHeight = 21.sp, fontWeight = if (header) FontWeight.SemiBold else null), color = p.fg,
+        inline(text, p, links), Modifier.padding(horizontal = S.lg, vertical = S.md),
+        style = MdType.cell.copy(fontWeight = if (header) MdType.bold else null), color = p.fg,
         textAlign = when (align) { MdBlock.Table.Align.Start -> TextAlign.Start; MdBlock.Table.Align.Center -> TextAlign.Center; MdBlock.Table.Align.End -> TextAlign.End },
     )
 }
 
 /** One line of Markdown as styled text; links, `[[wiki links]]` and `#tags` can be tapped. */
 internal fun inline(source: String, p: MdPalette, links: MdLinkHandler): AnnotatedString {
-    val parsed = MdInline.parse(source) { com.erisdor.gnotes.data.TasksLogic.writtenWhen(it, p.today) }
+    // A date reads as its due label on a small pill; the narrow spaces are the pill's side padding.
+    val parsed = MdInline.parse(source) { "\u202F" + TasksLogic.writtenLabel(it, p.today).text + "\u202F" }
     return buildAnnotatedString {
         append(parsed.text)
         for (s in parsed.spans) {
             when (s.kind) {
-                MdInline.Kind.Bold -> addStyle(SpanStyle(fontWeight = FontWeight.Bold), s.start, s.end)
+                MdInline.Kind.Bold -> addStyle(SpanStyle(fontWeight = MdType.bold), s.start, s.end)
                 MdInline.Kind.Italic -> addStyle(SpanStyle(fontStyle = FontStyle.Italic), s.start, s.end)
                 MdInline.Kind.Strike -> addStyle(SpanStyle(textDecoration = TextDecoration.LineThrough), s.start, s.end)
-                MdInline.Kind.Code -> addStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp, background = p.codeBg), s.start, s.end)
-                MdInline.Kind.Due -> addStyle(SpanStyle(color = p.accent, fontWeight = FontWeight.Medium, fontSize = 14.sp, background = p.accentBg.copy(alpha = 0.14f)), s.start, s.end)
+                MdInline.Kind.Code -> addStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = MdType.inlineCode, background = p.codeBg), s.start, s.end)
+                MdInline.Kind.Due -> {
+                    val (ink, wash) = when (TasksLogic.writtenLabel(s.target, p.today).tone) {
+                        TasksLogic.Tone.Late -> p.c.destructive to p.c.destructiveBg.copy(alpha = 0.16f)
+                        TasksLogic.Tone.Today -> p.accent to p.c.accentSoft
+                        else -> p.fg to p.c.buttonBg
+                    }
+                    addStyle(SpanStyle(color = ink, fontWeight = MdType.bold, fontSize = MdType.pill, background = wash), s.start, s.end)
+                }
                 MdInline.Kind.Link, MdInline.Kind.Wiki, MdInline.Kind.Tag -> addLink(
                     LinkAnnotation.Clickable(
                         s.kind.name + ":" + s.target,
-                        TextLinkStyles(SpanStyle(color = p.accent, textDecoration = if (s.kind == MdInline.Kind.Link) TextDecoration.Underline else null)),
+                        TextLinkStyles(SpanStyle(color = p.accent, background = if (s.kind == MdInline.Kind.Tag) p.c.accentSoft else Color.Unspecified)),
                     ) { links.open(s.kind, s.target) },
                     s.start, s.end,
                 )
