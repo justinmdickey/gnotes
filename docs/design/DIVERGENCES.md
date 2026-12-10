@@ -211,3 +211,20 @@ Android uses Material's stock icons for back, add, more, close and play beside t
 - GTK and Android in dark mode, and all three at large font sizes.
 - Whether the web already draws `---` or inline code backgrounds in a newer branch than `main` and `props-spec`.
 - The Android reading view files were uncommitted work on `android-parity` when read and may have changed since.
+
+## Status: web and GTK aligned (props-spec, 2026-12-10)
+
+Done for **web and GTK**; Android is the Android agent's and is untouched here.
+
+| Row | Done |
+|---|---|
+| 1 Note | Both draw Markdown from the tokens: heading sizes and weights (`--md-*` / `tokens.rs`), line height 1.55, column 712, round 20 px checkboxes, a drawn `---` rule (dashes return while the cursor is on the line), inline code on the `code-bg` chip, GTK's syntax colours built from the six code tokens. Still **keep**: GTK's `line-height` is set by CSS on the note view only. |
+| 2 Colours | GTK shared badge is `var(--gnotes-shared)` (dark `#f6d32d`), peer colours are `--gnotes-user-*`. Web toasts use `--toast-*` and people colours `--user-*`. GTK's tree guide colours are not drawn from tokens yet (the sidebar draws none). |
+| 4 Names | Web: Sign In / Sign Out / Sign Out Others, Shared with You / Shared by You, Invite Someone New, Daily Notebook, New Note, New Notebook, Settings as the page title. GTK: Sign Out, Sign Out Others, Name, Daily Notebook, What Scribe May Do, Ask or tell Scribe…, Search all notes. |
+| 5 Places | GTK has Tags (sidebar, between Recent and Today, with a page per tag), History (note menu: versions, preview, Restore This Version) and Pin / Unpin (note menu and row menu, a pin mark on rows, the Pinned group). Hidden on notes kept on this computer, which have no server. |
+| 6 Trash | Web and GTK say "Note moved to trash" and "“{name}” moved to trash". |
+| 7 Rows | GTK's Recent has the Pinned / Today / Yesterday / Previous 7 Days / Previous 30 Days / month groups, and its rows drop the "5 min ago" forms. |
+| 8 Actions | GTK's note menu follows the web's order and words: Photo, Voice Memo, File · Summary, Edit with AI, Tidy Up, AI Prompt · Hide from Tasks, Clear Done · History, Pin, Move to…, Move to Trash. |
+| 11 Empty states | GTK's empty-state texts end in a full stop, as spec 7.5. |
+| 13 Typed notes | Done in the previous phase (type chip, grid, pills on tokens). |
+| 14 Literals | Web: `app.css` no longer holds the token blocks (`tokens.css` is imported first); `--text-secondary` is `--dim-fg`. GTK loads `tokens.css` and `tokens-dark.css`. |
