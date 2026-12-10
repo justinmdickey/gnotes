@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RichTextTest {
-    private val samples = mapOf(
+    internal val samples = mapOf(
         "headings" to "# Title\n\n## Sub heading\nplain text\n#tag line\n",
         "lists" to "- one\n- two\n  - nested\n* star\n+ plus\n1. first\n2) second\n",
         "checklist" to "- [ ] buy milk\n- [x] done **bold** thing\n  - [X] nested\n",

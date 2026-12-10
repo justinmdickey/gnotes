@@ -10,7 +10,7 @@ object RichText {
     enum class Kind { Bold, Italic, Strike, Code, Link, Wiki, Tag, Due, Heading, Title, Quote, Done, Dim, Mono, CodeBlock, Table, Bar, Rule, Number }
 
     /** A style over the *display* string. [level] is the heading level. */
-    data class Span(val start: Int, val end: Int, val kind: Kind, val level: Int = 0)
+    data class Span(val start: Int, val end: Int, val kind: Kind, val level: Int = 0, val target: String = "")
 
     /** An inline token's extent in the *original* text, with the length of its opening and closing marks: what the format bar toggles. */
     data class Token(val kind: Kind, val os: Int, val oe: Int, val open: Int, val close: Int)
@@ -99,7 +99,7 @@ object RichText {
         fun copy(os: Int, oe: Int) { if (oe <= os) return; check(os == pos); val ds = sb.length; sb.append(src, os, oe); segs += Seg(os, oe, ds, sb.length, SegKind.Copy); pos = oe }
         fun hide(os: Int, oe: Int) { if (oe <= os) return; check(os == pos); segs += Seg(os, oe, sb.length, sb.length, SegKind.Hidden); pos = oe }
         fun replace(os: Int, oe: Int, text: String) { if (oe <= os) return; check(os == pos); val ds = sb.length; sb.append(text); segs += Seg(os, oe, ds, sb.length, SegKind.Replaced); pos = oe }
-        fun span(from: Int, kind: Kind, level: Int = 0) { if (sb.length > from) spans += Span(from, sb.length, kind, level) }
+        fun span(from: Int, kind: Kind, level: Int = 0, target: String = "") { if (sb.length > from) spans += Span(from, sb.length, kind, level, target) }
     }
 
     fun build(source: String, due: (String) -> String = { it }): Model {
@@ -155,6 +155,13 @@ object RichText {
             i++
         }
         return Model(source, b.sb.toString(), b.segs, b.spans, b.boxes, b.tokens, b.blockMarks, b.tables, b.atoms)
+    }
+
+    /** The inline marks of one block's text alone (no line marks, no title): what a block's own text field draws. */
+    fun inlineModel(text: String, due: (String) -> String = { it }): Model {
+        val b = Builder(text)
+        inline(b, text, 0, text.length, due)
+        return Model(text, b.sb.toString(), b.segs, b.spans, b.boxes, b.tokens, b.blockMarks, b.tables, b.atoms)
     }
 
     private fun grid(t: MdBlock.Table): String {
@@ -300,7 +307,7 @@ object RichText {
                 g[12] != null -> { val from = b.sb.length; b.copy(a, z); b.span(from, Kind.Tag) }
                 g[13] != null -> {
                     val shown = due(g[13]!!.value).ifEmpty { m.value }
-                    b.replace(a, z, shown); b.span(b.sb.length - shown.length, Kind.Due); b.atoms += a until z
+                    b.replace(a, z, shown); b.span(b.sb.length - shown.length, Kind.Due, 0, g[13]!!.value); b.atoms += a until z
                 }
                 else -> b.copy(a, z)
             }
