@@ -69,6 +69,14 @@ Since the snapshots keep the full op history, any past version can be rebuilt fr
 - Checkpoints are written in `Room::record()` on every update that changed the doc. If the note's latest checkpoint is by the same user and less than 10 minutes old, that row's version and time are updated instead; otherwise a new row is inserted. One editing session by one person becomes one entry holding its end state.
 - The app's History (a note's actions) lists them newest first under "Current", each as "<name> · <relative time>"; tapping one shows the note as it was then, read-only. "Restore This Version" writes that text back as a new edit through the note's room, so nothing is lost, open editors update live, and the restore is credited to the restorer as an entry of its own (it never folds into the open session), so the text it replaced stays one tap away.
 - A note's text from before this existed has no checkpoints; its history starts with the first edit after the upgrade.
+- An edit made with an API key records the key's name in `note_versions.key_name` (a copy, so it survives revoking the key) and shows as "Added by agent key '<name>'". A key's session never folds into a person's entry and vice versa: the open-session rule also compares `key_name`.
+
+### Scoped API keys
+
+Keys (`api_keys`, `api_keys.rs`) have an access level (`read`, `add`, `write`) and an optional notebook (`notebook_id`, no foreign key so a deleted notebook leaves a key that sees nothing, not everything).
+
+- **Add only** is enforced on the server in two places. `KeyUser` refuses anything but GET and POST, and handlers that change or remove call `require_full()`. The only way a key changes text is `write_text_by` (`rooms.rs`), which, for an add-only key, requires under the room lock that the new text starts with the text it found, and refuses any `base` version. That is the whole rule for "append": nothing before the old end is removed or altered. A Loro update can't be judged like that (a concurrent insert in the middle of the text is legal CRDT), so keys have **no WebSocket path**: `/ws` takes the session cookie only and a bearer key gets 401. Agents append over REST instead. If keys ever get the WebSocket, an add-only key must stay off it or be given a server-side import that applies the rule above to the resulting text, not to the update bytes.
+- **Notebook limit** is computed once per request into the set of that notebook and its non-trashed sub-notebooks (recursive CTE). Every v1 route checks it: lists filter, ids outside answer 404 (never 403, so existence doesn't leak), search over-fetches 500 hits and drops outside ones. Sub-notebooks are included because notebooks nest by design ("Car" holds "Parts"), and a key that can't see the notebooks inside the one it was given would be surprising.
 
 ### Plain Markdown copies
 

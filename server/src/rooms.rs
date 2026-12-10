@@ -131,7 +131,7 @@ struct RoomState {
     tags: Vec<String>,
     /// The note's latest history checkpoint as (id, user, created_at), so a new edit can extend
     /// the session's entry with one write instead of reading the row back.
-    version_row: Option<(i64, Option<String>, i64)>,
+    version_row: Option<(i64, Option<String>, i64, Option<String>)>,
     /// Bumped on every join so a pending idle close can tell someone came back.
     generation: u64,
     closed: bool,
@@ -309,8 +309,8 @@ pub(crate) async fn load(db: &sqlx::SqlitePool, id: Uuid) -> anyhow::Result<Room
         .fetch_optional(db)
         .await?
         .unwrap_or_default();
-    let version_row: Option<(i64, Option<String>, i64)> =
-        sqlx::query_as("SELECT id, user_id, created_at FROM note_versions WHERE note_id = ? ORDER BY created_at DESC, id DESC LIMIT 1")
+    let version_row: Option<(i64, Option<String>, i64, Option<String>)> =
+        sqlx::query_as("SELECT id, user_id, created_at, key_name FROM note_versions WHERE note_id = ? ORDER BY created_at DESC, id DESC LIMIT 1")
             .bind(&key)
             .fetch_optional(db)
             .await?;
@@ -459,13 +459,13 @@ impl Room {
             // Loro keeps pending changes and applies them once the gap is filled by the rejoin.
             return Err(RoomError::OutOfSync);
         }
-        self.record(state, &mut st, conn, data, &user_id, &before).await;
+        self.record(state, &mut st, conn, data, &user_id, None, &before).await;
         Ok(())
     }
 
     /// After `data` was imported into the doc: sends it to every client but `from`, and saves it,
     /// the note's title, preview, search text and tasks, and which sessions (Loro peers) were `user_id`'s.
-    async fn record(&self, state: &AppState, st: &mut RoomState, from: u64, data: &[u8], user_id: &str, before: &VersionVector) {
+    async fn record(&self, state: &AppState, st: &mut RoomState, from: u64, data: &[u8], user_id: &str, key_name: Option<&str>, before: &VersionVector) {
         Self::broadcast(st, from, &frame(KIND_UPDATE, &self.id, data));
         // Sessions with new edits in this update are this user's, for showing who wrote what.
         let peers: Vec<String> =
@@ -539,7 +539,7 @@ impl Room {
             if let Some(version) = checkpoint.as_deref() {
                 let row = match &st.version_row {
                     // This user's session entry is still open: extend it with the doc's new state.
-                    Some((vid, Some(owner), created)) if owner == user_id && now - *created < CHECKPOINT_WINDOW_MS => {
+                    Some((vid, Some(owner), created, key)) if owner == user_id && key.as_deref() == key_name && now - *created < CHECKPOINT_WINDOW_MS => {
                         sqlx::query("UPDATE note_versions SET version = ?, created_at = ? WHERE id = ?")
                             .bind(version)
                             .bind(now)
@@ -550,17 +550,18 @@ impl Room {
                     }
                     _ => {
                         sqlx::query_scalar(
-                            "INSERT INTO note_versions (note_id, version, user_id, created_at) VALUES (?, ?, ?, ?) RETURNING id",
+                            "INSERT INTO note_versions (note_id, version, user_id, created_at, key_name) VALUES (?, ?, ?, ?, ?) RETURNING id",
                         )
                         .bind(&key)
                         .bind(version)
                         .bind(user_id)
                         .bind(now)
+                        .bind(key_name)
                         .fetch_one(&state.db)
                         .await?
                     }
                 };
-                new_row = Some((row, Some(user_id.to_owned()), now));
+                new_row = Some((row, Some(user_id.to_owned()), now, key_name.map(str::to_owned)));
             }
             anyhow::Ok(new_row)
         }
@@ -664,6 +665,30 @@ pub async fn write_text(
     base: Option<&str>,
     change: impl FnOnce(&str) -> String,
 ) -> ApiResult<NoteText> {
+    write_text_by(state, note, user_id, None, base, change).await
+}
+
+/// An API key making a write: its name goes in the note's history, and an Add only key's write
+/// must leave the text it found untouched.
+pub struct ByKey<'a> {
+    pub name: &'a str,
+    pub add_only: bool,
+}
+
+/// `write_text` for an API key (see `ByKey`). `by: None` is a plain write by the user.
+///
+/// The rule for an Add only key: the new text must start with the text the note holds right now
+/// (checked under the room's lock), so the write is pure insertion at the end and nothing before it
+/// is removed or altered. Anything else is refused with 403 and nothing is written. A `base` older
+/// than the latest is refused for such a key too, since the diff against it could delete text.
+pub async fn write_text_by(
+    state: &AppState,
+    note: Uuid,
+    user_id: &str,
+    by: Option<&ByKey<'_>>,
+    base: Option<&str>,
+    change: impl FnOnce(&str) -> String,
+) -> ApiResult<NoteText> {
     let base = match base {
         Some(v) => Some(
             URL_SAFE_NO_PAD
@@ -696,13 +721,19 @@ pub async fn write_text(
         let from = fork.oplog_vv();
         let body = fork.get_text("body");
         let new = change.take().expect("runs once")(&body.to_string());
+        if by.is_some_and(|b| b.add_only) {
+            let latest = st.doc.get_text("body").to_string();
+            if base.is_some() || !new.starts_with(&latest) {
+                return Err(AppError::NotAllowed("This key can only add to the end of a note".into()));
+            }
+        }
         body.update(&new, UpdateOptions::default()).map_err(|e| anyhow::anyhow!("diffing text: {e:?}"))?;
         fork.commit();
         if fork.oplog_vv() != from {
             let data = fork.export(ExportMode::updates(&from))?;
             let before = st.doc.oplog_vv();
             st.doc.import(&data)?;
-            room.record(state, &mut st, SERVER, &data, user_id, &before).await;
+            room.record(state, &mut st, SERVER, &data, user_id, by.map(|b| b.name), &before).await;
         }
         let written = NoteText { text: st.doc.get_text("body").to_string(), version: version_of(&st.doc) };
         // Nobody has it open: the room snapshots and closes like one a client left.

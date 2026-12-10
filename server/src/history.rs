@@ -51,8 +51,8 @@ pub async fn list(
 ) -> ApiResult<Json<Value>> {
     let id = parse_id(&id).ok_or(AppError::NotFound)?;
     require_note(&state, &me.id, &id, Role::Viewer).await?;
-    let rows: Vec<(i64, Option<String>, Option<String>, i64)> = sqlx::query_as(
-        "SELECT v.id, v.user_id, u.display_name, v.created_at FROM note_versions v
+    let rows: Vec<(i64, Option<String>, Option<String>, i64, Option<String>)> = sqlx::query_as(
+        "SELECT v.id, v.user_id, u.display_name, v.created_at, v.key_name FROM note_versions v
          LEFT JOIN users u ON u.id = v.user_id WHERE v.note_id = ? ORDER BY v.created_at DESC, v.id DESC",
     )
     .bind(&id)
@@ -60,8 +60,8 @@ pub async fn list(
     .await?;
     Ok(Json(json!(rows
         .into_iter()
-        .map(|(id, user_id, display_name, created_at)| {
-            json!({ "id": id, "user_id": user_id, "display_name": display_name, "created_at": created_at })
+        .map(|(id, user_id, display_name, created_at, key_name)| {
+            json!({ "id": id, "user_id": user_id, "display_name": display_name, "created_at": created_at, "key_name": key_name })
         })
         .collect::<Vec<_>>())))
 }

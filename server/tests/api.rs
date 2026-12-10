@@ -2524,7 +2524,12 @@ struct Agent {
 
 impl Agent {
     async fn new(user: &User, scope: &str) -> Agent {
-        let made = user.post("/me/keys", json!({ "name": format!("{scope} agent"), "scope": scope })).await;
+        Agent::limited(user, scope, &format!("{scope} agent"), None).await
+    }
+
+    /// A key with its own name, limited to `notebook` and the ones inside it when given.
+    async fn limited(user: &User, scope: &str, name: &str, notebook: Option<&str>) -> Agent {
+        let made = user.post("/me/keys", json!({ "name": name, "scope": scope, "notebook_id": notebook })).await;
         let key = made["token"].as_str().unwrap().to_owned();
         assert!(key.starts_with("gnk_"));
         Agent { http: reqwest::Client::new(), base: user.base.clone(), key }
@@ -2734,6 +2739,250 @@ async fn agent_writes_merge_with_live_editing() {
     let alice = login(&server.base, "alice").await;
     let agent = Agent::new(&alice, "read").await;
     assert_eq!(agent.ok(M::GET, &format!("/notes/{id}"), None).await["text"], "Shopping\nmilk\neggs\n");
+}
+
+#[tokio::test]
+async fn add_only_keys_add_and_never_change_what_is_there() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let writer = Agent::new(&alice, "write").await;
+    let adder = Agent::limited(&alice, "add", "Hermes", None).await;
+    use reqwest::Method as M;
+
+    let note = writer.ok(M::POST, "/notes", Some(json!({ "text": "# Log\n\n- first" }))).await;
+    let id = note["id"].as_str().unwrap().to_owned();
+    assert_eq!(adder.ok(M::GET, "/me", None).await["key"]["scope"], "add");
+
+    // It reads, makes notes and appends.
+    assert_eq!(adder.ok(M::GET, &format!("/notes/{id}"), None).await["text"], "# Log\n\n- first");
+    let mine = adder.ok(M::POST, "/notes", Some(json!({ "text": "# Mine" }))).await;
+    assert_eq!(mine["title"], "Mine");
+    let appended = adder.ok(M::POST, &format!("/notes/{id}/append"), Some(json!({ "text": "- second" }))).await;
+    assert_eq!(appended["text"], "# Log\n\n- first\n\n- second", "{appended}");
+    adder.ok(M::POST, "/tasks", Some(json!({ "text": "Call the plumber" }))).await;
+    let file = reqwest::multipart::Part::bytes(vec![b'x'; 10]).file_name("a.txt").mime_str("text/plain").unwrap();
+    let res = adder
+        .http
+        .post(format!("http://{}/api/v1/notes/{id}/attachments", adder.base))
+        .bearer_auth(&adder.key)
+        .multipart(reqwest::multipart::Form::new().part("file", file))
+        .send()
+        .await
+        .unwrap();
+    assert!(res.status().is_success(), "adding a file is adding: {}", res.status());
+
+    // It can't edit, move, rename, trash or make notebooks, however it asks.
+    let before = writer.ok(M::GET, &format!("/notes/{id}"), None).await;
+    let refused = [
+        (M::PATCH, format!("/notes/{id}"), json!({ "text": "# Log\n\n- first\n\n- second\n\n- third" })),
+        (M::PATCH, format!("/notes/{id}"), json!({ "text": "# Rewritten" })),
+        (M::PATCH, format!("/notes/{id}"), json!({ "notebook_id": null })),
+        (M::DELETE, format!("/notes/{id}"), json!({})),
+        (M::POST, "/notebooks".into(), json!({ "name": "New" })),
+    ];
+    for (method, path, body) in refused {
+        let (status, body) = adder.call(method.clone(), &path, Some(body)).await;
+        assert_eq!(status, 403, "{method} {path}: {body}");
+        assert!(body["message"].as_str().unwrap().contains("only add"), "{body}");
+    }
+    let nb = writer.ok(M::POST, "/notebooks", Some(json!({ "name": "Box" }))).await["id"].as_str().unwrap().to_owned();
+    assert_eq!(adder.call(M::PATCH, &format!("/notebooks/{nb}"), Some(json!({ "name": "Renamed" }))).await.0, 403);
+    assert_eq!(writer.ok(M::GET, &format!("/notes/{id}"), None).await["text"], "# Log\n\n- first\n\n- second");
+    assert_ne!(before["text"], Value::Null);
+
+    // The rule itself, under the room's lock: the new text must begin with the old. Only the
+    // append the server builds passes; any other write, even one that "looks" like an append to a
+    // stale base, is refused and writes nothing.
+    let note_uuid = Uuid::parse_str(&id).unwrap();
+    let by = gnotes_server::rooms::ByKey { name: "Hermes", add_only: true };
+    let owner: String = sqlx::query_scalar("SELECT id FROM users WHERE username = 'alice'").fetch_one(&server.state.db).await.unwrap();
+    use gnotes_server::rooms::write_text_by;
+    for rewrite in ["# Rewritten", "# Log\n\n- first", "X# Log\n\n- first\n\n- second"] {
+        let r = write_text_by(&server.state, note_uuid, &owner, Some(&by), None, |_| rewrite.to_owned()).await;
+        assert!(r.is_err(), "{rewrite:?} must be refused");
+    }
+    let stale = appended["version"].as_str().unwrap().to_owned();
+    let r = write_text_by(&server.state, note_uuid, &owner, Some(&by), Some(&stale), |t| format!("{t}\nmore")).await;
+    assert!(r.is_err(), "writing against an older version is refused");
+    let r = write_text_by(&server.state, note_uuid, &owner, Some(&by), None, |t| format!("{t}\nmore")).await;
+    assert_eq!(r.unwrap().text, "# Log\n\n- first\n\n- second\nmore");
+
+    // No WebSocket for any key: that's the only other way into a note's CRDT, and it takes the
+    // app's session, so an Add only key can't send a Loro update that deletes text.
+    let mut req = format!("ws://{}/api/ws", server.base).into_client_request().unwrap();
+    req.headers_mut().insert("authorization", format!("Bearer {}", adder.key).parse().unwrap());
+    let refused = tokio_tungstenite::connect_async(req).await;
+    assert!(
+        matches!(&refused, Err(tokio_tungstenite::tungstenite::Error::Http(r)) if r.status() == 401),
+        "a key must not open the websocket: {:?}",
+        refused.map(|_| ())
+    );
+
+    // History credits the key by name, apart from alice's own edits.
+    let history = alice.get(&format!("/notes/{id}/history")).await;
+    let keyed: Vec<&Value> = history.as_array().unwrap().iter().filter(|v| v["key_name"] == "Hermes").collect();
+    assert_eq!(keyed.len(), 1, "one session entry for the key: {history}");
+    let writers: Vec<&Value> = history.as_array().unwrap().iter().filter(|v| v["key_name"] == "write agent").collect();
+    assert_eq!(writers.len(), 1, "{history}");
+    assert!(history.as_array().unwrap().iter().all(|v| v["user_id"] == json!(owner)));
+    // Revoking keeps the name on its history.
+    let key_id = alice.get("/me/keys").await.as_array().unwrap().iter().find(|k| k["name"] == "Hermes").unwrap()["id"].as_str().unwrap().to_owned();
+    alice.send(M::DELETE, &format!("/me/keys/{key_id}"), json!({})).await;
+    assert!(alice.get(&format!("/notes/{id}/history")).await.as_array().unwrap().iter().any(|v| v["key_name"] == "Hermes"));
+}
+
+#[tokio::test]
+async fn existing_keys_keep_working_after_the_scoped_keys_migration() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    // A key as the old schema stored it: no notebook column value, scope read or write.
+    let owner: String = sqlx::query_scalar("SELECT id FROM users WHERE username = 'alice'").fetch_one(&server.state.db).await.unwrap();
+    for (scope, token) in [("read", "gnk_oldread"), ("write", "gnk_oldwrite")] {
+        sqlx::query("INSERT INTO api_keys (id, user_id, name, scope, token_hash, created_at) VALUES (?, ?, ?, ?, ?, 1)")
+            .bind(format!("id-{scope}"))
+            .bind(&owner)
+            .bind(scope)
+            .bind(scope)
+            .bind(gnotes_server::auth::hash_token(token))
+            .execute(&server.state.db)
+            .await
+            .unwrap();
+    }
+    let new = |key: &str| Agent { http: reqwest::Client::new(), base: server.base.clone(), key: key.into() };
+    let me = new("gnk_oldwrite").ok(reqwest::Method::GET, "/me", None).await;
+    assert_eq!((me["key"]["scope"].clone(), me["key"]["notebook_id"].clone()), (json!("write"), Value::Null));
+    new("gnk_oldwrite").ok(reqwest::Method::POST, "/notes", Some(json!({ "text": "# Hi" }))).await;
+    assert_eq!(new("gnk_oldread").call(reqwest::Method::POST, "/notes", Some(json!({ "text": "x" }))).await.0, 403);
+    let keys = alice.get("/me/keys").await;
+    assert!(keys.as_array().unwrap().iter().all(|k| k["notebook_id"].is_null()), "{keys}");
+}
+
+#[tokio::test]
+async fn keys_limited_to_a_notebook_see_nothing_outside_it() {
+    let _serial = SCRIBE_LOCK.lock().await;
+    gnotes_server::ask::tools_rejected_reset();
+    let (fake_url, _seen) = fake_ai().await;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    auth::create_user(&server.state.db, "root", "", "password123", true).await.unwrap();
+    let root = login(&server.base, "root").await;
+    let alice = user(&server, "alice").await;
+    let writer = Agent::new(&alice, "write").await;
+    use reqwest::Method as M;
+    let make = async |path: &str, body: Value| writer.ok(M::POST, path, Some(body)).await["id"].as_str().unwrap().to_owned();
+
+    let car = make("/notebooks", json!({ "name": "Car" })).await;
+    let parts = make("/notebooks", json!({ "name": "Parts", "parent_id": car })).await;
+    let home = make("/notebooks", json!({ "name": "Home" })).await;
+    let in_car = make("/notes", json!({ "notebook_id": car, "text": "# Oil\nchange the oil soon\n- [ ] Order filter @2026-12-20" })).await;
+    let in_parts = make("/notes", json!({ "notebook_id": parts, "text": "# Brakes\nnew brake pads" })).await;
+    let in_home = make("/notes", json!({ "notebook_id": home, "text": "# Secret\nthe passport number is hidden\n- [ ] Renew passport @2026-12-21" })).await;
+    let loose = make("/notes", json!({ "text": "# Loose\npassport photo" })).await;
+    // A link from a note outside to one inside, and the other way: backlinks are the app's, not a key's.
+    for scope in ["read", "add", "write"] {
+        let key = Agent::limited(&alice, scope, &format!("car {scope}"), Some(&car)).await;
+        let me = key.ok(M::GET, "/me", None).await;
+        assert_eq!(me["key"]["notebook_id"], json!(car));
+
+        // Lists show the notebook and what's in it, with sub-notebooks, and nothing else.
+        let nbs = key.ok(M::GET, "/notebooks", None).await;
+        let mut names: Vec<&str> = nbs.as_array().unwrap().iter().map(|n| n["name"].as_str().unwrap()).collect();
+        names.sort();
+        assert_eq!(names, ["Car", "Parts"], "{scope}: {nbs}");
+        let notes = key.ok(M::GET, "/notes", None).await;
+        // (Earlier keys in this loop have added their own "Default" notes here.)
+        let ids: Vec<&str> = notes.as_array().unwrap().iter().map(|n| n["id"].as_str().unwrap()).collect();
+        assert!(ids.contains(&in_car.as_str()) && ids.contains(&in_parts.as_str()), "{scope}: {notes}");
+        assert!(notes.as_array().unwrap().iter().all(|n| n["notebook_id"] == json!(car) || n["notebook_id"] == json!(parts)), "{scope}: {notes}");
+        // Out of scope is 404, the same as a note that doesn't exist, so existence doesn't leak.
+        let missing = key.call(M::GET, &format!("/notes/{}", gnotes_server::util::new_id()), None).await;
+        for outside in [&in_home, &loose] {
+            let got = key.call(M::GET, &format!("/notes/{outside}"), None).await;
+            assert_eq!(got.0, 404, "{scope}");
+            assert_eq!(got.1, missing.1, "{scope}: out of scope looks like missing");
+        }
+        assert_eq!(key.call(M::GET, &format!("/notes?notebook_id={home}"), None).await.0, 404);
+        assert_eq!(key.ok(M::GET, &format!("/notes/{in_parts}"), None).await["title"], "Brakes");
+
+        // Search finds inside and not outside, even for words only outside has.
+        assert!(key.ok(M::GET, "/search?q=passport", None).await.as_array().unwrap().is_empty(), "{scope}");
+        assert_eq!(key.ok(M::GET, "/search?q=brake", None).await[0]["id"], json!(in_parts));
+        let tasks = key.ok(M::GET, "/tasks", None).await;
+        assert_eq!(tasks.as_array().unwrap().len(), 1, "{scope}: {tasks}");
+        assert_eq!(tasks[0]["note_id"], json!(in_car));
+
+        // Writes: inside works (the default notebook is its own), outside is 404 whatever the verb.
+        if scope == "read" {
+            assert_eq!(key.call(M::POST, "/notes", Some(json!({ "text": "x" }))).await.0, 403);
+            continue;
+        }
+        let made = key.ok(M::POST, "/notes", Some(json!({ "text": "# Default" }))).await;
+        assert_eq!(made["notebook_id"], json!(car), "{scope}");
+        assert_eq!(key.call(M::POST, "/notes", Some(json!({ "notebook_id": home, "text": "x" }))).await.0, 404, "{scope}");
+        assert_eq!(key.call(M::POST, &format!("/notes/{in_home}/append"), Some(json!({ "text": "x" }))).await.0, 404, "{scope}");
+        assert_eq!(key.call(M::POST, &format!("/notes/{loose}/append"), Some(json!({ "text": "x" }))).await.0, 404, "{scope}");
+        assert_eq!(key.call(M::POST, "/tasks", Some(json!({ "text": "x" }))).await.0, 403, "{scope}: tasks go to the top-level Inbox");
+        key.ok(M::POST, &format!("/notes/{in_parts}/append"), Some(json!({ "text": "more pads" }))).await;
+        if scope == "write" {
+            assert_eq!(key.call(M::PATCH, &format!("/notes/{in_home}"), Some(json!({ "text": "x" }))).await.0, 404);
+            assert_eq!(key.call(M::PATCH, &format!("/notes/{in_car}"), Some(json!({ "notebook_id": home }))).await.0, 404, "can't move out");
+            assert_eq!(key.call(M::PATCH, &format!("/notes/{in_car}"), Some(json!({ "notebook_id": null }))).await.0, 404, "can't move to the top");
+            assert_eq!(key.call(M::DELETE, &format!("/notes/{in_home}"), None).await.0, 404);
+            assert_eq!(key.call(M::PATCH, &format!("/notebooks/{home}"), Some(json!({ "name": "x" }))).await.0, 404);
+            assert_eq!(key.call(M::PATCH, &format!("/notebooks/{parts}"), Some(json!({ "parent_id": home }))).await.0, 404);
+            assert_eq!(key.call(M::PATCH, &format!("/notebooks/{car}"), Some(json!({ "parent_id": null }))).await.0, 404, "the limit can't leave itself");
+            let sub = key.ok(M::POST, "/notebooks", Some(json!({ "name": "Tools" }))).await;
+            assert_eq!(sub["parent_id"], json!(car));
+            assert_eq!(key.call(M::POST, "/notebooks", Some(json!({ "name": "Esc", "parent_id": home }))).await.0, 404);
+            key.ok(M::PATCH, &format!("/notes/{in_parts}"), Some(json!({ "notebook_id": car }))).await;
+            key.ok(M::PATCH, &format!("/notes/{in_parts}"), Some(json!({ "notebook_id": parts }))).await;
+        }
+    }
+    // None of the failed attempts changed anything outside.
+    assert_eq!(writer.ok(M::GET, &format!("/notes/{in_home}"), None).await["text"], "# Secret\nthe passport number is hidden\n- [ ] Renew passport @2026-12-21");
+    assert_eq!(writer.ok(M::GET, &format!("/notes/{loose}"), None).await["text"], "# Loose\npassport photo");
+
+    // Search by meaning follows the limit too.
+    let saved = root.send(M::PUT, "/admin/settings/embed", json!({ "url": fake_url, "model": "fake-embed", "key": "k" })).await;
+    assert!(saved.status().is_success());
+    let key = Agent::limited(&alice, "read", "car meaning", Some(&car)).await;
+    let all = writer;
+    let mut settled = false;
+    for _ in 0..150 {
+        let outside = all.ok(M::GET, "/search?q=passport&mode=meaning", None).await;
+        if outside.as_array().unwrap().iter().any(|h| h["id"] == json!(in_home)) {
+            settled = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(settled, "the embeddings never caught up");
+    let hits = key.ok(M::GET, "/search?q=passport&mode=meaning", None).await;
+    assert!(hits.as_array().unwrap().iter().all(|h| h["id"] != json!(in_home) && h["id"] != json!(loose)), "{hits}");
+
+    // The app's own routes (backlinks, Ask, the tree) don't take a key at all.
+    for (method, path) in [
+        (M::GET, format!("/notes/{in_car}/backlinks")),
+        (M::POST, "/ask".to_owned()),
+        (M::GET, "/tree".to_owned()),
+        (M::GET, "/search?q=passport".to_owned()),
+        (M::GET, "/search/meaning?q=passport".to_owned()),
+    ] {
+        let res = reqwest::Client::new().request(method.clone(), format!("http://{}/api{path}", server.base)).bearer_auth(&key.key).send().await.unwrap();
+        assert_eq!(res.status(), 401, "{method} {path} must not take a key");
+    }
+
+    // A trashed notebook leaves its key seeing nothing, not everything.
+    alice.send(M::DELETE, &format!("/notebooks/{car}"), json!({})).await;
+    assert!(key.ok(M::GET, "/notes", None).await.as_array().unwrap().is_empty());
+    assert_eq!(key.call(M::GET, &format!("/notes/{in_car}"), None).await.0, 404);
+
+    // A notebook you can't see can't be a key's limit.
+    let bob = user(&server, "bob").await;
+    let made = bob.send(M::POST, "/me/keys", json!({ "name": "x", "scope": "read", "notebook_id": home })).await;
+    assert_eq!(made.status(), 404);
 }
 
 async fn tasks(user: &User) -> Vec<Value> {

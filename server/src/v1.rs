@@ -21,7 +21,7 @@ use crate::{
     attachments::{clean_filename, store_file},
     error::{ApiResult, AppError},
     perms::{Role, note_role},
-    rooms::{read_text, write_text},
+    rooms::{ByKey, read_text, write_text_by},
     search::{SearchResult, by_words},
     semantic::by_meaning,
     tasks,
@@ -34,6 +34,8 @@ const MAX_TEXT: usize = 1_000_000;
 const DEFAULT_LIMIT: usize = 100;
 const MAX_LIMIT: usize = 1000;
 const MAX_SEARCH: usize = 50;
+/// How many hits a notebook-limited key's search looks through before dropping those outside.
+const SCOPED_SEARCH: usize = 500;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -115,14 +117,17 @@ struct UserInfo {
 #[derive(Serialize)]
 struct KeyInfo {
     name: String,
+    /// `read`, `add` (also makes notes and adds to the end of them, never edits) or `write`.
     scope: Scope,
+    /// The notebook, and the ones inside it, the key is limited to; `null` for all notes.
+    notebook_id: Option<String>,
 }
 
 /// `GET /v1/me`: who the key acts as, and what it may do.
 async fn me(key: KeyUser) -> Json<Me> {
     Json(Me {
         user: UserInfo { id: key.user.id, username: key.user.username, display_name: key.user.display_name },
-        key: KeyInfo { name: key.key_name, scope: key.scope },
+        key: KeyInfo { name: key.key_name, scope: key.scope, notebook_id: key.notebook_id },
     })
 }
 
@@ -142,10 +147,10 @@ struct Notebook {
 /// `GET /v1/notebooks`: every notebook you can see, yours and shared with you, A–Z.
 async fn list_notebooks(State(state): State<AppState>, key: KeyUser) -> ApiResult<Json<Vec<Notebook>>> {
     let tree = load_tree(&state, &key.user).await?;
-    let ids: std::collections::HashSet<&str> = tree.notebooks.iter().map(|nb| nb.id.as_str()).collect();
-    let notebooks = tree
-        .notebooks
-        .iter()
+    let visible: Vec<_> = tree.notebooks.iter().filter(|nb| key.allows_notebook(Some(&nb.id))).collect();
+    let ids: std::collections::HashSet<&str> = visible.iter().map(|nb| nb.id.as_str()).collect();
+    let notebooks = visible
+        .into_iter()
         .map(|nb| Notebook {
             id: nb.id.clone(),
             parent_id: nb.parent_id.clone().filter(|p| ids.contains(p.as_str())),
@@ -168,7 +173,13 @@ struct NewNotebook {
 
 /// `POST /v1/notebooks`: makes a notebook, at the top level or inside `parent_id`.
 async fn create_notebook(State(state): State<AppState>, key: KeyUser, Body(body): Body<NewNotebook>) -> ApiResult<Json<Notebook>> {
-    let id = add_notebook(&state, &key.user.id, &body.name, body.parent_id.as_deref()).await?;
+    key.require_full()?;
+    // A limited key makes notebooks inside its own; with no parent given, directly in it.
+    let parent = body.parent_id.as_deref().or(key.notebook_id.as_deref());
+    if key.notebooks.is_some() {
+        key.check_notebook(parent)?;
+    }
+    let id = add_notebook(&state, &key.user.id, &body.name, parent).await?;
     load_notebook(&state, &key.user, &id).await
 }
 
@@ -188,7 +199,12 @@ async fn update_notebook(
     Path(id): Path<String>,
     Body(body): Body<NotebookPatch>,
 ) -> ApiResult<Json<Notebook>> {
+    key.require_full()?;
     let id = parse_id(&id).ok_or(AppError::NotFound)?;
+    key.check_notebook(Some(&id))?;
+    if let Some(target) = &body.parent_id {
+        key.check_notebook(target.as_deref())?;
+    }
     if body.name.is_none() && body.parent_id.is_none() {
         return Err(AppError::BadRequest("Send name, parent_id or both".into()));
     }
@@ -238,10 +254,14 @@ struct NotesQuery {
 /// `GET /v1/notes`: notes you can see, most recently changed first.
 async fn list_notes(State(state): State<AppState>, key: KeyUser, Query(q): Query<NotesQuery>) -> ApiResult<Json<Vec<NoteSummary>>> {
     let limit = q.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+    if q.notebook_id.is_some() {
+        key.check_notebook(q.notebook_id.as_deref())?;
+    }
     let tree = load_tree(&state, &key.user).await?;
     let notes = tree
         .notes
         .iter()
+        .filter(|n| key.allows_notebook(n.notebook_id.as_deref()))
         .filter(|n| q.notebook_id.is_none() || n.notebook_id == q.notebook_id)
         .take(limit)
         .map(|n| NoteSummary {
@@ -303,6 +323,7 @@ async fn require_editor(state: &AppState, user: &str, id: &str) -> ApiResult<()>
 /// `GET /v1/notes/:id`: a note and its text.
 async fn get_note(State(state): State<AppState>, key: KeyUser, Path(id): Path<String>) -> ApiResult<Json<Note>> {
     let id = parse_id(&id).ok_or(AppError::NotFound)?;
+    key.check_note(&state, &id).await?;
     Ok(Json(load_note(&state, &key.user.id, &id).await?))
 }
 
@@ -318,10 +339,15 @@ struct NewNote {
 /// `POST /v1/notes`: makes a note, at the top level or in `notebook_id`, with `text`.
 async fn create_note(State(state): State<AppState>, key: KeyUser, Body(body): Body<NewNote>) -> ApiResult<Json<Note>> {
     check_text(&body.text)?;
+    // A limited key makes notes in its notebook, by default and only.
+    let notebook = body.notebook_id.as_deref().or(key.notebook_id.as_deref());
+    if key.notebooks.is_some() {
+        key.check_notebook(notebook)?;
+    }
     let id = new_id();
-    add_note(&state, &key.user.id, &id, body.notebook_id.as_deref()).await?;
+    add_note(&state, &key.user.id, &id, notebook).await?;
     if !body.text.is_empty() {
-        write_text(&state, note_id(&id)?, &key.user.id, None, |_| body.text).await?;
+        write_text_by(&state, note_id(&id)?, &key.user.id, Some(&by(&key)), None, |_| body.text).await?;
     }
     Ok(Json(load_note(&state, &key.user.id, &id).await?))
 }
@@ -347,6 +373,11 @@ async fn update_note(
     Body(body): Body<NotePatch>,
 ) -> ApiResult<Json<Note>> {
     let id = parse_id(&id).ok_or(AppError::NotFound)?;
+    key.check_note(&state, &id).await?;
+    if let Some(target) = &body.notebook_id {
+        key.check_notebook(target.as_deref())?;
+    }
+    key.require_full()?;
     if body.text.is_none() && body.notebook_id.is_none() {
         return Err(AppError::BadRequest("Send text, notebook_id or both".into()));
     }
@@ -356,7 +387,7 @@ async fn update_note(
     require_editor(&state, &key.user.id, &id).await?;
     if let Some(text) = body.text {
         check_text(&text)?;
-        write_text(&state, note_id(&id)?, &key.user.id, body.version.as_deref(), |_| text).await?;
+        write_text_by(&state, note_id(&id)?, &key.user.id, Some(&by(&key)), body.version.as_deref(), |_| text).await?;
     }
     if let Some(target) = body.notebook_id {
         move_note(&state, &key.user.id, &id, target.as_deref()).await?;
@@ -377,9 +408,10 @@ async fn append(State(state): State<AppState>, key: KeyUser, Path(id): Path<Stri
     if body.text.trim().is_empty() {
         return Err(AppError::BadRequest("Send some text to append".into()));
     }
+    key.check_note(&state, &id).await?;
     require_editor(&state, &key.user.id, &id).await?;
     let mut too_long = false;
-    write_text(&state, note_id(&id)?, &key.user.id, None, |current| {
+    write_text_by(&state, note_id(&id)?, &key.user.id, Some(&by(&key)), None, |current| {
         let gap = if current.is_empty() || current.ends_with("\n\n") {
             ""
         } else if current.ends_with('\n') {
@@ -416,6 +448,7 @@ async fn attach_file(
 ) -> ApiResult<Json<Attached>> {
     let bad = |m: &str| AppError::BadRequest(m.into());
     let id = parse_id(&id).ok_or(AppError::NotFound)?;
+    key.check_note(&state, &id).await?;
     require_editor(&state, &key.user.id, &id).await?;
     let mut file = None;
     while let Some(field) = form.next_field().await.map_err(|e| bad(&e.body_text()))? {
@@ -443,7 +476,9 @@ async fn attach_file(
 
 /// `DELETE /v1/notes/:id`: moves a note you own to the trash, where it can be restored for 30 days.
 async fn delete_note(State(state): State<AppState>, key: KeyUser, Path(id): Path<String>) -> ApiResult<Json<serde_json::Value>> {
+    key.require_full()?;
     let id = parse_id(&id).ok_or(AppError::NotFound)?;
+    key.check_note(&state, &id).await?;
     trash_note(&state, &key.user.id, &id).await?;
     Ok(Json(serde_json::json!({ "ok": true })))
 }
@@ -478,12 +513,25 @@ struct Hit {
 /// `GET /v1/search?q=`: notes you can see that match, best first.
 async fn search(State(state): State<AppState>, key: KeyUser, Query(q): Query<SearchQuery>) -> ApiResult<Json<Vec<Hit>>> {
     let limit = q.limit.unwrap_or(20).clamp(1, MAX_SEARCH);
-    let found: Vec<SearchResult> = match q.mode {
-        Mode::Words => by_words(&state, &key.user.id, &q.q, limit as i64).await?,
-        Mode::Meaning => by_meaning(&state, &key.user.id, &q.q, limit)
+    // A limited key asks for more than `limit` and drops what's outside its notebook, so its
+    // best hits aren't crowded out by notes it may not see.
+    let ask = if key.notebooks.is_some() { SCOPED_SEARCH } else { limit };
+    let mut found: Vec<SearchResult> = match q.mode {
+        Mode::Words => by_words(&state, &key.user.id, &q.q, ask as i64).await?,
+        Mode::Meaning => by_meaning(&state, &key.user.id, &q.q, ask)
             .await?
             .ok_or_else(|| AppError::Conflict("Search by meaning isn't set up on this server".into()))?,
     };
+    if key.notebooks.is_some() {
+        let mut kept = Vec::new();
+        for r in found {
+            if key.check_note(&state, &r.note).await.is_ok() {
+                kept.push(r);
+            }
+        }
+        kept.truncate(limit);
+        found = kept;
+    }
     let hits = found
         .into_iter()
         .map(|r| Hit {
@@ -533,6 +581,7 @@ async fn list_tasks(State(state): State<AppState>, key: KeyUser, Query(q): Query
     Ok(Json(
         found
             .into_iter()
+            .filter(|t| key.allows_notebook(t.notebook.as_deref()))
             .map(|t| Task {
                 note_id: t.note,
                 note_title: t.title,
@@ -560,6 +609,16 @@ struct NewTask {
 
 /// `POST /v1/tasks {text, due?, time?, repeat?}`: adds a task to the end of your Inbox note, making it if needed.
 async fn add_task(State(state): State<AppState>, key: KeyUser, Body(body): Body<NewTask>) -> ApiResult<Json<Note>> {
+    if key.notebooks.is_some() {
+        return Err(AppError::NotAllowed(
+            "This key is limited to one notebook, and tasks go to your top-level Inbox; add the line to a note there with append".into(),
+        ));
+    }
     let id = tasks::add_when(&state, &key.user.id, &body.text, body.due.as_deref(), body.time.as_deref(), body.repeat.as_deref()).await?;
     Ok(Json(load_note(&state, &key.user.id, &id).await?))
+}
+
+/// How an API key's writes are recorded and limited, for `write_text_by`.
+fn by(key: &KeyUser) -> ByKey<'_> {
+    ByKey { name: &key.key_name, add_only: key.scope == Scope::Add }
 }

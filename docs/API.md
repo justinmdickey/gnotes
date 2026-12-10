@@ -7,7 +7,10 @@ Let an agent or script find, read and write notes as you. Everything is JSON und
 In the app, open **Account → API Keys → New API Key**. Pick:
 
 - **Read only**: search and read notes. Any request other than `GET` is refused.
+- **Add only**: also make notes and add to the end of a note (`POST /notes`, `append`, attachments, `POST /tasks`). It can never edit existing text, move, rename, trash or delete; those answer `403`.
 - **Read and write**: also make, change, move and trash notes.
+
+A key can also be limited to **one notebook**. It then works in that notebook and the notebooks inside it, and sees nothing else (see "Limiting a key to a notebook").
 
 The key (`gnk_…`) is shown once. Send it with every request:
 
@@ -19,11 +22,31 @@ curl -H "Authorization: Bearer $KEY" $GNOTES/api/v1/me
 
 A key acts as you: it sees what you see, including notes and notebooks shared with you, with your role on each. Revoke it in the same place; it stops working at once. Keys can't reach your account, sharing or admin settings.
 
+## Add only keys
+
+An Add only key is for agents you trust to write down things but not to rewrite your notes. The server enforces it, not the client:
+
+- Only `GET` and `POST` get through; `PATCH` and `DELETE` are `403` before anything else runs. `POST /notebooks` is refused too, so a key can't make notebooks.
+- `append` is the only way it changes a note's text. The new text must start with the text the note holds at that moment, checked under the note's lock, so nothing already written is removed or altered. Two agents appending at once both land, one after the other.
+- Keys never use the live (WebSocket) connection, the only other way into a note's text. It takes the app's own login, and a key is refused there with `401`. So there is no way to send an edit that changes or removes existing text.
+
+## Limiting a key to a notebook
+
+Pick a notebook when you make the key. The key then covers that notebook **and the notebooks inside it**, as they are now (a notebook added inside later is covered too).
+
+- `GET /notebooks`, `/notes`, `/search` (both modes) and `/tasks` list only what's inside. Notes at the top level, in other notebooks, or only reachable by a share outside the limit are left out.
+- Any id outside the limit answers `404`, the same as one that doesn't exist, so a key can't learn what else is there. This holds for reading, writing, moving to a notebook outside, and `notebook_id` in a query.
+- `POST /notes` and `POST /notebooks` without a notebook make it directly in the key's notebook. `POST /tasks` (your top-level Inbox) answers `403` for a limited key; use `append` on a note instead.
+- If the notebook is trashed or deleted, the key sees nothing; it never becomes unlimited.
+- You can only limit a key to a notebook you can see.
+
+Edits a key makes show in the note's History as "Added by agent key '<name>'", apart from your own, and stay labelled after the key is revoked.
+
 ## Endpoints
 
 | Method and path | Does |
 | --- | --- |
-| `GET /me` | Who the key acts as, and its scope |
+| `GET /me` | Who the key acts as, and its key: `name`, `scope` (`read`, `add` or `write`) and `notebook_id` (`null` for all notes) |
 | `GET /notebooks` | Notebooks you can see, A–Z |
 | `POST /notebooks` | Make a notebook: `{ "name", "parent_id"? }` |
 | `PATCH /notebooks/{id}` | Rename a notebook, move it, or both: `{ "name"?, "parent_id"? }` |
@@ -130,8 +153,8 @@ Errors have a status and a JSON body saying what went wrong:
 | --- | --- |
 | 400 | The request is wrong: a missing or unknown field, or a `version` this note never had |
 | 401 | No key, or a wrong or revoked one |
-| 403 | Not allowed: a read-only key writing, or a note you can only view |
-| 404 | No such note or notebook, or you can't see it |
+| 403 | Not allowed: a read-only key writing, an Add only key changing or deleting, or a note you can only view |
+| 404 | No such note or notebook, or you can't see it (or it's outside the notebook the key is limited to) |
 | 409 | Can't right now, e.g. search by meaning isn't set up |
 
 ## Details
