@@ -912,14 +912,14 @@ impl ViewPage {
         col.append(&gtk::Label::builder().label(&title).xalign(0.0).wrap(true).css_classes(["heading"]).build());
         let mut meta: Vec<String> = Vec::new();
         let pills = gtk::FlowBox::builder().selection_mode(gtk::SelectionMode::None).column_spacing(6).row_spacing(6).max_children_per_line(30).halign(gtk::Align::Start).build();
-        let mut pill_count = 0;
-        let mut add_pill = |text: &str, class: &str| {
+        let pill_count = Cell::new(0);
+        let add_pill = |text: &str, class: &str| {
             let l = gtk::Label::builder().label(text).css_classes(["status-pill", class]).halign(gtk::Align::Start).build();
             pills.append(&l);
             if let Some(p) = l.parent() {
                 p.set_halign(gtk::Align::Start);
             }
-            pill_count += 1;
+            pill_count.set(pill_count.get() + 1);
         };
         let layout = self.layout.borrow().clone();
         for cid in layout.map(|l| l.columns).unwrap_or_default() {
@@ -940,6 +940,15 @@ impl ViewPage {
             match (kind, class) {
                 (_, Some(c)) if c.starts_with("pill-") => add_pill(&text, c),
                 (Some("rating"), _) => add_pill(&text, "pill-plain"),
+                (Some("rating"), _) => {
+                    // Bare stars, like the web.
+                    let l = gtk::Label::builder().label(&text).css_classes(["stars-cell"]).halign(gtk::Align::Start).build();
+                    pills.append(&l);
+                    if let Some(p) = l.parent() {
+                        p.set_halign(gtk::Align::Start);
+                    }
+                    pill_count.set(pill_count.get() + 1);
+                }
                 (Some("number"), _) => {
                     let name = self.all_columns().into_iter().find(|(i, _)| *i == cid).map(|(_, n)| n).unwrap_or_default();
                     meta.push(format!("\u{1}{name} {text}"));
@@ -953,7 +962,7 @@ impl ViewPage {
         if !line.is_empty() {
             col.append(&gtk::Label::builder().label(line.join(" · ")).xalign(0.0).wrap(true).css_classes(["dim-label"]).build());
         }
-        if pill_count > 0 {
+        if pill_count.get() > 0 {
             col.append(&pills);
         }
         let row = gtk::ListBoxRow::builder().activatable(true).child(&col).build();
