@@ -35,6 +35,31 @@ object SearchLogic {
         return merged.withIndex().sortedWith(compareBy({ rank(it.value) }, { it.index })).map { it.value }
     }
 
+    private val MARKUP = listOf(
+        Regex("(?<![^\\s])[-*+]\\s\\[[ ]]\\s") to "\u2610 ",
+        Regex("(?<![^\\s])[-*+]\\s\\[[xX]]\\s") to "\u2611 ",
+        Regex("(?<![^\\s])[-*+]\\s") to "",
+        Regex("(?<![^\\s])#{1,6}\\s") to "",
+        Regex("(?<![^\\s])>\\s") to "",
+        Regex("\\]\\([^)\\s]*\\)") to "",
+        Regex("!?\\[(?=[^\\]\\n]*]\\()|\\[\\[|]]|\\*\\*|__|~~|`") to "",
+    )
+
+    /** [text] with its Markdown taken out (list marks, boxes become ☐/☑, headings, bold, code, links down to their words); [hits] move with it. */
+    fun plain(text: String, hits: List<IntRange>): Pair<String, List<IntRange>> {
+        val edits = ArrayList<Triple<Int, Int, String>>()
+        for ((re, rep) in MARKUP) for (m in re.findAll(text)) {
+            if (edits.none { it.first < m.range.last + 1 && m.range.first < it.second }) edits += Triple(m.range.first, m.range.last + 1, rep)
+        }
+        edits.sortBy { it.first }
+        val sb = StringBuilder(); val map = IntArray(text.length + 1)
+        var at = 0
+        fun copyTo(end: Int) { while (at < end) { map[at] = sb.length; sb.append(text[at]); at++ } }
+        for ((a, b, rep) in edits) { copyTo(a); for (i in a until b) map[i] = sb.length; sb.append(rep); at = b }
+        copyTo(text.length); map[text.length] = sb.length
+        return sb.toString() to hits.mapNotNull { h -> val x = map[h.first]; val y = map[(h.last + 1).coerceAtMost(text.length)]; if (y > x) x until y else null }
+    }
+
     /** Snippet parts as plain text with hit ranges, for styling: `(text, ranges)`. */
     fun flatten(parts: List<SnippetPart>): Pair<String, List<IntRange>> {
         val sb = StringBuilder(); val hits = mutableListOf<IntRange>()

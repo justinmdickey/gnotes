@@ -36,4 +36,12 @@ class SearchLogicTest {
         val w = listOf(SearchResult("1", "One"), SearchResult("2", "Two"))
         assertEquals(listOf("1", "2"), SearchLogic.combine("zz", w, emptyList()).map { it.note })
     }
+
+    @Test fun plainTakesMarkdownOutAndKeepsTheHits() {
+        val t = "- [ ] buy brackets - [x] sand the **boards** see [the shelf guide](https://e.com/a) `code` ## Head"
+        val h = listOf(t.indexOf("shelf").let { it until it + 5 })
+        val (out, hits) = SearchLogic.plain(t, h)
+        assertEquals("\u2610 buy brackets \u2611 sand the boards see the shelf guide code Head", out)
+        assertEquals("shelf", out.substring(hits[0].first, hits[0].last + 1))
+    }
 }

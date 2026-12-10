@@ -90,7 +90,7 @@ fun SearchScreen(container: AppContainer, selectedNote: String? = null, asTab: B
 @Composable
 private fun ResultRow(r: SearchResult, notebook: String, selected: Boolean, onClick: () -> Unit) {
     val title = TreeLogic.displayTitle(r.title)
-    val (raw, hits) = SearchLogic.flatten(r.snippet)
+    val (raw, hits) = SearchLogic.flatten(r.snippet).let { SearchLogic.plain(it.first, it.second) }
     // A snippet that is just the title again says nothing.
     val repeat = raw.trim().trimStart('#', ' ').equals(title.trim(), ignoreCase = true)
     val fg = Gnotes.colors.fg
