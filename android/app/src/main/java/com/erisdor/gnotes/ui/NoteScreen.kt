@@ -138,7 +138,10 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     val dim = Gnotes.colors.dimFg
     val accent = Gnotes.colors.accent
     var mdMode by remember(vm.noteId) { mutableStateOf(vm.container.ui.openInMarkdown.value) }
-    val rich = remember(dim, accent) { RichStyle(dim, accent) }
+    val nc = Gnotes.colors
+    val dueLabel = remember { { d: String -> "\u202F" + com.erisdor.gnotes.data.TasksLogic.writtenLabel(d, LocalDate.now()).text + "\u202F" } }
+    val rich = remember(nc) { RichStyle(nc, dueLabel) }
+    val richModel = remember(value.text) { com.erisdor.gnotes.data.RichText.build(value.text, dueLabel) }
     val style = remember(dim, accent) { MarkdownStyle(dim, accent) }
     var linkDialog by remember { mutableStateOf(false) }
     // The "/" menu: closed by tapping the text or an item; reopens for the next slash.
@@ -267,7 +270,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                     textStyle = MdType.body.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(Gnotes.colors.accentBg),
                     visualTransformation = if (mdMode) style else rich,
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 240.dp).padding(horizontal = GUTTER, vertical = 12.dp).focusRequester(focus)
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 240.dp).padding(horizontal = GUTTER, vertical = 12.dp).then(if (mdMode) Modifier else Modifier.noteMarks({ layout }, richModel, nc)).focusRequester(focus)
                         .pointerInput(st.canEdit, mdMode) {
                             // A tap on a checkbox ticks it. Watched without consuming, so the cursor and the keyboard behave as usual.
                             awaitEachGesture {
@@ -277,7 +280,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                                 slashDismissed = com.erisdor.gnotes.data.SlashMenu.query(value.text, value.selection.start)?.from ?: -1
                                 val at = layout?.getOffsetForPosition(up.position) ?: return@awaitEachGesture
                                 val off = if (mdMode) com.erisdor.gnotes.data.CollapseMap.of(value.text).toOriginal(at)
-                                    else com.erisdor.gnotes.data.RichText.build(value.text).let { m -> m.boxAt(at)?.let { it.box + 1 } ?: m.toOriginal(at) }
+                                    else com.erisdor.gnotes.data.RichText.build(value.text, dueLabel).let { m -> m.boxAt(at)?.let { it.box + 1 } ?: m.toOriginal(at) }
                                 val e = MarkdownEdit.toggleCheckboxAt(value.text, off) ?: return@awaitEachGesture
                                 value = TextFieldValue(e.text, value.selection)
                                 vm.editor.edit(e.text)

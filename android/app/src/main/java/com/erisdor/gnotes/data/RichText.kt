@@ -7,7 +7,7 @@ package com.erisdor.gnotes.data
  * through as plain text. Pure Kotlin, tested without a device (see RichTextTest, which holds the round-trip samples).
  */
 object RichText {
-    enum class Kind { Bold, Italic, Strike, Code, Link, Wiki, Tag, Due, Heading, Title, Quote, Done, Dim, Mono, CodeBlock, Table }
+    enum class Kind { Bold, Italic, Strike, Code, Link, Wiki, Tag, Due, Heading, Title, Quote, Done, Dim, Mono, CodeBlock, Table, Bar, Rule, Number }
 
     /** A style over the *display* string. [level] is the heading level. */
     data class Span(val start: Int, val end: Int, val kind: Kind, val level: Int = 0)
@@ -138,7 +138,7 @@ object RichText {
             val from = b.sb.length
             when {
                 i <= fmEnd -> { b.copy(ls, le); b.span(from, Kind.Mono); b.span(from, Kind.Dim) }
-                kindOf[i] == 1 -> { b.copy(ls, le); b.span(from, Kind.Mono); b.span(from, Kind.Dim) }
+                kindOf[i] == 1 -> { b.copy(ls, le); b.span(from, Kind.Mono); b.span(from, Kind.Dim); b.span(from, Kind.CodeBlock) }
                 kindOf[i] == 2 -> { b.copy(ls, le); b.span(from, Kind.CodeBlock) }
                 kindOf[i] == 3 -> {
                     val t = tableAt.getValue(i); val z = tableEndLine.getValue(i)
@@ -180,14 +180,14 @@ object RichText {
             b.span(from, Kind.Heading, h.groupValues[1].length)
             return
         }
-        if (RULE.matches(text) && index > 0) { b.replace(ls, le, RULE_GLYPH.repeat(24)); b.span(b.sb.length - 24, Kind.Dim); return }
+        if (RULE.matches(text) && index > 0) { b.replace(ls, le, RULE_GLYPH.repeat(24)); b.span(b.sb.length - 24, Kind.Rule); return }
         val q = QUOTE.find(text)
         if (q != null) {
             val ms = ls + q.groupValues[1].length; val me = ls + q.value.length
             b.copy(ls, ms)
             b.blockMarks += ms until me
             b.replace(ms, me, BAR + " ")
-            b.span(b.sb.length - 2, Kind.Dim)
+            b.span(b.sb.length - 2, Kind.Bar)
             val from = b.sb.length
             inline(b, src, me, le, due)
             b.span(from, Kind.Quote)
@@ -216,7 +216,7 @@ object RichText {
                 val contentStart = ls + m.groups[6]!!.range.first
                 val from = b.sb.length
                 b.copy(ms, contentStart)
-                b.span(from, Kind.Dim)
+                b.span(from, Kind.Number)
                 inline(b, src, contentStart, le, due)
             } else {
                 val contentStart = ls + m.groups[6]!!.range.first
