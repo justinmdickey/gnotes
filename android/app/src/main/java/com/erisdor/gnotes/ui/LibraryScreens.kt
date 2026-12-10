@@ -49,14 +49,14 @@ fun TrashScreen(container: AppContainer) {
     var items by remember { mutableStateOf<List<TrashItem>?>(null) }
     var confirm by remember { mutableStateOf<TrashItem?>(null) }
     var confirmEmpty by remember { mutableStateOf(false) }
-    suspend fun load() { try { items = container.tree.read { api, s -> api.trash(s) } } catch (e: GnotesException) { toast.show(e.message ?: "Couldn't load the trash.", null, null); if (items == null) items = emptyList() } }
+    suspend fun load() { try { items = container.tree.read { api, s -> api.trash(s) } } catch (e: GnotesException) { toast.show(e.message ?: "Couldn't load the trash", null, null); if (items == null) items = emptyList() } }
     LaunchedEffect(Unit) { load() }
     val now = remember { System.currentTimeMillis() }
-    SimpleScreen("Trash", actions = { if (!items.isNullOrEmpty()) TextButton(onClick = { confirmEmpty = true }) { Text("Empty", color = Gnotes.colors.destructive) } }) {
+    SimpleScreen("Trash", actions = { if (!items.isNullOrEmpty()) TextButton(onClick = { confirmEmpty = true }) { Text("Empty trash", color = Gnotes.colors.destructive) } }) {
         val list = items
         when {
             list == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-            list.isEmpty() -> EmptyState("Trash is empty", "Deleted notes and notebooks wait here for 30 days.", GIcon["trash"])
+            list.isEmpty() -> EmptyState("Trash is empty", "Deleted notes and notebooks stay here for 30 days.", GIcon["trash"])
             else -> LazyColumn {
                 items(list, key = { it.resourceType + it.id }) { t ->
                     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -65,7 +65,7 @@ fun TrashScreen(container: AppContainer) {
                             Text(TreeLogic.displayTitle(t.name), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(TrashLogic.label(t.purgeAt, now), color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall)
                         }
-                        TextButton(onClick = { scope.launch { try { container.tree.change { api, s -> api.restore(s, t.resourceType, t.id) }; toast.show("Restored", null, null); load() } catch (e: GnotesException) { toast.show(e.message ?: "Couldn't restore.", null, null) } } }) { Text("Restore") }
+                        TextButton(onClick = { scope.launch { try { container.tree.change { api, s -> api.restore(s, t.resourceType, t.id) }; toast.show("“${TreeLogic.displayTitle(t.name)}” restored", null, null); load() } catch (e: GnotesException) { toast.show(e.message ?: "Couldn't restore that", null, null) } } }) { Text("Restore") }
                         IconButton(onClick = { confirm = t }) { GIconView("trash", tint = Gnotes.colors.destructive, desc = "Delete forever") }
                     }
                 }
@@ -74,14 +74,14 @@ fun TrashScreen(container: AppContainer) {
     }
     confirm?.let { t ->
         AlertDialog(
-            onDismissRequest = { confirm = null }, title = { Text("Delete forever?") }, text = { Text("“${TreeLogic.displayTitle(t.name)}” can't be brought back.") },
-            confirmButton = { TextButton(onClick = { confirm = null; scope.launch { try { container.tree.read { api, s -> api.deleteForever(s, t.resourceType, t.id) }; load() } catch (e: GnotesException) { toast.show(e.message ?: "Couldn't delete.", null, null) } } }) { Text("Delete", color = Gnotes.colors.destructive) } },
+            onDismissRequest = { confirm = null }, title = { Text("Delete “${TreeLogic.displayTitle(t.name)}” forever?") }, text = { Text("It can't be restored.") },
+            confirmButton = { TextButton(onClick = { confirm = null; scope.launch { try { container.tree.read { api, s -> api.deleteForever(s, t.resourceType, t.id) }; toast.show("“${TreeLogic.displayTitle(t.name)}” deleted forever", null, null); load() } catch (e: GnotesException) { toast.show(e.message ?: "Couldn't delete that", null, null) } } }) { Text("Delete forever", color = Gnotes.colors.destructive) } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
         )
     }
     if (confirmEmpty) AlertDialog(
-        onDismissRequest = { confirmEmpty = false }, title = { Text("Empty the trash?") }, text = { Text("Everything in it is deleted for good.") },
-        confirmButton = { TextButton(onClick = { confirmEmpty = false; scope.launch { try { container.tree.read { api, s -> api.emptyTrash(s) }; load() } catch (e: GnotesException) { toast.show(e.message ?: "Couldn't empty the trash.", null, null) } } }) { Text("Empty", color = Gnotes.colors.destructive) } },
+        onDismissRequest = { confirmEmpty = false }, title = { Text("Empty trash?") }, text = { Text("All ${items?.size ?: 0} items in the trash will be deleted forever. This can't be undone.") },
+        confirmButton = { TextButton(onClick = { confirmEmpty = false; scope.launch { try { container.tree.read { api, s -> api.emptyTrash(s) }; toast.show("Trash emptied", null, null); load() } catch (e: GnotesException) { toast.show(e.message ?: "Couldn't empty the trash", null, null) } } }) { Text("Empty trash", color = Gnotes.colors.destructive) } },
         dismissButton = { TextButton(onClick = { confirmEmpty = false }) { Text("Cancel") } },
     )
 }
@@ -95,7 +95,7 @@ fun TagsScreen(container: AppContainer) {
         val list = tags
         when {
             list == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-            list.isEmpty() -> EmptyState("No tags yet", "Type #something in a note to tag it.", GIcon["tag"])
+            list.isEmpty() -> EmptyState("No tags yet", "Write #something in a note and it shows up here with its notes.", GIcon["tag"])
             else -> LazyColumn {
                 items(list, key = { it.tag }) { t ->
                     Row(Modifier.fillMaxWidth().clickable { nav.go(Routes.tag(t.tag)) }.heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -118,7 +118,7 @@ fun TagNotesScreen(container: AppContainer, tag: String, selectedNote: String?) 
         val list = notes
         when {
             list == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-            list.isEmpty() -> EmptyState("Nothing tagged #$tag", "Notes with this tag show up here.", GIcon["tag"])
+            list.isEmpty() -> EmptyState("No notes", "No note you can see holds #$tag.", GIcon["tag"])
             else -> LazyColumn {
                 items(list, key = { it.id }) { n ->
                     Row(Modifier.fillMaxWidth().clickable { nav.openNote(n.id) }.heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {

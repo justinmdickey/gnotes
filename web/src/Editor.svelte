@@ -148,10 +148,11 @@
   });
   const noteType = $derived(typeById(propState.props.type_id));
   const gridOn = $derived(!!noteType && !noteType.deleted);
-  // Where the properties live. A pane at least 1100px wide has room for a 280px panel beside the
-  // note; narrower, a one-line summary above the title opens the grid inline, remembered per device.
+  // Where the properties live. A pane at least 1040px wide has room for the text's column and a
+  // 340px panel beside it, which names the type and holds its properties; narrower, the type chip
+  // and a one-line summary above the title open the grid inline, remembered per device.
   let paneW = $state(0);
-  const wide = $derived(paneW >= 1100);
+  const wide = $derived(paneW >= 1040);
   const OPEN_KEY = "gnotes.props-open";
   let propsOpen = $state(false);
   try {
@@ -975,7 +976,7 @@
             <Icon name={place.icon} size={14} /><span>{place.label}</span><Icon name="next" size={12} />
           </button>
           {/if}
-          {#if loaded && !lost}
+          {#if loaded && !lost && !(wide && gridOn)}
             {#if canEdit}
               <button class="chip-link type-chip" aria-label="Note type: {noteType?.name ?? 'none'}" title="Change the note type" onclick={(e) => (e.stopPropagation(), (picking = true))}>
                 <Icon name={noteType ? typeIcon(noteType.icon) : "note"} size={14} /><span>{noteType?.name ?? "No type"}</span><Icon name="expand" size={12} />
@@ -1024,8 +1025,18 @@
     </div>
   </div>
   {#if wide && loaded && !lost && (gridOn || relations.length)}
-    <aside class="propanel" aria-label="Properties">
-      {#if gridOn}<div class="propgrid"><PropGrid {doc} noteId={ownId} state={propState} panel /></div>{/if}
+    <aside class="propanel" class:typed={gridOn} aria-label="Properties">
+      {#if gridOn && noteType}
+        <!-- The panel's header names the type and changes it. -->
+        {#if canEdit}
+          <button class="panel-type type-chip" aria-label="Note type: {noteType.name}" title="Change the note type" onclick={() => (picking = true)}>
+            <Icon name={typeIcon(noteType.icon)} size={16} /><span>{noteType.name}</span><Icon name="expand" size={12} />
+          </button>
+        {:else}
+          <div class="panel-type"><Icon name={typeIcon(noteType.icon)} size={16} /><span>{noteType.name}</span></div>
+        {/if}
+        <div class="propgrid"><PropGrid {doc} noteId={ownId} state={propState} panel /></div>
+      {/if}
       {@render relationsBlock()}
     </aside>
   {/if}
@@ -1250,17 +1261,54 @@
     min-width: 0;
   }
 
-  /* Wide panes: properties and incoming relations sit in a 280px panel that scrolls on its own. */
+  /* Wide panes: the type, its properties and incoming relations sit in a 340px panel on the
+     sidebar's surface, behind a divider, that scrolls on its own. */
   .propanel {
     flex: none;
-    width: 280px;
+    width: 340px;
     overflow-y: auto;
-    padding: 20px 16px 24px;
+    padding: var(--space-lg) var(--space-xl) var(--space-2xl);
     border-left: 1px solid var(--border);
+    background: var(--sidebar-bg);
+  }
+
+  .panel-type {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-md);
+    max-width: 100%;
+    min-height: 34px;
+    font-size: var(--text-md);
+    font-weight: 700;
+  }
+
+  .panel-type span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The button's own inset comes off its margin, so its icon lines up with the names' icons. */
+  button.panel-type {
+    padding: 0 var(--space-md);
+    margin-left: calc(-1 * var(--space-md));
+    border-radius: var(--radius-sm);
+    background: transparent;
+  }
+
+  button.panel-type:hover {
+    background: var(--hover);
   }
 
   .propanel .backlinks {
-    padding: 20px 0 0;
+    padding: var(--space-xs) 0 0;
+  }
+
+  /* Under a grid, Linked by Property sits below a rule. */
+  .propanel.typed .backlinks {
+    margin-top: var(--space-xl);
+    padding-top: var(--space-xl);
+    border-top: 1px solid var(--border);
   }
 
   .propgrid.inline {

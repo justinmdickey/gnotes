@@ -37,9 +37,9 @@ fun ShareSheet(container: AppContainer, spec: DialogSpec.Share, onDismiss: () ->
         reload()
         users = try { container.tree.read { api, s -> api.users(s) } } catch (e: GnotesException) { emptyList() }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    GSheet(onDismiss) {
         Column(Modifier.padding(horizontal = 24.dp).heightIn(max = 560.dp)) {
-            Text("Share “${spec.name.ifBlank { "Untitled" }}”", style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            Text("Share “${spec.name.ifBlank { "New note" }}”", style = MaterialTheme.typography.titleMedium, maxLines = 1)
             Spacer(Modifier.height(8.dp))
             LazyColumn(Modifier.weight(1f, fill = false)) {
                 val list = shares

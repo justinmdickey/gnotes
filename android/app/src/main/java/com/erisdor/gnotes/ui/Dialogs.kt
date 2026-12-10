@@ -30,7 +30,7 @@ data class SheetAction(val icon: ImageVector, val label: String, val destructive
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActionsSheet(title: String, actions: List<SheetAction>, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    GSheet(onDismiss) {
         Text(title, Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1)
         Spacer(Modifier.height(4.dp))
         actions.forEach { a ->
@@ -63,8 +63,8 @@ fun NameDialog(title: String, initial: String = "", confirm: String = "Create", 
 @Composable
 fun MoveSheet(spec: DialogSpec.Move, notebooks: List<Notebook>, currentParent: String?, onDismiss: () -> Unit, onPick: (String?) -> Unit) {
     val targets = remember(notebooks, spec) { MoveTargets.list(notebooks, if (spec.kind == "notebook") spec.id else null) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Text("Move “${spec.name.ifBlank { "Untitled" }}” to", Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+    GSheet(onDismiss) {
+        Text("Move “${spec.name.ifBlank { "New note" }}” to", Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1)
         LazyColumn(Modifier.heightIn(max = 480.dp)) {
             items(targets, key = { it.id ?: "top" }) { t ->
                 val here = t.id == currentParent

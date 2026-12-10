@@ -64,6 +64,18 @@ class AppApiTest {
         assertEquals("""{"notebook_id":null}""", r.body!!.utf8())
     }
 
+    @Test fun scopedKeyIsCreatedAndListed() = runTest {
+        server.enqueue(json("""{"key":{"id":"k1","name":"inbox","scope":"add","created_at":1,"notebook_id":"nb","notebook_name":"Inbox"},"token":"gnk_x"}"""))
+        val k = api.createApiKey(s, "inbox", "add", "nb")
+        assertEquals("add", k.key.scope); assertEquals("Inbox", k.key.notebookName)
+        assertEquals("""{"name":"inbox","scope":"add","notebook_id":"nb"}""", server.takeRequest().body!!.utf8())
+        server.enqueue(json("""{"key":{"id":"k2","name":"all","scope":"read","created_at":1},"token":"gnk_y"}"""))
+        api.createApiKey(s, "all", "read")
+        assertEquals("""{"name":"all","scope":"read"}""", server.takeRequest().body!!.utf8())
+        server.enqueue(json("""[{"id":"k1","name":"inbox","scope":"add","created_at":1,"last_used_at":null,"notebook_id":null}]"""))
+        assertNull(api.apiKeys(s)[0].notebookId)
+    }
+
     @Test fun noCookieMeansSignInAgain() = runTest {
         val e = runCatching { api.tree(s.copy(cookie = null)) }.exceptionOrNull() as GnotesException
         assertTrue(e.unauthorized); assertEquals(0, server.requestCount)

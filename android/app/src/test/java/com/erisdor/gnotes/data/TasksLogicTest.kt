@@ -39,7 +39,7 @@ class TasksLogicTest {
     @Test fun labels() {
         assertEquals("3 days late", TasksLogic.dueLabel("2026-12-06", today).text)
         assertEquals(TasksLogic.Tone.Late, TasksLogic.dueLabel("2026-12-06", today).tone)
-        assertEquals("Tomorrow, 9:00 AM", TasksLogic.whenLabel("2026-12-10", "09:00", today, Locale.US).text)
+        assertEquals("Tomorrow 9:00 AM", TasksLogic.whenLabel("2026-12-10", "09:00", today, Locale.US).text)
         assertEquals("Dec 25", TasksLogic.dueLabel("2026-12-25", today, Locale.US).text)
     }
 
@@ -51,5 +51,60 @@ class TasksLogicTest {
     @Test fun reminderMoment() {
         assertEquals(LocalDateTime.of(2026, 12, 9, 10, 0), TasksLogic.atOf("2026-12-09", "10:00"))
         assertNull(TasksLogic.atOf("2026-12-09", null))
+    }
+
+    // ---- The board: Up Next, sections per notebook, scope chips.
+
+    private val now = LocalDateTime.of(2026, 12, 9, 12, 0)
+    private fun nb(id: String, name: String, parent: String? = null, role: String = "owner") = com.erisdor.gnotes.model.Notebook(id, parent, name, role = role)
+    private fun note(id: String, nb: String?, role: String = "owner") = com.erisdor.gnotes.model.NoteSummary(id, nb, role = role)
+    private fun task(note: String, line: Int, due: String? = null, time: String? = null, done: Boolean = false) =
+        TaskItem(note, "Note $note", null, line, "task $line", done, due, time)
+    private val books = listOf(nb("k", "Kitchen"), nb("p", "Pantry", "k"), nb("h", "Home"), nb("s", "Team", role = "editor"))
+    private val notes = listOf(note("a", "k"), note("b", "p"), note("c", "h"), note("d", null), note("e", "s", "editor"), note("f", null, "viewer"))
+    private val all = listOf(task("a", 1), task("b", 1, "2026-12-20"), task("b", 2, "2026-12-10"), task("c", 1), task("d", 1), task("e", 1), task("f", 1), task("c", 2, done = true))
+
+    @Test fun sectionsFollowTheNotebooks() {
+        val b = TasksLogic.board(all, books, notes, "all", "", now)
+        assertEquals(listOf("Home", "Kitchen › Pantry", "Kitchen", "Shared with you", "Team", "Notes"), b.sections.map { it.label })
+        assertEquals(listOf(2, 1), b.sections[1].items.map { it.line })
+        assertEquals(listOf("Home", "Kitchen", "Shared", "Notes", "All"), b.scopes.map { it.label })
+        assertEquals(1, b.done.size)
+    }
+
+    @Test fun aChipNarrowsToOnePlaceAndShortensItsPaths() {
+        val b = TasksLogic.board(all, books, notes, "k", "", now)
+        assertEquals(listOf("Pantry", "Kitchen"), b.sections.map { it.label })
+        assertEquals("k", b.showing)
+        assertTrue(b.done.isEmpty())
+        // A search looks everywhere, and a chip that is gone means everything.
+        assertEquals("all", TasksLogic.board(all, books, notes, "k", "task", now).showing)
+        assertEquals("all", TasksLogic.board(all, books, notes, "gone", "", now).showing)
+    }
+
+    @Test fun noChipsWhenEverythingIsInOnePlace() =
+        assertTrue(TasksLogic.board(listOf(task("a", 1), task("b", 1)), books, notes, "all", "", now).scopes.isEmpty())
+
+    @Test fun remindersCloseAtHandGoUpNext() {
+        val soon = task("a", 5, "2026-12-09", "12:30"); val missed = task("c", 6, "2026-12-09", "09:00")
+        val later = task("a", 7, "2026-12-09", "18:00"); val old = task("a", 8, "2026-12-07", "09:00")
+        val b = TasksLogic.board(listOf(later, soon, missed, old), books, notes, "all", "", now)
+        assertEquals(listOf(6, 5), b.upNext.map { it.line })
+        assertEquals(listOf(8, 7), b.sections.single { it.label == "Kitchen" }.items.map { it.line })
+        assertEquals("In 30 min", TasksLogic.nextLabel(soon, now).text)
+        assertEquals("3 hr ago", TasksLogic.nextLabel(missed, now).text)
+        assertEquals("Now", TasksLogic.nextLabel(task("a", 9, "2026-12-09", "12:00"), now.plusSeconds(20)).text)
+        assertEquals("5 min ago", TasksLogic.nextLabel(task("a", 9, "2026-12-09", "11:55"), now).text)
+    }
+
+    @Test fun aWrittenDateReadsAsItsDueLabel() {
+        assertEquals("Tomorrow 9:00 AM · Every week", TasksLogic.writtenLabel("2026-12-10 09:00 every week", today, Locale.US).text)
+        assertEquals(TasksLogic.Tone.Late, TasksLogic.writtenLabel("2026-12-01", today, Locale.US).tone)
+    }
+
+    @Test fun quickDuePicks() {
+        assertEquals(LocalDate.of(2026, 12, 12), TasksLogic.quickDue("weekend", today))   // a Wednesday
+        assertEquals(LocalDate.of(2026, 12, 14), TasksLogic.quickDue("next week", today))
+        assertEquals(today.plusDays(1), TasksLogic.quickDue("tomorrow", today))
     }
 }

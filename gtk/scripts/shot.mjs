@@ -8,6 +8,7 @@
 //            reminder (a reminder's alert)   (default: home note:Groceries)
 //            settings:types (Note Types in Preferences) picktype:<title> (a note's type picker)
 //   --narrow | --wide     window size (default: both)
+//   --size <w>x<h>        one window size of your own, named by its size (for example 1920x1080)
 //   --dark | --light      style (default: both)
 //   --ai                  stand-in AI services, for summary:<title> tidy:<title> editai:<title> scribe
 //   --my-theme            your own GTK config (gtk.css, fonts) instead of stock Adwaita
@@ -22,9 +23,10 @@ const args = process.argv.slice(2);
 const flag = (f) => args.includes(f);
 const outIdx = args.indexOf("--out");
 const out = outIdx >= 0 ? args[outIdx + 1] : "/tmp/gnotes-shots";
-const screens = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--out");
+const sizeIdx = args.indexOf("--size");
+const screens = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--out" && args[i - 1] !== "--size");
 const targets = screens.length ? screens : ["home", "note:Groceries"];
-const sizes = [...(flag("--narrow") ? [] : [["wide", "1280x800"]]), ...(flag("--wide") ? [] : [["narrow", "400x820"]])];
+const sizes = sizeIdx >= 0 ? [[args[sizeIdx + 1], args[sizeIdx + 1]]] : [...(flag("--narrow") ? [] : [["wide", "1280x800"]]), ...(flag("--wide") ? [] : [["narrow", "400x820"]])];
 const styles = [...(flag("--light") ? [] : ["dark"]), ...(flag("--dark") ? [] : ["light"])];
 
 const demo = await startDemo({ ai: flag("--ai") });
@@ -48,6 +50,11 @@ await demo.ann.call("POST", "/types/starter", {});
 const book = await demo.ann.note(demo.ids.home);
 await demo.write(demo.ann, book, "# The Overstory\n\nNine strangers, each summoned by trees.");
 await demo.ann.call("PATCH", `/notes/${book}/props`, { type: "Book", properties: { Author: "Richard Powers", Status: "Reading", Rating: 4, Started: "2026-11-12" } });
+
+// A Book barely filled in: no rating, no date.
+const blank = await demo.ann.note(demo.ids.home);
+await demo.write(demo.ann, blank, "# Piranesi\n\nThe House, its halls and its tides.");
+await demo.ann.call("PATCH", `/notes/${blank}/props`, { type: "Book", properties: { Author: "Susanna Clarke", Status: "Reading" } });
 
 // A car and a service pointing at it, for the relationship screens.
 const car = await demo.ann.note(demo.ids.home);

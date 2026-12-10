@@ -18,6 +18,35 @@ class NavTest {
         assertEquals(listOf("notes", "f:a"), s.pop().items)
     }
 
+    @Test fun eachPlaceKeepsItsOwnStack() {
+        val inFolder = NavStack().push(Routes.folder("a"))
+        val back = inFolder.switchTo(Tab.Tasks).switchTo(Tab.Notes)
+        assertEquals(listOf("notes", "f:a"), back.items)
+        assertEquals(Tab.Notes, back.tab)
+        // a second tap on the place already showing goes to its top
+        assertEquals(listOf("notes"), back.switchTo(Tab.Notes).items)
+    }
+
+    @Test fun backFromAnotherPlacesTopGoesToNotesThenStops() {
+        val tasks = NavStack().push("f:a").switchTo(Tab.Tasks)
+        assertEquals(true, tasks.canPop)
+        val notes = tasks.pop()
+        assertEquals(listOf("notes", "f:a"), notes.items)
+        assertEquals(false, NavStack().canPop)
+    }
+
+    @Test fun settingsSitsOnThePlaceItWasOpenedFrom() {
+        val s = NavStack().switchTo(Tab.Tasks).push(Routes.SETTINGS)
+        assertEquals(Tab.Tasks, s.tab)
+        assertEquals(listOf("tasks"), s.pop().items)
+    }
+
+    @Test fun parkedStacksSurviveText() {
+        val s = NavStack().push("f:a").switchTo(Tab.Shared).push("f:b").openNote("n1")
+        assertEquals(s, NavStack.decode(s.encode()))
+        assertEquals(true, s.holds("f:a")); assertEquals(false, s.holds("f:zzz"))
+    }
+
     @Test fun backNeverEmptiesTheStack() = assertEquals(listOf("notes"), NavStack().pop().items)
 
     @Test fun roundTripsThroughText() {

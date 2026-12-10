@@ -188,7 +188,8 @@
               ><span class="starglyph" class:off={n > rating(p)}><Icon name="star" size={16} /></span></button>
             {/each}
           </span>
-          {#if !rating(p)}<span class="dim small">Not rated yet</span>{/if}
+          <!-- Beside the text only: in the panel, five outline stars say it and the hint doesn't fit. -->
+          {#if !rating(p) && !panel}<span class="dim small">Not rated yet</span>{/if}
         {/if}
       </div>
     {/each}
@@ -237,7 +238,7 @@
       {/if}
     {/if}
   </div>
-  <div class="props-rule"></div>
+  {#if !panel}<div class="props-rule"></div>{/if}
 {/if}
 
 {#if linking}
@@ -256,7 +257,9 @@
     line-height: 1.4;
   }
   .props.panel {
-    grid-template-columns: 96px minmax(0, 1fr);
+    grid-template-columns: 104px minmax(0, 1fr);
+    column-gap: var(--space-md);
+    padding-top: 0;
   }
   .prop-label {
     display: flex;

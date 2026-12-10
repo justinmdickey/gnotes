@@ -56,7 +56,8 @@ jobs:
           # List every class the system/a library instantiates by name. See templates/scripts/check-release-dex.sh.
           scripts/check-release-dex.sh app/build/outputs/apk/release app/build/outputs/mapping/release/seeds.txt \
             "com/erisdor/gnotes/MainActivity" "com/erisdor/gnotes/App" "com/erisdor/gnotes/update/UpdateInstallReceiver" \
-            "com/erisdor/gnotes/reminders/ReminderReceiver" "com/erisdor/gnotes/reminders/ReminderWorker"
+            "com/erisdor/gnotes/reminders/ReminderReceiver" "com/erisdor/gnotes/reminders/ReminderWorker" \
+            "com/erisdor/gnotes/widget/GnotesWidgetReceiver"
           # strings the updater looks up at run time must survive R8 too
           APK=$(ls "$PWD"/app/build/outputs/apk/release/*.apk | head -1); D=$(mktemp -d)
           if command -v unzip >/dev/null; then unzip -q -o "$APK" 'classes*.dex' -d "$D"; else (cd "$D" && jar xf "$APK"); fi

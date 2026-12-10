@@ -84,7 +84,7 @@ fun NoteListScreen(
                     title = {
                         Column {
                             Text(title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (subtitle != null) Text(subtitle, color = Gnotes.colors.accent, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (subtitle != null) Text(subtitle, color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     },
                     actions = {
@@ -105,8 +105,8 @@ fun NoteListScreen(
         floatingActionButton = {
             if (place !is Place.SharedWithYou) FloatingActionButton(
                 onClick = { ops.newNote(folder, onCreated = nav.openNote) },
-                containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
-            ) { Icon(Icons.Filled.Add, "New note") }
+                containerColor = Gnotes.colors.accentBg, contentColor = Gnotes.colors.accentFg,
+            ) { GIconView("plus", desc = "New note") }
         },
     ) { pad ->
         PullToRefreshBox(isRefreshing = tree.refreshing, onRefresh = { scope.launch { container.tree.refresh() } }, modifier = Modifier.padding(pad).fillMaxSize()) {
@@ -114,8 +114,9 @@ fun NoteListScreen(
                 Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             } else if (shownFolders.isEmpty() && notes.isEmpty() && !isRoot) {
                 when (place) {
-                    Place.SharedWithYou -> EmptyState("Nothing shared with you", "Notes and notebooks people share with you show up here.", GIcon["people"])
-                    else -> EmptyState(if (folder == null) "No notes yet" else "Nothing in here yet", "Tap + to write a note.")
+                    Place.SharedWithYou -> EmptyState("Nothing shared yet", "Notes and notebooks you share, and ones people share with you, show up here.", GIcon["people"])
+                    Place.Recent -> EmptyState("No notes yet", "Notes you write or open show up here, newest first.", GIcon["clock"])
+                    else -> EmptyState("Empty notebook", "Nothing here yet.", GIcon["folder"])
                 }
             } else {
                 LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
@@ -136,16 +137,16 @@ fun NoteListScreen(
                     if (place is Place.Recent) {
                         NoteGroups.group(notes, today).forEach { (label, group) ->
                             item(key = "h$label") { SectionHeader(label) }
-                            items(group, key = { "n" + it.id }) { n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, tree.notebooks) { sheet = it } }
+                            items(group, key = { "n" + it.id }) { n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, tree.notebooks, wherePath(tree.notebooks, n.notebookId)) { sheet = it } }
                         }
                     } else {
-                        items(notes, key = { "n" + it.id }) { n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, tree.notebooks) { sheet = it } }
+                        items(notes, key = { "n" + it.id }) { n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, tree.notebooks, if (place is Place.SharedWithYou) wherePath(tree.notebooks, n.notebookId) else null) { sheet = it } }
                     }
                     if (isRoot) {
                         item { HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Gnotes.colors.border) }
-                        item { PlaceRow("clock", "Recent", "Everything, newest first") { nav.go(Routes.RECENT) } }
+                        item { PlaceRow("clock", "Recent", "Every note, newest first") { nav.go(Routes.RECENT) } }
                         item { PlaceRow("tag", "Tags", "Notes by #tag") { nav.go(Routes.TAGS) } }
-                        item { PlaceRow("trash", "Trash", "Restore deleted notes") { nav.go(Routes.TRASH) } }
+                        item { PlaceRow("trash", "Trash", "Kept for 30 days") { nav.go(Routes.TRASH) } }
                     }
                 }
             }
@@ -153,6 +154,9 @@ fun NoteListScreen(
     }
     sheet?.let { (t, actions) -> ActionsSheet(t, actions, onDismiss = { sheet = null }) }
 }
+
+/** Where a note is, for a row in Recent or Shared: "Notes › Kitchen › Pantry". */
+private fun wherePath(notebooks: List<Notebook>, id: String?) = (listOf("Notes") + com.erisdor.gnotes.data.TasksLogic.place(notebooks, id)).joinToString(" › ")
 
 /** What's shared with you: notebooks and notes you don't own whose parent you can't see, so they show at the top of Shared. */
 fun sharedRootsOf(notebooks: List<Notebook>, notes: List<NoteSummary>, me: String): Pair<List<Notebook>, List<NoteSummary>> {
@@ -163,12 +167,12 @@ fun sharedRootsOf(notebooks: List<Notebook>, notes: List<NoteSummary>, me: Strin
 }
 
 private fun notebookActions(nb: Notebook, nav: Navigator, ops: Ops): List<SheetAction> = buildList {
-    add(SheetAction(GIcon["download"], "Export as zip…") { nav.showDialog(DialogSpec.Export(nb.id, nb.name)) })
+    add(SheetAction(GIcon["download"], "Export") { nav.showDialog(DialogSpec.Export(nb.id, nb.name)) })
     if (nb.role == "owner") {
-        add(SheetAction(GIcon["rename"], "Rename…") { nav.showDialog(DialogSpec.RenameNotebook(nb.id, nb.name)) })
-        add(SheetAction(GIcon["people"], "Share…") { nav.showDialog(DialogSpec.Share("notebook", nb.id, nb.name)) })
         add(SheetAction(GIcon["move"], "Move to…") { nav.showDialog(DialogSpec.Move("notebook", nb.id, nb.name)) })
-        add(SheetAction(GIcon["trash"], "Move to Trash", destructive = true) { ops.trashNotebook(nb) })
+        add(SheetAction(GIcon["rename"], "Rename…") { nav.showDialog(DialogSpec.RenameNotebook(nb.id, nb.name)) })
+        add(SheetAction(GIcon["share"], "Share…") { nav.showDialog(DialogSpec.Share("notebook", nb.id, nb.name)) })
+        add(SheetAction(GIcon["trash"], "Move to trash", destructive = true) { ops.trashNotebook(nb) })
     }
 }
 
@@ -176,7 +180,7 @@ private fun notebookActions(nb: Notebook, nav: Navigator, ops: Ops): List<SheetA
 @Composable
 private fun NoteRowSwipe(
     n: NoteSummary, me: String, today: LocalDate, selected: Boolean, ops: Ops, nav: Navigator, notebooks: List<Notebook>,
-    openSheet: (Pair<String, List<SheetAction>>) -> Unit,
+    where: String? = null, openSheet: (Pair<String, List<SheetAction>>) -> Unit,
 ) {
     val canTrash = n.role == "owner"
     val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
@@ -192,20 +196,20 @@ private fun NoteRowSwipe(
         backgroundContent = {
             val toStart = state.dismissDirection == SwipeToDismissBoxValue.EndToStart
             Box(
-                Modifier.fillMaxSize().background(if (toStart) Gnotes.colors.destructive else Gnotes.colors.accentBg).padding(horizontal = 24.dp),
+                Modifier.fillMaxSize().background(if (toStart) Gnotes.colors.destructiveBg else Gnotes.colors.accentBg).padding(horizontal = 24.dp),
                 contentAlignment = if (toStart) Alignment.CenterEnd else Alignment.CenterStart,
             ) { GIconView(if (toStart) "trash" else "pin", tint = androidx.compose.ui.graphics.Color.White) }
         },
     ) {
         NoteRow(
-            n, me, today, selected,
+            n, me, today, selected, where,
             onClick = { nav.openNote(n.id) },
             onLongClick = {
                 openSheet(TreeLogic.displayTitle(n.title) to buildList {
                     add(SheetAction(GIcon["pin"], if (n.pinned) "Unpin" else "Pin") { ops.pin(n) })
                     if (n.canEdit) add(SheetAction(GIcon["move"], "Move to…") { nav.showDialog(DialogSpec.Move("note", n.id, n.title)) })
-                    if (n.canEdit) add(SheetAction(GIcon["people"], "Share…") { nav.showDialog(DialogSpec.Share("note", n.id, n.title)) })
-                    if (n.role == "owner") add(SheetAction(GIcon["trash"], "Move to Trash", destructive = true) { ops.trash(n) })
+                    if (n.canEdit) add(SheetAction(GIcon["share"], "Share…") { nav.showDialog(DialogSpec.Share("note", n.id, n.title)) })
+                    if (n.role == "owner") add(SheetAction(GIcon["trash"], "Move to trash", destructive = true) { ops.trash(n) })
                 })
             },
         )
@@ -214,25 +218,30 @@ private fun NoteRowSwipe(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun NoteRow(n: NoteSummary, me: String, today: LocalDate, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun NoteRow(n: NoteSummary, me: String, today: LocalDate, selected: Boolean, where: String?, onClick: () -> Unit, onLongClick: () -> Unit) {
     val shared = n.shared || n.owner != me
     Row(
-        Modifier.fillMaxWidth().background(if (selected) Gnotes.colors.entryBg.compositeOver(MaterialTheme.colorScheme.background) else MaterialTheme.colorScheme.background)
+        Modifier.fillMaxWidth().background(if (selected) Gnotes.colors.accentSoft.compositeOver(MaterialTheme.colorScheme.background) else MaterialTheme.colorScheme.background)
             .heightIn(min = 64.dp).combinedClickable(onClick = onClick, onLongClick = onLongClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Icon(NoteIcon, null, tint = Gnotes.colors.dimFg, modifier = Modifier.size(24.dp))
-        Column(Modifier.weight(1f)) {
-            Text(TreeLogic.displayTitle(n.title), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (n.preview.isNotBlank()) Text(n.preview, color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (shared) GIconView("people", tint = Gnotes.colors.shared, size = 16, desc = "Shared")
-                if (n.pinned) GIconView("pin", tint = Gnotes.colors.dimFg, size = 16, desc = "Pinned")
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(GnotesTokens.Space.xs2)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.sm)) {
+                if (n.pinned) GIconView("pin", tint = Gnotes.colors.accent, size = 16, desc = "Pinned")
+                Text(TreeLogic.displayTitle(n.title), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (shared) GIconView("person", tint = Gnotes.colors.shared, size = 14, desc = "Shared")
             }
-            Text(NoteGroups.whenLabel(n.updatedAt, today), color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall)
+            Text(
+                if (n.owner != me && n.owner.isNotBlank()) n.owner else n.preview.ifBlank { "No additional text" },
+                color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (where != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.xs)) {
+                GIconView("folder", tint = Gnotes.colors.dimFg, size = 12)
+                Text(where, color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
+        Text(NoteGroups.whenLabel(n.updatedAt, today), color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -245,7 +254,7 @@ private fun FolderRow(name: String, count: Int, shared: Boolean, onClick: () -> 
     ) {
         Icon(FolderIcon, null, tint = Gnotes.colors.accent, modifier = Modifier.size(24.dp))
         Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (shared) GIconView("people", tint = Gnotes.colors.shared, size = 16, desc = "Shared")
+        if (shared) GIconView("person", tint = Gnotes.colors.shared, size = 14, desc = "Shared")
         Text("$count", color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodyMedium)
         Icon(ChevronIcon, null, tint = Gnotes.colors.dimFg, modifier = Modifier.size(16.dp))
     }

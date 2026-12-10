@@ -189,19 +189,66 @@
   padding: 0;
 }
 
-.props-grid .prop-button,
-.props-grid .prop-entry {
-  min-height: 30px;
-  padding: 0 var(--gnotes-space-sm);
+/* The name sits level with the first line of a value that wraps. */
+.props-grid .prop-label {
+  min-height: 34px;
 }
 
+/* Every value starts on the same line: its text, or its pill's edge, is space-md in from the column. */
+.props-grid entry.prop-entry,
+.props-grid button.prop-button,
+.props-grid menubutton.prop-button > button {
+  min-height: 30px;
+  padding: 0 var(--gnotes-space-md);
+  border-radius: var(--gnotes-radius-sm);
+}
+
+/* A text value reads as text until you point at it or type in it. */
+.props-grid entry.prop-entry {
+  background: none;
+  box-shadow: none;
+  outline: none;
+}
+
+.props-grid entry.prop-entry:hover {
+  background: alpha(currentColor, 0.07);
+}
+
+.props-grid entry.prop-entry:focus-within {
+  background: alpha(currentColor, 0.1);
+}
+
+/* A value is plain text, and "Empty" is plainly empty: regular weight, dimmed by .dim-label. */
+.props-grid .prop-button label {
+  font-weight: 400;
+}
+
+.props-grid .stars {
+  margin-left: var(--gnotes-space-xs);
+}
+
+.props-grid button.star {
+  min-width: 26px;
+  min-height: 28px;
+  padding: 0;
+}
+
+/* The button's own inset comes off its margin, so its icon lines up with the names' icons. */
 .props-grid .add-property {
+  margin-top: var(--gnotes-space-xs);
+  margin-left: calc(-1 * var(--gnotes-space-md));
+}
+
+.props-grid .add-property > button {
+  min-height: 30px;
+  padding: 0 var(--gnotes-space-md);
   font-size: 0.875rem;
   font-weight: 600;
 }
 
 /* A choice value is a pill in one of three styles. */
-.status-pill {
+.status-pill,
+.props-grid .prop-button label.status-pill {
   padding: var(--gnotes-space-2xs) var(--gnotes-space-lg);
   border-radius: var(--gnotes-radius-pill);
   font-size: 0.875rem;
@@ -223,6 +270,10 @@
 }
 
 /* A link property's note chips. */
+.link-chips {
+  padding: 0 var(--gnotes-space-xs);
+}
+
 .link-chip {
   min-height: 28px;
   border-radius: var(--gnotes-radius-pill);
@@ -262,9 +313,49 @@
   font-weight: 400;
 }
 
-/* Properties beside the note on wide windows (docs/design 6.3): a 280px panel that scrolls on its own. */
+/* Properties beside the note on wide windows (docs/design 6.3): a 340px panel on the sidebar's
+   surface, behind a 1px divider, that scrolls on its own. */
 .props-side-pane {
-  border-left: 1px solid var(--gnotes-border);
+  background: var(--sidebar-bg-color);
+  border-left: 1px solid var(--border-color);
+}
+
+.props-side-inner {
+  padding: var(--gnotes-space-lg) var(--gnotes-space-xl) var(--gnotes-space-2xl);
+}
+
+/* The panel's header names the type and changes it. */
+.props-header {
+  font-weight: 700;
+}
+
+.props-header.reader {
+  min-height: 34px;
+}
+
+button.props-header {
+  min-height: 34px;
+  padding: 0 var(--gnotes-space-md);
+  margin-left: calc(-1 * var(--gnotes-space-md));
+}
+
+/* Linked by Property in the panel: under a rule when a grid is above it. */
+.relations-side {
+  margin-top: var(--gnotes-space-xl);
+  padding-top: var(--gnotes-space-xl);
+  border-top: 1px solid var(--border-color);
+}
+
+.props-side-inner.no-grid .relations-side {
+  margin-top: 0;
+  padding-top: var(--gnotes-space-xs);
+  border-top: none;
+}
+
+.relations-side .relations-row {
+  min-height: 30px;
+  padding: 0 var(--gnotes-space-md);
+  margin-left: calc(-1 * var(--gnotes-space-md));
 }
 
 .props-summary {
@@ -278,7 +369,7 @@
 .value-chip {
   padding: 1px var(--gnotes-space-md);
   border-radius: var(--gnotes-radius-pill);
-  background: var(--gnotes-button-bg);
+  background: alpha(@window_fg_color, 0.08);
   font-size: 0.8125rem;
   font-weight: 600;
 }

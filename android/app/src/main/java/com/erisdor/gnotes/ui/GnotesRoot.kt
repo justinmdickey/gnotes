@@ -5,6 +5,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.animation.AnimatedContent
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -13,6 +18,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.erisdor.gnotes.AppContainer
 import com.erisdor.gnotes.SessionState
+import com.erisdor.gnotes.data.LaunchAction
 import com.erisdor.gnotes.ui.nav.NavStack
 import com.erisdor.gnotes.ui.nav.Routes
 import com.erisdor.gnotes.ui.nav.Tab
@@ -24,12 +30,16 @@ fun GnotesRoot(container: AppContainer) {
     LaunchedEffect(Unit) { container.restore() }
     when (val s = session) {
         SessionState.Loading -> Box(Modifier.fillMaxSize())
-        SessionState.SignedOut -> SignInScreen(container)
+        SessionState.SignedOut -> {
+            val bars = LocalBarTint.current
+            SideEffect { bars.top = null; bars.bottom = null }
+            SignInScreen(container)
+        }
         is SessionState.SignedIn -> SignedInHost(container, s.session.displayName, s.session.baseUrl)
     }
 }
 
-private fun tabIcon(t: Tab) = when (t) { Tab.Notes -> "folder"; Tab.Tasks -> "checklist"; Tab.Ask -> "sparkle"; Tab.Shared -> "people" }
+private fun tabIcon(t: Tab) = when (t) { Tab.Notes -> "folder"; Tab.Tasks -> "checklist"; Tab.Ask -> "sparkle"; Tab.Search -> "search"; Tab.Shared -> "people" }
 
 @Composable
 private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: String) {
@@ -38,8 +48,11 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
     fun set(s: NavStack) { stackText = s.encode() }
     val tree by container.tree.state.collectAsState()
     val features by container.features.collectAsState()
+    // Whether the server has Scribe is remembered, so the third tab doesn't flip from Search to Scribe on every start.
+    var ask by remember { mutableStateOf(container.ui.scribe) }
     LaunchedEffect(Unit) { container.loadFeatures() }
-    val tabs = Tab.shown(features.ask)
+    LaunchedEffect(features) { if (features.version.isNotEmpty() || features.ask) { ask = features.ask; container.ui.scribe = features.ask } }
+    val tabs = Tab.shown(ask)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var dialog by remember { mutableStateOf<DialogSpec?>(null) }
@@ -47,8 +60,9 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
     val toaster = remember {
         Toaster { message, label, action ->
             scope.launch {
+                // One at a time; about 3 seconds, 5 with an action (6.9).
                 snackbar.currentSnackbarData?.dismiss()
-                val r = snackbar.showSnackbar(message, label, duration = if (label != null) SnackbarDuration.Long else SnackbarDuration.Short)
+                val r = kotlinx.coroutines.withTimeoutOrNull(if (label != null) 5000L else 3000L) { snackbar.showSnackbar(message, label, duration = SnackbarDuration.Indefinite) }
                 if (r == SnackbarResult.ActionPerformed) action?.invoke()
             }
         }
@@ -64,17 +78,55 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
     )
     BackHandler(enabled = stack.canPop) { set(stack.pop()) }
 
-    fun sharedFolder(route: String): Boolean =
-        Routes.folderId(route)?.let { id -> tree.notebooks.firstOrNull { it.id == id }?.owner?.let { it != displayName } } ?: false
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val asked by container.launch.collectAsState()
+    LaunchedEffect(asked) {
+        val a = asked ?: return@LaunchedEffect
+        // Take it exactly once, even if two screens see it at the same moment.
+        if (!container.launch.compareAndSet(a, null)) return@LaunchedEffect
+        when (a) {
+            LaunchAction.NewNote -> ops.newNote(null) { set(stack.openNote(it)) }
+            LaunchAction.Today -> ops.openToday({ set(stack.openNote(it)) })
+            is LaunchAction.Share -> ops.shareIn(a, { readShared(context, it) }) { set(stack.openNote(it)) }
+        }
+    }
+
+    // The third tab changed under us (Scribe was set up or taken away): go to the one that is there now.
+    LaunchedEffect(tabs) { if (stack.tab !in tabs) set(stack.switchTo(if (stack.tab == Tab.Search) Tab.Ask else if (stack.tab == Tab.Ask) Tab.Search else Tab.Notes)) }
+
     val listRoute = stack.items.lastOrNull { !Routes.isNote(it) } ?: Routes.NOTES
     val top = stack.top
-    val activeTab = Routes.tabOf(listRoute, sharedFolder(listRoute))
+    val activeTab = stack.tab
     val imeUp = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
+    // Each screen keeps its scroll place and typed text while it is on a stack, and forgets them once it is left for good.
+    val keep = rememberSaveableStateHolder()
+    var kept by remember { mutableStateOf(setOf<String>()) }
+    LaunchedEffect(stackText) {
+        val gone = kept.filterNot { stack.holds(it) }
+        gone.forEach { keep.removeState(it) }
+        kept = kept - gone.toSet() + stack.items
+    }
+    // Which way the next screen comes in: deeper slides in from the right, back slides out to it, another place fades through.
+    var shownDepth by remember { mutableStateOf(stack.items.size) }
+    var shownTab by remember { mutableStateOf(stack.tab) }
+    val motion = when {
+        stack.tab != shownTab -> 0
+        stack.items.size > shownDepth -> 1
+        stack.items.size < shownDepth -> -1
+        else -> 0
+    }
+    SideEffect { shownDepth = stack.items.size; shownTab = stack.tab }
 
     CompositionLocalProvider(LocalNavigator provides nav, LocalToast provides toaster, LocalOps provides ops) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 840.dp
-            val showBar = !Routes.isNote(top) && activeTab != null && !imeUp
+            // The bar stays for a place and the lists under it; a note, Settings and Search are full screens of their own.
+            val showBar = Routes.tabOf(top) != null && !imeUp
+            val bars = LocalBarTint.current
+            val barColor = Gnotes.colors.headerbarBg
+            val pageColor = if (Routes.isNote(top)) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.background
+            SideEffect { bars.top = barColor; bars.bottom = if (!wide && showBar) barColor else pageColor }
             Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
                 contentWindowInsets = WindowInsets(0),
@@ -88,22 +140,32 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
                             tabs.forEach { t ->
                                 NavigationRailItem(
                                     selected = activeTab == t, onClick = { set(stack.switchTo(t)) },
-                                    icon = { GIconView(tabIcon(t)) }, label = { Text(t.label) }, alwaysShowLabel = true,
+                                    icon = { GIconView(tabIcon(t)) }, label = { Text(t.label) }, alwaysShowLabel = true, colors = NavigationRailItemDefaults.colors(
+                                        selectedIconColor = Gnotes.colors.accent, selectedTextColor = Gnotes.colors.accent, indicatorColor = Gnotes.colors.accentSoft,
+                                        unselectedIconColor = Gnotes.colors.dimFg, unselectedTextColor = Gnotes.colors.dimFg,
+                                    ),
                                 )
                             }
                         }
                         VerticalDivider(color = Gnotes.colors.border)
                         Box(Modifier.width(380.dp).fillMaxHeight()) {
-                            Destination(container, listRoute, displayName, baseUrl, selectedNote = if (Routes.isNote(top)) Routes.noteId(top) else null)
+                            keep.SaveableStateProvider(listRoute) {
+                                Destination(container, listRoute, displayName, baseUrl, selectedNote = if (Routes.isNote(top)) Routes.noteId(top) else null)
+                            }
                         }
                         VerticalDivider(color = Gnotes.colors.border)
                         Box(Modifier.weight(1f).fillMaxHeight()) {
-                            if (Routes.isNote(top)) NoteHost(container, top, showBack = false)
-                            else EmptyState("Pick a note", "Choose one from the list, or tap + to write a new one.")
+                            if (Routes.isNote(top)) key(top) { NoteHost(container, top, showBack = false) }
+                            else EmptyState("No note selected", "Pick a note from the list, or start a new one.")
                         }
                     } else {
-                        Box(Modifier.fillMaxSize()) {
-                            if (Routes.isNote(top)) NoteHost(container, top) else Destination(container, top, displayName, baseUrl, null)
+                        AnimatedContent(
+                            targetState = top, modifier = Modifier.fillMaxSize(), label = "screen",
+                            transitionSpec = { ScreenMotion.spec(motion) },
+                        ) { route ->
+                            keep.SaveableStateProvider(route) {
+                                if (Routes.isNote(route)) NoteHost(container, route) else Destination(container, route, displayName, baseUrl, null)
+                            }
                         }
                     }
                 }
@@ -121,8 +183,8 @@ private fun TabBar(tabs: List<Tab>, active: Tab?, onTab: (Tab) -> Unit) {
                 selected = active == t, onClick = { onTab(t) },
                 icon = { GIconView(tabIcon(t)) }, label = { Text(t.label) }, alwaysShowLabel = true,
                 colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = MaterialTheme.colorScheme.onPrimary, selectedTextColor = Gnotes.colors.accent,
-                    indicatorColor = Gnotes.colors.accentBg, unselectedIconColor = Gnotes.colors.dimFg, unselectedTextColor = Gnotes.colors.dimFg,
+                    selectedIconColor = Gnotes.colors.accent, selectedTextColor = Gnotes.colors.accent,
+                    indicatorColor = Gnotes.colors.accentSoft, unselectedIconColor = Gnotes.colors.dimFg, unselectedTextColor = Gnotes.colors.dimFg,
                 ),
             )
         }
@@ -133,21 +195,30 @@ private fun TabBar(tabs: List<Tab>, active: Tab?, onTab: (Tab) -> Unit) {
 private fun NoteHost(container: AppContainer, route: String, showBack: Boolean = true) {
     val nav = LocalNavigator.current
     val id = Routes.noteId(route)
-    val vm: NoteViewModel = viewModel(key = route, factory = viewModelFactory { initializer { NoteViewModel(container, id) } })
-    NoteScreen(vm, onBack = nav.back, onTrashed = nav.back, showBack = showBack)
+    // The note's model lives exactly as long as its screen: leaving the note saves it and stops its refresh timer.
+    val store = remember(route) { ViewModelStore() }
+    DisposableEffect(store) { onDispose { store.clear() } }
+    val owner = remember(store) { object : ViewModelStoreOwner { override val viewModelStore = store } }
+    CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+        val vm: NoteViewModel = viewModel(key = route, factory = viewModelFactory { initializer { NoteViewModel(container, id) } })
+        NoteScreen(vm, onBack = nav.back, onTrashed = nav.back, showBack = showBack)
+    }
 }
 
 @Composable
 private fun Destination(container: AppContainer, route: String, displayName: String, baseUrl: String, selectedNote: String?) {
     val scope = rememberCoroutineScope()
     val signOut: () -> Unit = { scope.launch { container.signOut() } }
+    val nav = LocalNavigator.current
     val place = when {
+        route == Routes.SETTINGS -> { SettingsScreen(container, displayName, baseUrl, signOut); return }
         route == Routes.TRASH -> { TrashScreen(container); return }
         route == Routes.TAGS -> { TagsScreen(container); return }
         route.startsWith("tag:") -> { TagNotesScreen(container, route.removePrefix("tag:"), selectedNote); return }
         route == Routes.TASKS -> { TasksScreen(container, displayName, baseUrl, signOut); return }
-        route == Routes.ASK -> { AskScreen(container, selectedNote); return }
+        route == Routes.ASK -> { AskScreen(container, selectedNote) { AccountMenu(displayName, baseUrl, container.updates, { nav.go(Routes.SETTINGS) }, signOut) }; return }
         route == Routes.SEARCH -> { SearchScreen(container, selectedNote); return }
+        route == Routes.FIND -> { SearchScreen(container, selectedNote, asTab = true) { AccountMenu(displayName, baseUrl, container.updates, { nav.go(Routes.SETTINGS) }, signOut) }; return }
         route == Routes.RECENT -> Place.Recent
         route == Routes.SHARED -> Place.SharedWithYou
         else -> Place.Folder(Routes.folderId(route))
@@ -172,4 +243,14 @@ private fun DialogHost(
         is DialogSpec.TodayNotebook -> TodayNotebookSheet(container, notebooks, onDismiss)
         is DialogSpec.Export -> ExportRunner(container, spec.id, spec.name, onDismiss)
     }
+}
+
+/** Reads a picture another app shared, off the main thread. */
+private suspend fun readShared(context: android.content.Context, address: String): Ops.SharedFile? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    val uri = android.net.Uri.parse(address)
+    val resolver = context.contentResolver
+    var name = "Photo"
+    resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) name = it.getString(0) ?: name }
+    val data = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return@withContext null
+    Ops.SharedFile(name, resolver.getType(uri) ?: "image/jpeg", data)
 }

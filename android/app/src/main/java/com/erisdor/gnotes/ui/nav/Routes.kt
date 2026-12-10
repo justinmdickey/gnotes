@@ -2,14 +2,11 @@ package com.erisdor.gnotes.ui.nav
 
 /** The four places the bottom bar goes: the same ones the web app's tab bar has (Notes, Tasks, Scribe or Search, Shared). */
 enum class Tab(val root: String, val label: String) {
-    Notes("notes", "Notes"), Tasks("tasks", "Tasks"), Ask("ask", "Scribe"), Shared("shared", "Shared");
+    Notes("notes", "Notes"), Tasks("tasks", "Tasks"), Ask("ask", "Scribe"), Search("find", "Search"), Shared("shared", "Shared");
 
     companion object {
-        /** The places the bottom bar offers, left to right; grows as features land. */
-        val shown: List<Tab> = listOf(Notes, Tasks, Shared)
-
-        /** Scribe has a tab only when the server has Ask set up. */
-        fun shown(ask: Boolean): List<Tab> = if (ask) listOf(Notes, Tasks, Ask, Shared) else shown
+        /** Always four, in this order. The third is Scribe when the server has it set up, and Search when it doesn't. */
+        fun shown(ask: Boolean): List<Tab> = listOf(Notes, Tasks, if (ask) Ask else Search, Shared)
     }
 }
 
@@ -26,7 +23,10 @@ object Routes {
     const val ASK = "ask"
     const val SHARED = "shared"
     const val SETTINGS = "settings"
+    /** Search as a pushed screen, from the icon in a top bar. */
     const val SEARCH = "search"
+    /** Search as the third tab, when there is no Scribe. */
+    const val FIND = "find"
 
     fun folder(id: String?) = if (id == null) NOTES else "f:$id"
     fun note(id: String) = "n:$id"
@@ -41,6 +41,7 @@ object Routes {
     fun tabOf(route: String, sharedFolder: Boolean = false): Tab? = when {
         route == TASKS -> Tab.Tasks
         route == ASK -> Tab.Ask
+        route == FIND -> Tab.Search
         route == SHARED -> Tab.Shared
         route.startsWith("f:") -> if (sharedFolder) Tab.Shared else Tab.Notes
         route == NOTES || route == RECENT || route == TRASH || route == TAGS || route.startsWith("tag:") -> Tab.Notes
@@ -48,28 +49,51 @@ object Routes {
     }
 }
 
-/** The back stack: pure, so it is tested without a device. The bottom is always a place's top. */
-data class NavStack(val items: List<String> = listOf(Routes.NOTES)) {
+/**
+ * The back stack: pure, so it is tested without a device. Each bottom-bar place keeps its own stack, the way Android apps do:
+ * leaving Notes for Tasks and coming back finds the notebook you were in. [items] is the stack on screen; its bottom is always
+ * a place's top. [parked] holds the stacks of the places not on screen.
+ */
+data class NavStack(val items: List<String> = listOf(Routes.NOTES), val parked: Map<Tab, List<String>> = emptyMap()) {
     val top: String get() = items.last()
-    val canPop: Boolean get() = items.size > 1
+    /** The place on screen. */
+    val tab: Tab get() = Tab.entries.firstOrNull { it.root == items.first() } ?: Tab.Notes
+    /** Back has somewhere to go inside the app: up the stack, or from another place's top to Notes. */
+    val canPop: Boolean get() = items.size > 1 || tab != Tab.Notes
 
-    fun push(route: String) = if (route == top) this else NavStack(items + route)
+    fun push(route: String) = if (route == top) this else copy(items = items + route)
 
     /** Opening a note while another is open (a tablet's detail pane) replaces it rather than stacking them. */
     fun openNote(id: String): NavStack {
         val r = Routes.note(id)
         val base = if (Routes.isNote(top)) items.dropLast(1) else items
-        return NavStack(base + r)
+        return copy(items = base + r)
     }
 
-    fun pop() = if (canPop) NavStack(items.dropLast(1)) else this
+    /** Back: up one screen; from the top of Tasks, Scribe or Shared to Notes; from the top of Notes nowhere (the system leaves the app). */
+    fun pop() = when {
+        items.size > 1 -> copy(items = items.dropLast(1))
+        tab != Tab.Notes -> switchTo(Tab.Notes)
+        else -> this
+    }
 
-    /** A bottom-bar tap: that place's top, with nothing behind it. */
-    fun switchTo(tab: Tab) = NavStack(listOf(tab.root))
+    /** A bottom-bar tap: that place as it was left. A tap on the place already showing goes to its top. */
+    fun switchTo(to: Tab): NavStack {
+        if (to == tab) return copy(items = listOf(to.root))
+        return NavStack(parked[to] ?: listOf(to.root), parked - to + (tab to items))
+    }
 
-    fun encode() = items.joinToString("|")
+    /** True when [route] is on this stack or a parked one, so its screen state is still wanted. */
+    fun holds(route: String) = route in items || parked.values.any { route in it }
+
+    fun encode() = (listOf(items) + parked.values).joinToString("\n") { it.joinToString("|") }
 
     companion object {
-        fun decode(s: String) = NavStack(s.split("|").filter { it.isNotEmpty() }.ifEmpty { listOf(Routes.NOTES) })
+        fun decode(s: String): NavStack {
+            val stacks = s.split("\n").map { l -> l.split("|").filter { it.isNotEmpty() } }.filter { it.isNotEmpty() }
+            val items = stacks.firstOrNull() ?: return NavStack()
+            val parked = stacks.drop(1).mapNotNull { st -> Tab.entries.firstOrNull { it.root == st.first() }?.let { it to st } }.toMap()
+            return NavStack(items, parked)
+        }
     }
 }

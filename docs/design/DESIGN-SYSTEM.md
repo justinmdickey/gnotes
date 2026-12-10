@@ -414,9 +414,19 @@ The page: `view-bg`, text in `text-lg` (17) at line height 1.55, in a column at 
 
 The property grid takes no room above the title unless you ask for it.
 
-- **Wide** (the note pane is at least **1100 px / 1100 sp**): properties move to a **280 px panel** beside the note, with its own scrolling and a 1 px divider. Linked by Property lists there too. The text column keeps its normal width. Web measures the pane; GTK uses a breakpoint on the note view; Android uses the same width in dp.
-- **Narrower**: one collapsed line above the title, **type chip + the first three values that are set** as small chips (for example Book · Done · ★★★★★ · Alexandre Dumas), then a chevron. Tapping it opens the full grid inline below the line. Open or collapsed is remembered **per device, not per note**, and starts **collapsed**.
-- **No type**: only the small **No type** chip. No grid, no summary, no panel (unless notes link here by property, in which case the wide panel lists them).
+- **Wide** (the note pane is at least **1040 px / 1040 sp**, the text's 700 column plus the panel): the type and its properties move to a **340 px panel** beside the note. The text column keeps its normal width. Web measures the pane; GTK uses a breakpoint on the note view; Android uses the same width in dp.
+- **Narrower**: the type chip and one collapsed line above the title, **the first three values that are set** as small chips on `button-bg` (for example Book · Done · ★★★★★ · Alexandre Dumas), then a chevron. Tapping it opens the full grid inline below the line. Open or collapsed is remembered **per device, not per note**, and starts **collapsed**. When the chips don't fit beside the type chip they move to a line of their own, whole; only on that line does a long value shorten with an ellipsis.
+- **No type**: only the small **No type** chip above the title, at every width. No grid, no summary, no panel (unless notes link here by property, in which case the wide panel lists them).
+
+**The panel** is its own surface, the same one as the notebook tree, so the note sits between two matching sides:
+
+- **Surface**: `sidebar-bg`, a 1 px `border` divider on the note's side, `space-lg` above, `space-xl` at the sides, its own scrolling.
+- **Header**: the type's icon and name in bold, with a chevron. It is the type chip's home on wide panes: pressing it opens the type picker, and no type chip shows above the title. Someone who can only read sees the icon and name, with no chevron.
+- **Grid**: two columns, never name over value. Names take a **104 px** column (`text-sm`, `dim-fg`, kind icon first); values fill the rest. Every value starts on the same line down the panel: text, a date and "Empty" start `space-md` in, and a pill's or a star's edge sits there too.
+- **Empty**: the word **Empty** in `dim-fg` at regular weight, never bold. A text value shows no field until you point at it or type in it.
+- **Rating**: five stars, outline while unset. The "Not rated yet" hint shows only in the inline grid, where there is room beside the stars.
+- **Add property**: `text-sm`, semibold, `dim-fg`, its plus lined up with the kind icons.
+- **Linked by Property**: last in the panel, under a 1 px `border` rule with `space-xl` either side of it; with no grid above, it starts the panel with no rule. Its rows line up with the names.
 
 ### 6.4 Today
 

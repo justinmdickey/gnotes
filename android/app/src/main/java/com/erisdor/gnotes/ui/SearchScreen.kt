@@ -29,7 +29,7 @@ import com.erisdor.gnotes.model.SearchResult
 import kotlinx.coroutines.delay
 
 @Composable
-fun SearchScreen(container: AppContainer, selectedNote: String? = null) {
+fun SearchScreen(container: AppContainer, selectedNote: String? = null, asTab: Boolean = false, account: @Composable () -> Unit = {}) {
     val nav = LocalNavigator.current
     var query by rememberSaveable { mutableStateOf("") }
     var meaning by rememberSaveable { mutableStateOf(false) }
@@ -40,7 +40,7 @@ fun SearchScreen(container: AppContainer, selectedNote: String? = null) {
     val focus = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
-        focus.requestFocus()
+        if (!asTab) focus.requestFocus()
         semantic = try { container.tree.read { api, s -> api.features(s) }.semanticSearch } catch (e: GnotesException) { false }
     }
     LaunchedEffect(query, meaning) {
@@ -58,28 +58,26 @@ fun SearchScreen(container: AppContainer, selectedNote: String? = null) {
     Column(Modifier.fillMaxSize()) {
         Surface(color = Gnotes.colors.headerbarBg) {
             Column {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = nav.back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-                    OutlinedTextField(
-                        query, { query = it }, Modifier.weight(1f).focusRequester(focus), singleLine = true,
-                        placeholder = { Text(if (meaning) "Search by meaning" else "Search notes") },
-                        trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Close, "Clear") } },
-                        shape = MaterialTheme.shapes.extraLarge,
-                    )
-                    Spacer(Modifier.width(8.dp))
+                if (asTab) Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 16.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Search", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    account()
                 }
-                if (semantic) Row(Modifier.padding(start = 16.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!meaning, { meaning = false }, label = { Text("Words") })
-                    FilterChip(meaning, { meaning = true }, label = { Text("Words + meaning") })
+                Row(Modifier.fillMaxWidth().padding(start = if (asTab) 16.dp else 4.dp, end = 16.dp, top = if (asTab) 0.dp else 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!asTab) IconButton(onClick = nav.back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                    SearchField(query, { query = it }, "Search all notes", Modifier.weight(1f), focus)
+                }
+                if (semantic) Row(Modifier.padding(start = 16.dp, bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("Words", !meaning) { meaning = false }
+                    Pill("Words and meaning", meaning) { meaning = true }
                 }
                 HorizontalDivider(color = Gnotes.colors.border)
             }
         }
         Box(Modifier.fillMaxSize()) {
             when {
-                !SearchLogic.worthSearching(query) -> EmptyState("Search your notes", "Type a word or two. Titles and text are searched.", GIcon["search"])
-                error != null -> EmptyState("Search failed", error ?: "", GIcon["search"])
-                results.isEmpty() && !busy -> EmptyState("No matches", "Nothing found for “${query.trim()}”.", GIcon["search"])
+                !SearchLogic.worthSearching(query) -> EmptyState("Search your notes", "Find notes by any word in them.", GIcon["search"])
+                error != null -> EmptyState("Couldn't search", error ?: "", GIcon["offline"])
+                results.isEmpty() && !busy -> EmptyState("No results", "Nothing matches “${query.trim()}”.", GIcon["search"])
                 else -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
                     items(results, key = { it.note + (it.file ?: "") + it.source }) { r -> ResultRow(r, r.note == selectedNote) { nav.openNote(r.note) } }
                 }
@@ -92,16 +90,16 @@ fun SearchScreen(container: AppContainer, selectedNote: String? = null) {
 @Composable
 private fun ResultRow(r: SearchResult, selected: Boolean, onClick: () -> Unit) {
     val (text, hits) = SearchLogic.flatten(r.snippet)
-    val hitColor = Gnotes.colors.accent
+    val hitBg = Gnotes.colors.highlightBg; val hitFg = Gnotes.colors.highlightFg
     val styled: AnnotatedString = buildAnnotatedString {
         append(text)
-        hits.forEach { addStyle(SpanStyle(color = hitColor, fontWeight = FontWeight.Bold), it.first, it.last + 1) }
+        hits.forEach { addStyle(SpanStyle(color = hitFg, background = hitBg), it.first, it.last + 1) }
     }
     Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(TreeLogic.displayTitle(r.title), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
+            Text(TreeLogic.displayTitle(r.title), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
             if (r.source == "meaning") Text("similar", color = Gnotes.colors.dimFg, style = MaterialTheme.typography.labelSmall)
         }
-        if (text.isNotBlank()) Text(styled, color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        if (text.isNotBlank()) Text(styled, color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

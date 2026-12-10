@@ -12,6 +12,7 @@ import android.os.Build
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -245,7 +246,7 @@ fun AttachmentSheet(e: AttachLogic.Embed, kind: AttachLogic.Kind, ctl: AttachCon
             mp.prepareAsync(); player = mp; playing = true
         }.onFailure { runCatching { mp.release() } }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    GSheet(onDismiss) {
         Column(Modifier.padding(bottom = 24.dp)) {
             Text(e.label.ifBlank { kind.name }, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium)
             if (kind == AttachLogic.Kind.Memo) SheetRow(if (playing) "Stop" else "Play") { toggle() }
@@ -300,7 +301,7 @@ fun RecorderSheet(onDone: (File) -> Unit, onDismiss: () -> Unit) {
     }
     DisposableEffect(Unit) { onDispose { if (recorder != null) { runCatching { recorder?.stop() }; runCatching { recorder?.release() }; file?.delete() } } }
 
-    ModalBottomSheet(onDismissRequest = { finish(false) }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    GSheet({ finish(false) }) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Voice memo", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(16.dp))
@@ -315,6 +316,47 @@ fun RecorderSheet(onDone: (File) -> Unit, onDismiss: () -> Unit) {
                     Button(onClick = { finish(true) }, enabled = recorder != null) { Text("Stop and add") }
                 }
             }
+        }
+    }
+}
+
+/** An attachment or picture line drawn in the reading view: the photo itself, or a chip for a memo or a file. Tap for what you can do with it. */
+@Composable
+fun EmbedBlock(b: com.erisdor.gnotes.data.MdBlock.Embed, ctl: AttachController, onOpen: (AttachLogic.Embed, AttachLogic.Kind) -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    val id = b.target.removePrefix("att:").takeIf { b.target.startsWith("att:") }
+    if (id == null) {
+        // A picture from the web.
+        if (b.target.startsWith("http://") || b.target.startsWith("https://"))
+            AsyncImage(b.target, b.label.ifBlank { "Picture" }, Modifier.fillMaxWidth().heightIn(max = 420.dp).clip(shape), contentScale = ContentScale.Fit, alignment = Alignment.CenterStart)
+        else Text(b.label.ifBlank { b.target }, color = Gnotes.colors.dimFg)
+        return
+    }
+    val e = AttachLogic.Embed(id, b.label, !b.image, 0)
+    val meta = ctl.metas[id]
+    val kind = AttachLogic.kindOf(e, meta?.mime)
+    val url = ctl.url(id)
+    val cookie = ctl.auth?.second
+    if (kind == AttachLogic.Kind.Photo) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 420.dp).clip(shape).background(Gnotes.colors.entryBg).clickable { onOpen(e, kind) }, Alignment.Center) {
+            if (url != null && cookie != null) {
+                val req = ImageRequest.Builder(LocalContext.current).data(url).httpHeaders(NetworkHeaders.Builder().set("Cookie", cookie).build()).build()
+                AsyncImage(req, b.label.ifBlank { "Photo" }, Modifier.fillMaxWidth(), contentScale = ContentScale.FillWidth)
+            }
+            if (id in ctl.busy) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+        }
+    } else {
+        Row(
+            Modifier.fillMaxWidth().clip(shape).background(Gnotes.colors.entryBg).clickable { onOpen(e, kind) }.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (kind == AttachLogic.Kind.Memo) Icon(Icons.Filled.PlayArrow, null, tint = Gnotes.colors.accent) else GIconView("file", tint = Gnotes.colors.accent)
+            Column(Modifier.weight(1f)) {
+                Text(b.label.ifBlank { meta?.filename ?: "Attachment" }, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val sub = if (kind == AttachLogic.Kind.Memo) "Voice memo" else meta?.let { AttachLogic.humanSize(it.size) }
+                if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg)
+            }
+            if (id in ctl.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         }
     }
 }

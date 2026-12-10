@@ -1,11 +1,18 @@
 package com.erisdor.gnotes.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -21,6 +28,7 @@ import com.erisdor.gnotes.model.TaskItem
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneOffset
 
@@ -31,9 +39,15 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
     val st by container.tasks.state.collectAsState()
+    val tree by container.tree.state.collectAsState()
     val today = remember { LocalDate.now() }
     var query by rememberSaveable { mutableStateOf("") }
+    var picked by rememberSaveable { mutableStateOf(container.ui.tasksScope) }
+    var showDone by rememberSaveable { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
+    // The clock, for Up Next: once a minute is as fine as its labels get.
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(30_000); now = LocalDateTime.now() } }
     // Reminders need the notification permission (Android 13+): ask the first time Tasks opens.
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val askNotify = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {}
@@ -43,11 +57,20 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
     }
     LaunchedEffect(st.error) { st.error?.let { toast.show(it, null, null); container.tasks.dismissError() } }
 
-    val groups = TasksLogic.grouped(st.items, today, query)
+    val board = remember(st.items, tree.notebooks, tree.notes, picked, query, now) { TasksLogic.board(st.items, tree.notebooks, tree.notes, picked, query, now) }
+    fun tick(t: TaskItem, done: Boolean) {
+        scope.launch {
+            val next = container.tasks.setDone(t, done)
+            when {
+                next != null -> toast.show("Next: ${TasksLogic.whenLabel(next, t.time, today).text}", null, null)
+                done -> toast.show("Checked off", "Undo") { scope.launch { container.tasks.setDone(t, false) } }
+            }
+        }
+    }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background, contentWindowInsets = WindowInsets(0),
         topBar = {
-            Column {
+            Column(Modifier.background(Gnotes.colors.headerbarBg)) {
                 TopAppBar(
                     windowInsets = WindowInsets(0), colors = TopAppBarDefaults.topAppBarColors(containerColor = Gnotes.colors.headerbarBg),
                     title = {
@@ -57,108 +80,161 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
                             if (line.isNotEmpty()) Text(line, color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall)
                         }
                     },
-                    actions = { Avatar(displayName) { nav.go(com.erisdor.gnotes.ui.nav.Routes.SETTINGS) }; Spacer(Modifier.width(8.dp)) },
+                    actions = { AccountMenu(displayName, baseUrl, container.updates, { nav.go(com.erisdor.gnotes.ui.nav.Routes.SETTINGS) }, onSignOut); Spacer(Modifier.width(GnotesTokens.Space.lg)) },
                 )
-                OutlinedTextField(
-                    query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), singleLine = true,
-                    placeholder = { Text("Filter tasks") }, shape = MaterialTheme.shapes.extraLarge,
-                )
+                SearchField(query, { query = it }, "Search tasks", Modifier.padding(horizontal = GnotesTokens.Space.xl).padding(bottom = GnotesTokens.Space.md))
+                if (board.scopes.isNotEmpty()) LazyRow(
+                    contentPadding = PaddingValues(horizontal = GnotesTokens.Space.xl), horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.md),
+                    modifier = Modifier.padding(bottom = GnotesTokens.Space.md),
+                ) {
+                    items(board.scopes, key = { it.id }) { s -> Pill(s.label, board.showing == s.id) { picked = s.id; container.ui.tasksScope = s.id } }
+                }
                 HorizontalDivider(color = Gnotes.colors.border)
             }
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = { adding = true }, containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary) {
-                Icon(Icons.Filled.Add, "New task")
-            }
+            FloatingActionButton(onClick = { adding = true }, containerColor = Gnotes.colors.accentBg, contentColor = Gnotes.colors.accentFg) { GIconView("plus", desc = "New task") }
         },
     ) { pad ->
         PullToRefreshBox(isRefreshing = st.refreshing, onRefresh = { scope.launch { container.tasks.refresh() } }, modifier = Modifier.padding(pad).fillMaxSize()) {
-            if (st.loaded && groups.isEmpty()) {
-                EmptyState(if (query.isBlank()) "Nothing to do" else "No matching tasks", "Checkboxes in your notes show up here. Tap + to add one to your Inbox.", GIcon["checklist"])
-            } else LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
-                groups.forEach { (bucket, tasks) ->
-                    item(key = "h${bucket.name}") { SectionHeader(bucket.label) }
-                    items(tasks, key = { it.key }) { t ->
-                        TaskRow(t, today, onOpen = { nav.openNote(t.note) }, onTick = { done ->
-                            scope.launch {
-                                val next = container.tasks.setDone(t, done)
-                                when {
-                                    next != null -> toast.show("Repeats: next ${TasksLogic.dueLabel(next, today).text}", null, null)
-                                    done -> toast.show("Done", "Undo") { scope.launch { container.tasks.setDone(t, false) } }
-                                }
+            when {
+                !st.loaded -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp) }
+                board.isEmpty && query.isNotBlank() -> EmptyState("No results", "No open task has “${query.trim()}”.", GIcon["search"])
+                board.isEmpty -> EmptyState("Nothing to do", "Checkboxes in your notes show up here. Type “- [ ]” in a note, or add one with +.", GIcon["checklist"])
+                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
+                    if (board.upNext.isNotEmpty()) {
+                        item(key = "h:next") { SectionHeader("Up next") }
+                        items(board.upNext, key = { "n" + it.key }) { t -> TaskRow(t, TasksLogic.nextLabel(t, now), { nav.openNote(t.note) }) { tick(t, it) } }
+                    }
+                    board.sections.forEach { sec ->
+                        item(key = "h:" + sec.key) { SectionHeader(sec.label) }
+                        items(sec.items, key = { sec.key + it.key }) { t -> TaskRow(t, t.due?.let { TasksLogic.whenLabel(it, t.time, today) }, { nav.openNote(t.note) }) { tick(t, it) } }
+                    }
+                    if (board.done.isNotEmpty()) {
+                        item(key = "done") {
+                            TextButton(onClick = { showDone = !showDone }, Modifier.padding(horizontal = GnotesTokens.Space.md, vertical = GnotesTokens.Space.md)) {
+                                Text(if (showDone) "Hide done" else "Show ${board.done.size} done", color = Gnotes.colors.accent)
                             }
-                        })
+                        }
+                        if (showDone) items(board.done, key = { "d" + it.key }) { t -> TaskRow(t, null, { nav.openNote(t.note) }) { tick(t, it) } }
                     }
                 }
             }
         }
     }
     if (adding) AddTaskSheet(onDismiss = { adding = false }) { text, due, time, repeat ->
-        scope.launch { try { container.tasks.add(text, due, time, repeat); toast.show("Added to Inbox", null, null) } catch (e: Exception) { toast.show(e.message ?: "Couldn't add the task.", null, null) } }
+        scope.launch {
+            try { container.tasks.add(text, due, time, repeat); toast.show("Added to Inbox", null, null) }
+            catch (e: Exception) { toast.show(e.message ?: "Couldn't add the task", null, null) }
+        }
+    }
+}
+
+/** A choice chip: the one that is on is filled blue. */
+@Composable
+fun Pill(label: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick, shape = androidx.compose.foundation.shape.CircleShape, modifier = modifier.heightIn(min = 34.dp),
+        color = if (on) Gnotes.colors.accentBg else Gnotes.colors.buttonBg, contentColor = if (on) Gnotes.colors.accentFg else Gnotes.colors.fg,
+    ) {
+        Box(Modifier.padding(horizontal = 14.dp), Alignment.Center) { Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, maxLines = 1) }
     }
 }
 
 @Composable
-private fun TaskRow(t: TaskItem, today: LocalDate, onOpen: () -> Unit, onTick: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).heightIn(min = 56.dp).padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(t.done, onTick)
-        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+private fun TaskRow(t: TaskItem, due: TasksLogic.Label?, onOpen: () -> Unit, onTick: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).heightIn(min = GnotesTokens.Size.row).padding(end = GnotesTokens.Space.xl), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(GnotesTokens.Size.row, GnotesTokens.Size.touch)
+                .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Checkbox) { onTick(!t.done) }
+                .semantics { contentDescription = if (t.done) "Done, tap to reopen" else "Check off" },
+            Alignment.Center,
+        ) { TickBox(t.done) }
+        Column(Modifier.weight(1f).padding(vertical = GnotesTokens.Space.md)) {
             Text(
                 t.text, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                textDecoration = if (t.done) TextDecoration.LineThrough else null,
+                color = if (t.done) Gnotes.colors.dimFg else Gnotes.colors.fg, textDecoration = if (t.done) TextDecoration.LineThrough else null,
             )
-            val sub = listOfNotNull(t.title.takeIf { it.isNotBlank() }).joinToString()
-            if (sub.isNotEmpty()) Text(sub, color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            val sub = listOfNotNull(t.title.ifBlank { "New note" }, t.column).joinToString(" › ") + (t.repeat?.let { " · " + TasksLogic.repeatLabel(it) } ?: "")
+            Text(sub, color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (t.due != null) {
-            val l = TasksLogic.whenLabel(t.due, t.time, today)
-            val color = when (l.tone) { TasksLogic.Tone.Late -> Gnotes.colors.destructive; TasksLogic.Tone.Today -> Gnotes.colors.accent; else -> Gnotes.colors.dimFg }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (due != null && due.text.isNotEmpty()) {
+            val color = when (due.tone) { TasksLogic.Tone.Late -> Gnotes.colors.destructive; TasksLogic.Tone.Today, TasksLogic.Tone.Soon -> Gnotes.colors.accent; else -> Gnotes.colors.dimFg }
+            Row(Modifier.padding(start = GnotesTokens.Space.md), horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.xs), verticalAlignment = Alignment.CenterVertically) {
                 if (t.time != null) GIconView("bell", tint = color, size = 14)
-                if (t.repeat != null) GIconView("repeat", tint = color, size = 14)
-                Text(l.text, color = color, style = MaterialTheme.typography.bodySmall)
+                Text(due.text, color = color, style = MaterialTheme.typography.bodySmall, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun AddTaskSheet(onDismiss: () -> Unit, onAdd: (String, String?, String?, String?) -> Unit) {
+    val today = remember { LocalDate.now() }
     var text by remember { mutableStateOf("") }
-    var date by remember { mutableStateOf<String?>(null) }
-    var time by remember { mutableStateOf<String?>(null) }
+    var date by remember { mutableStateOf<LocalDate?>(null) }
+    /** Which Due chip is on: none, today, tomorrow, weekend, next week or pick. */
+    var due by remember { mutableStateOf("none") }
+    var time by remember { mutableStateOf<LocalTime?>(null) }
+    var remind by remember { mutableStateOf("none") }
     var repeat by remember { mutableStateOf<String?>(null) }
     var pickDate by remember { mutableStateOf(false) }
     var pickTime by remember { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("New task", style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("What needs doing?") }, singleLine = true)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AssistChip(onClick = { pickDate = true }, label = { Text(date ?: "Date") }, leadingIcon = { GIconView("calendar", size = 18) })
-                AssistChip(onClick = { pickTime = true }, label = { Text(time ?: "Time") }, enabled = date != null, leadingIcon = { GIconView("bell", size = 18) })
+    val is24 = android.text.format.DateFormat.is24HourFormat(androidx.compose.ui.platform.LocalContext.current)
+    fun clock(t: LocalTime) = t.format(java.time.format.DateTimeFormatter.ofPattern(if (is24) "HH:mm" else "h:mm a"))
+    @Composable fun Chips(title: String, content: @Composable FlowRowScope.() -> Unit) {
+        Column(verticalArrangement = Arrangement.spacedBy(GnotesTokens.Space.sm)) {
+            Text(title, color = Gnotes.colors.dimFg, style = MaterialTheme.typography.labelMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.md), verticalArrangement = Arrangement.spacedBy(GnotesTokens.Space.md), content = content)
+        }
+    }
+    GSheet(onDismiss) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = GnotesTokens.Space.xl2).padding(bottom = GnotesTokens.Space.xl2), verticalArrangement = Arrangement.spacedBy(GnotesTokens.Space.xl)) {
+            Text("New task", style = MaterialTheme.typography.titleLarge)
+            OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), placeholder = { Text("What needs doing?") }, singleLine = true)
+            Chips("Due") {
+                Pill("No date", due == "none") { due = "none"; date = null; time = null; remind = "none"; repeat = null }
+                listOf("today" to "Today", "tomorrow" to "Tomorrow", "weekend" to "Weekend", "next week" to "Next week").forEach { (id, label) ->
+                    Pill(label, due == id) { due = id; date = TasksLogic.quickDue(id, today) }
+                }
+                Pill(if (due == "pick" && date != null) date!!.format(java.time.format.DateTimeFormatter.ofPattern("MMM d")) else "Pick a date…", due == "pick") { pickDate = true }
             }
-            if (date != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TasksLogic.REPEATS.forEach { r -> FilterChip(repeat == r, { repeat = if (repeat == r) null else r }, label = { Text(r) }) }
+            Chips("Remind me") {
+                Pill("No time", remind == "none") { remind = "none"; time = null }
+                listOf(10 to "In 10 minutes", 30 to "In 30 minutes", 60 to "In 1 hour").forEach { (min, label) ->
+                    Pill(label, remind == "in$min") {
+                        val at = LocalDateTime.now().plusMinutes(min.toLong()).withSecond(0).withNano(0)
+                        remind = "in$min"; time = at.toLocalTime(); date = at.toLocalDate(); due = if (at.toLocalDate() == today) "today" else "tomorrow"
+                    }
+                }
+                Pill(if (remind == "at" && time != null) clock(time!!) else "At a time…", remind == "at") { pickTime = true }
             }
-            Button(onClick = { onAdd(text, date, time, repeat); onDismiss() }, enabled = text.isNotBlank(), modifier = Modifier.align(Alignment.End)) { Text("Add") }
+            Chips("Repeat") {
+                Pill("Never", repeat == null) { repeat = null }
+                TasksLogic.REPEATS.forEach { r -> Pill(TasksLogic.repeatLabel(r), repeat == r) { repeat = r; if (date == null) { date = today; due = "today" } } }
+            }
+            Text("Goes to your Inbox note.", color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodyMedium)
+            Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.md)) {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+                Button(onClick = { onAdd(text.trim(), date?.toString(), time?.let { "%02d:%02d".format(it.hour, it.minute) }, repeat); onDismiss() }, enabled = text.isNotBlank()) { Text("Add") }
+            }
         }
     }
     if (pickDate) {
         val s = rememberDatePickerState()
         DatePickerDialog(
             onDismissRequest = { pickDate = false },
-            confirmButton = { TextButton(onClick = { s.selectedDateMillis?.let { date = Instant.ofEpochMilli(it).atOffset(ZoneOffset.UTC).toLocalDate().toString() }; pickDate = false }) { Text("OK") } },
-            dismissButton = { TextButton(onClick = { date = null; time = null; repeat = null; pickDate = false }) { Text("Clear") } },
+            confirmButton = { TextButton(onClick = { s.selectedDateMillis?.let { date = Instant.ofEpochMilli(it).atOffset(ZoneOffset.UTC).toLocalDate(); due = "pick" }; pickDate = false }) { Text("Set") } },
+            dismissButton = { TextButton(onClick = { pickDate = false }) { Text("Cancel") } },
         ) { DatePicker(s) }
     }
     if (pickTime) {
-        val s = rememberTimePickerState(is24Hour = true)
+        val s = rememberTimePickerState(is24Hour = is24)
         AlertDialog(
             onDismissRequest = { pickTime = false },
-            confirmButton = { TextButton(onClick = { time = LocalTime.of(s.hour, s.minute).toString(); pickTime = false }) { Text("OK") } },
-            dismissButton = { TextButton(onClick = { time = null; pickTime = false }) { Text("No time") } },
+            confirmButton = { TextButton(onClick = { time = LocalTime.of(s.hour, s.minute); remind = "at"; if (date == null) { date = today; due = "today" }; pickTime = false }) { Text("Set") } },
+            dismissButton = { TextButton(onClick = { pickTime = false }) { Text("Cancel") } },
             text = { TimePicker(s) },
         )
     }
