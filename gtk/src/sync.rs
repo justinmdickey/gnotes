@@ -41,6 +41,7 @@ pub enum Event {
     TasksChanged,
     /// A note type was made, changed or deleted.
     TypesChanged,
+    ViewsChanged,
     /// Some note's type or values changed; lists built from them (a note's relations) refetch.
     PropsChanged,
     /// Your own account changed on another device; refetch `/me`.
@@ -103,6 +104,7 @@ fn parse_control(text: &str) -> Option<Event> {
         "tasks_changed" => Event::TasksChanged,
         "me_changed" => Event::MeChanged,
         "types_changed" => Event::TypesChanged,
+        "views_changed" => Event::ViewsChanged,
         "props_changed" => Event::PropsChanged,
         "reminder" => Event::Reminder(serde_json::from_value(msg).ok()?),
         "joined" => {

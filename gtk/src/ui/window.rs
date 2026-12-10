@@ -19,6 +19,8 @@ pub enum Place {
     Tasks,
     Recent,
     Tags,
+    /// A saved view by id, or `new` for one not saved yet.
+    View(String),
     Search,
     Ask,
     Shared,
@@ -349,6 +351,7 @@ impl Main {
             Place::Tasks => super::tasks::page(self),
             Place::Recent => lists::recent_page(self),
             Place::Tags => lists::tags_page(self),
+            Place::View(id) => super::views::page(self, id),
             Place::Search => lists::search_page(self),
             Place::Ask => self.ask().page.clone(),
             Place::Shared => lists::shared_page(self),
@@ -378,7 +381,7 @@ impl Main {
         let editor = Editor::new(self, id);
         let page = editor.page.clone();
         *self.editor.borrow_mut() = Some(editor);
-        let listing = matches!(&*self.place.borrow(), Place::Tasks | Place::Recent | Place::Tags | Place::Search | Place::Ask | Place::Shared | Place::Trash);
+        let listing = matches!(&*self.place.borrow(), Place::Tasks | Place::Recent | Place::Tags | Place::View(_) | Place::Search | Place::Ask | Place::Shared | Place::Trash);
         if over_list && listing {
             self.nav.push(&page);
         } else {

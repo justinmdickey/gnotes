@@ -294,7 +294,7 @@ async function seed(page) {
       ["Braiding Sweetgrass", "Robin Wall Kimmerer", "Done", 5, "2026-10-08"],
       ["Piranesi 2: The Halls", "Susanna Clarke", "Reading", null, "2026-12-01"],
       ["Project Hail Mary", "Andy Weir", "Done", 4, "2026-07-19"],
-      ["The Left Hand of Darkness", "Ursula K. Le Guin", "Want to read", null, null],
+      ["The Left Hand of Darkness", "Ursula K. Le Guin", "To read", null, null],
       ["A Gentleman in Moscow", "Amor Towles", "Done", 3, "2026-05-30"],
     ];
     for (const [t, a, st, r, d] of shelf) {
