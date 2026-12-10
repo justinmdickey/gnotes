@@ -72,3 +72,36 @@ object AttachLogic {
         else -> "$bytes B"
     }
 }
+
+/** An attachment link shown as just its label: original text [start, end) is drawn as [label]. */
+data class Collapse(val start: Int, val end: Int, val label: String)
+
+/** Offsets between the real note text and the text drawn with attachment links collapsed to their labels. */
+class CollapseMap(val spans: List<Collapse>) {
+    fun toDisplay(o: Int): Int {
+        var shift = 0
+        for (c in spans) {
+            if (c.end <= o) shift += c.label.length - (c.end - c.start)
+            else if (c.start < o) return c.start + shift + c.label.length
+            else break
+        }
+        return o + shift
+    }
+
+    fun toOriginal(t: Int): Int {
+        var shift = 0
+        for (c in spans) {
+            val ds = c.start + shift
+            val de = ds + c.label.length
+            if (t <= ds) return t - shift
+            if (t < de) return if (t - ds < c.label.length / 2) c.start else c.end
+            shift += c.label.length - (c.end - c.start)
+        }
+        return t - shift
+    }
+
+    companion object {
+        private val LINK = Regex("!?\\[([^\\]\\n]*)\\]\\(att:[0-9a-f-]{36}\\)")
+        fun of(text: String) = CollapseMap(LINK.findAll(text).map { Collapse(it.range.first, it.range.last + 1, it.groupValues[1].ifBlank { "Attachment" }) }.toList())
+    }
+}

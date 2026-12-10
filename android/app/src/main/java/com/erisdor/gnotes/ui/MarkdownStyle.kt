@@ -13,11 +13,29 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextDecoration
 import com.erisdor.gnotes.data.TasksLogic
+import com.erisdor.gnotes.data.CollapseMap
 
 /** Light Markdown marking while typing: headings big and bold, `code` fences monospace, list/checkbox marks dim. Text length never changes. */
 class MarkdownStyle(private val dim: Color, private val accent: Color) : VisualTransformation {
-    override fun filter(text: AnnotatedString): TransformedText =
-        TransformedText(annotate(text.text), OffsetMapping.Identity)
+    /** Attachment links are drawn as their labels only; the note text keeps them. */
+    override fun filter(text: AnnotatedString): TransformedText {
+        val styled = annotate(text.text)
+        val map = CollapseMap.of(text.text)
+        if (map.spans.isEmpty()) return TransformedText(styled, OffsetMapping.Identity)
+        val out = buildAnnotatedString {
+            var at = 0
+            for (c in map.spans) {
+                append(styled.subSequence(at, c.start))
+                pushStyle(SpanStyle(color = accent, fontWeight = FontWeight.Medium, textDecoration = TextDecoration.Underline)); append(c.label); pop()
+                at = c.end
+            }
+            append(styled.subSequence(at, styled.length))
+        }
+        return TransformedText(out, object : OffsetMapping {
+            override fun originalToTransformed(offset: Int) = map.toDisplay(offset)
+            override fun transformedToOriginal(offset: Int) = map.toOriginal(offset)
+        })
+    }
 
     fun annotate(text: String): AnnotatedString = buildAnnotatedString {
         append(text)

@@ -104,7 +104,7 @@ Findings:
 | Photo text (OCR) | Tap the tile in the attachment strip | done (seen live against a mock) |
 | Voice memo with transcript | Recorder sheet, uploaded then transcribed | done (seen live; transcribed after recording) |
 | Live transcript while recording | Needs the server's realtime websocket; transcribed after recording instead | planned |
-| Files (PDF etc.) as chips | Attachment strip | partial (attach and show; unit-tested, not seen live; no open/download yet) |
+| Files (PDF etc.) as chips | Attachment strip, Open hands the downloaded file to another app | done (seen live: opened in the Photos viewer) |
 
 ## Sharing
 

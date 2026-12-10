@@ -169,7 +169,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                                 val up = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
                                 if (!st.canEdit || (up.position - down.position).getDistance() > 12f) return@awaitEachGesture
-                                val off = layout?.getOffsetForPosition(up.position) ?: return@awaitEachGesture
+                                val off = layout?.getOffsetForPosition(up.position)?.let { com.erisdor.gnotes.data.CollapseMap.of(value.text).toOriginal(it) } ?: return@awaitEachGesture
                                 val e = MarkdownEdit.toggleCheckboxAt(value.text, off) ?: return@awaitEachGesture
                                 value = TextFieldValue(e.text, value.selection)
                                 vm.editor.edit(e.text)

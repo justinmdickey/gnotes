@@ -128,6 +128,26 @@ class AttachController(
         }
     }
 
+    /** Downloads a file into the cache and hands it to whatever app opens that type. */
+    fun open(id: String) {
+        if (id in busy) return
+        busy = busy + id
+        scope.launch {
+            try {
+                val meta = metas[id] ?: container.tree.read { api, s -> api.attachmentMeta(s, id) }
+                val data = container.tree.read { api, s -> api.downloadAttachment(s, id) }
+                val f = withContext(Dispatchers.IO) {
+                    val dir = File(context.cacheDir, "share").apply { mkdirs() }
+                    File(dir, meta.filename.replace(Regex("[^A-Za-z0-9._ -]"), "_").ifBlank { "file" }).also { it.writeBytes(data) }
+                }
+                val uri = androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".files", f)
+                val view = android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri, meta.mime.ifBlank { "*/*" })
+                    .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                try { context.startActivity(view) } catch (_: android.content.ActivityNotFoundException) { toast("No app here can open that file") }
+            } catch (e: Exception) { fail(e, "Couldn't open the file") } finally { busy = busy - id }
+        }
+    }
+
     fun remove(id: String) {
         val before = text()
         val after = AttachLogic.remove(before, id)
@@ -229,6 +249,7 @@ fun AttachmentSheet(e: AttachLogic.Embed, kind: AttachLogic.Kind, ctl: AttachCon
         Column(Modifier.padding(bottom = 24.dp)) {
             Text(e.label.ifBlank { kind.name }, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.titleMedium)
             if (kind == AttachLogic.Kind.Memo) SheetRow(if (playing) "Stop" else "Play") { toggle() }
+            if (kind == AttachLogic.Kind.File) SheetRow("Open") { ctl.open(e.id); onDismiss() }
             if (kind == AttachLogic.Kind.Photo && photoText && canEdit) SheetRow("Get text from photo") { ctl.readPhoto(e.id); onDismiss() }
             if (kind == AttachLogic.Kind.Memo && transcription && canEdit) SheetRow("Transcribe") { ctl.transcribe(e.id); onDismiss() }
             if (canEdit) SheetRow("Remove from note") { ctl.remove(e.id); onDismiss() }

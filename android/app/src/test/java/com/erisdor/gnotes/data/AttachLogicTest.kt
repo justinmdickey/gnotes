@@ -64,3 +64,35 @@ class AttachLogicTest {
         assertEquals("512 B", AttachLogic.humanSize(512)); assertEquals("3 KB", AttachLogic.humanSize(3072)); assertEquals("2.0 MB", AttachLogic.humanSize(2_097_152))
     }
 }
+
+class CollapseMapTest {
+    private val id = "01a25d2b-668d-71cd-8727-0f67be22276f"
+    private val text = "# T\n![Photo](att:$id)\nafter"
+
+    @Test fun findsLinksAndLabels() {
+        val m = CollapseMap.of(text)
+        assertEquals(1, m.spans.size)
+        assertEquals("Photo", m.spans[0].label)
+        assertEquals(4, m.spans[0].start)
+    }
+
+    @Test fun offsetsRoundTripOutsideTheLink() {
+        val m = CollapseMap.of(text)
+        assertEquals(3, m.toDisplay(3)); assertEquals(3, m.toOriginal(3))
+        assertEquals(4 + 5, m.toDisplay(m.spans[0].end))
+        assertEquals(m.spans[0].end, m.toOriginal(9))
+        // the last offset of the note maps both ways
+        assertEquals(text.length, m.toOriginal(m.toDisplay(text.length)))
+    }
+
+    @Test fun insideTheLinkSnapsToItsEnds() {
+        val m = CollapseMap.of(text)
+        assertEquals(9, m.toDisplay(10))
+        assertEquals(4, m.toOriginal(5)); assertEquals(m.spans[0].end, m.toOriginal(8))
+    }
+
+    @Test fun noLinksIsIdentity() {
+        val m = CollapseMap.of("plain [x](http://a)")
+        assertEquals(7, m.toDisplay(7)); assertEquals(7, m.toOriginal(7))
+    }
+}
