@@ -1,0 +1,115 @@
+{
+    "total": 8,
+    "type_total": 8,
+    "ignored": [],
+    "rows": [
+        {
+            "id": "01a25ed8-471b-70b1-99e1-31d0d30c7d9f",
+            "title": "Braiding Sweetgrass",
+            "notebook_id": "01a25ed8-470a-71a0-a2ca-bf9d6d90ada7",
+            "updated_at": 1796887562018,
+            "pinned": false,
+            "tags": [],
+            "props": {
+                "01a25ed8-46f7-70a2-add8-ce19a052f738": "Robin Wall Kimmerer",
+                "01a25ed8-46f7-70a2-add8-ce1ab9737cd2": "01a25ed8-46f7-70a2-add8-ce1d8e2f017f",
+                "01a25ed8-46f7-70a2-add8-ce1e8dfcd23a": 5.0,
+                "01a25ed8-46f7-70a2-add8-ce1f3f49d8c1": "2026-10-11"
+            }
+        },
+        {
+            "id": "01a25ed8-4736-774d-8c16-65b3bd9e46ff",
+            "title": "The Count of Monte Cristo",
+            "notebook_id": "01a25ed8-470a-71a0-a2ca-bf9d6d90ada7",
+            "updated_at": 1796887562044,
+            "pinned": false,
+            "tags": [],
+            "props": {
+                "01a25ed8-46f7-70a2-add8-ce19a052f738": "Alexandre Dumas",
+                "01a25ed8-46f7-70a2-add8-ce1ab9737cd2": "01a25ed8-46f7-70a2-add8-ce1d8e2f017f",
+                "01a25ed8-46f7-70a2-add8-ce1e8dfcd23a": 5.0,
+                "01a25ed8-46f7-70a2-add8-ce1f3f49d8c1": "2026-09-01"
+            }
+        },
+        {
+            "id": "01a25ed8-474f-7077-868d-831b11cff00f",
+            "title": "Project Hail Mary",
+            "notebook_id": "01a25ed8-470a-71a0-a2ca-bf9d6d90ada7",
+            "updated_at": 1796887562069,
+            "pinned": false,
+            "tags": [],
+            "props": {
+                "01a25ed8-46f7-70a2-add8-ce19a052f738": "Andy Weir",
+                "01a25ed8-46f7-70a2-add8-ce1ab9737cd2": "01a25ed8-46f7-70a2-add8-ce1d8e2f017f",
+                "01a25ed8-46f7-70a2-add8-ce1e8dfcd23a": 4.0,
+                "01a25ed8-46f7-70a2-add8-ce1f3f49d8c1": "2026-07-23"
+            }
+        },
+        {
+            "id": "01a25ed8-4768-718c-ba7c-3ff3bcaa8370",
+            "title": "The Overstory",
+            "notebook_id": "01a25ed8-470a-71a0-a2ca-bf9d6d90ada7",
+            "updated_at": 1796887562093,
+            "pinned": false,
+            "tags": [],
+            "props": {
+                "01a25ed8-46f7-70a2-add8-ce19a052f738": "Richard Powers",
+                "01a25ed8-46f7-70a2-add8-ce1ab9737cd2": "01a25ed8-46f7-70a2-add8-ce1ca2103015",
+                "01a25ed8-46f7-70a2-add8-ce1e8dfcd23a": 4.0,
+                "01a25ed8-46f7-70a2-add8-ce1f3f49d8c1": "2026-11-12"
+            }
+        },
+        {
+            "id": "01a25ed8-4781-76d9-b55d-380b451449de",
+            "title": "A Gentleman in Moscow",
+            "notebook_id": "01a25ed8-470a-71a0-a2ca-bf9d6d90ada7",
+            "updated_at": 1796887562118,
+            "pinned": false,
+            "tags": [],
+            "props": {
+                "01a25ed8-46f7-70a2-add8-ce19a052f738": "Amor Towles",
+                "01a25ed8-46f7-70a2-add8-ce1ab9737cd2": "01a25ed8-46f7-70a2-add8-ce1d8e2f017f",
+                "01a25ed8-46f7-70a2-add8-ce1e8dfcd23a": 3.0,
+                "01a25ed8-46f7-70a2-add8-ce1f3f49d8c1": "2026-06-03"
+            }
+        },
+        {
+            "id": "01a25ed8-4799-7374-b5c3-da2b1ff2e5e7",
+            "title": "Piranesi",
+            "notebook_id": "01a25ed8-470a-71a0-a2ca-bf9d6d90ada7",
+            "updated_at": 1796887562142,
+            "pinned": false,
+            "tags": [],
+            "props": {
+                "01a25ed8-46f7-70a2-add8-ce19a052f738": "Susanna Clarke",
+                "01a25ed8-46f7-70a2-add8-ce1ab9737cd2": "01a25ed8-46f7-70a2-add8-ce1ca2103015"
+            }
+        },
+        {
+            "id": "01a25ed8-47b1-76da-846f-627f1690acab",
+            "title": "Piranesi 2: The Halls",
+            "notebook_id": "01a25ed8-470a-71a0-a2ca-bf9d6d90ada7",
+            "updated_at": 1796887562166,
+            "pinned": false,
+            "tags": [],
+            "props": {
+                "01a25ed8-46f7-70a2-add8-ce19a052f738": "Susanna Clarke",
+                "01a25ed8-46f7-70a2-add8-ce1ab9737cd2": "01a25ed8-46f7-70a2-add8-ce1ca2103015",
+                "01a25ed8-46f7-70a2-add8-ce1f3f49d8c1": "2026-12-01"
+            }
+        },
+        {
+            "id": "01a25ed8-47c9-72f4-9c37-56c2e69bc7be",
+            "title": "The Left Hand of Darkness",
+            "notebook_id": "01a25ed8-470a-71a0-a2ca-bf9d6d90ada7",
+            "updated_at": 1796887562190,
+            "pinned": false,
+            "tags": [],
+            "props": {
+                "01a25ed8-46f7-70a2-add8-ce19a052f738": "Ursula K. Le Guin",
+                "01a25ed8-46f7-70a2-add8-ce1ab9737cd2": "01a25ed8-46f7-70a2-add8-ce1b2541e08d"
+            }
+        }
+    ],
+    "links": {}
+}

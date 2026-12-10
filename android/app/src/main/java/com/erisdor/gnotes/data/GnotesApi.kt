@@ -49,9 +49,11 @@ class GnotesApi(private val client: OkHttpClient, private val json: Json = Defau
 
     suspend fun note(s: Session, id: String): Note = decode(Note.serializer(), get(s, "/api/v1/notes/$id"))
 
-    suspend fun createNote(s: Session, notebookId: String?, text: String = ""): Note {
+    /** [typeId] makes it a typed note; without one the notebook's default type applies, as on the web. */
+    suspend fun createNote(s: Session, notebookId: String?, text: String = "", typeId: String? = null): Note {
         val body = buildJsonObject {
             if (notebookId != null) put("notebook_id", JsonPrimitive(notebookId))
+            if (typeId != null) put("type", JsonPrimitive(typeId))
             put("text", JsonPrimitive(text))
         }
         return decode(Note.serializer(), send(client, authed(s, "/api/v1/notes").post(body.str()).build()))

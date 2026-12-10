@@ -157,6 +157,22 @@ Findings:
 | Round due label, written dates in list previews | Yes | done |
 | Toast pushes the + button up | Yes | done |
 | Add property under the grid (own types) | Yes | done |
-| Hold-+ menu | Yes | not done |
+| Hold-+ menu | Yes | partial (New note, New notebook, New task; no Voice memo or Photo) |
 | Join invite link (`/join/<token>` opens the app; creates the account) | Yes | done |
 | [[ suggestions | Yes | done (chips above the format bar) |
+
+## Saved views (0.9.0)
+
+| Feature | Web | Android |
+|---|---|---|
+| Views group in the Notes list with counts | Yes | done (refetched on open, no live push) |
+| View screen: name, count line, "Type is" chip | Yes | done (seen live) |
+| Filter chips: add, change, remove, same operators and words | Yes | done (seen: rating, date and link filters) |
+| Sort menu (one key, words by kind) | Yes | partial (one key; the web allows two, kept if already saved) |
+| "Not saved yet" / "Edited" bar, Save view, Save as new | Yes | done (seen live) |
+| Rename, Delete view, Columns | Yes | done (seen live) |
+| New <Type> from a view | Yes | done (seen live: opens typed as Book) |
+| Table on wide screens, cards on narrow | Yes | done (seen live on phone and tablet) |
+| Lenient run of a view whose property was removed | Yes | done ("ignored" note; not seen live) |
+| Live refresh from other devices | Yes | not done (no websocket on Android) |
+| Board (group by, card layout) | Phase 4 | not done; its layout keys are preserved on save |

@@ -12,7 +12,7 @@ enum class Tab(val root: String, val label: String) {
 
 /**
  * Routes are plain strings so the back stack survives rotation and process death:
- * `notes`, `f:<notebook>`, `n:<note>`, `recent`, `trash`, `tags`, `tag:<tag>`, `tasks`, `ask`, `shared`, `settings`, `settings:<section>`.
+ * `notes`, `f:<notebook>`, `n:<note>`, `v:<view>` (`v:new` for one not saved yet), `recent`, `trash`, `tags`, `tag:<tag>`, `tasks`, `ask`, `shared`, `settings`, `settings:<section>`.
  */
 object Routes {
     const val NOTES = "notes"
@@ -31,9 +31,13 @@ object Routes {
     fun folder(id: String?) = if (id == null) NOTES else "f:$id"
     fun note(id: String) = "n:$id"
     fun tag(tag: String) = "tag:$tag"
+    fun view(id: String) = "v:$id"
+    const val NEW_VIEW = "v:new"
     fun settings(section: String) = "settings:$section"
 
     fun isNote(route: String) = route.startsWith("n:")
+    fun isView(route: String) = route.startsWith("v:")
+    fun viewId(route: String) = route.removePrefix("v:")
     fun noteId(route: String) = route.removePrefix("n:")
     fun folderId(route: String): String? = if (route.startsWith("f:")) route.removePrefix("f:") else null
 
@@ -44,6 +48,7 @@ object Routes {
         route == FIND -> Tab.Search
         route == SHARED -> Tab.Shared
         route.startsWith("f:") -> if (sharedFolder) Tab.Shared else Tab.Notes
+        route.startsWith("v:") -> Tab.Notes
         route == NOTES || route == RECENT || route == TRASH || route == TAGS || route.startsWith("tag:") -> Tab.Notes
         else -> null
     }
@@ -62,6 +67,9 @@ data class NavStack(val items: List<String> = listOf(Routes.NOTES), val parked: 
     val canPop: Boolean get() = items.size > 1 || tab != Tab.Notes
 
     fun push(route: String) = if (route == top) this else copy(items = items + route)
+
+    /** Swaps the screen on top for another (a view that was just saved takes its own address). */
+    fun replaceTop(route: String) = copy(items = items.dropLast(1) + route)
 
     /** Opening a note while another is open (a tablet's detail pane) replaces it rather than stacking them. */
     fun openNote(id: String): NavStack {

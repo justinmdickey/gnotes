@@ -1,0 +1,59 @@
+{
+    "views": [
+        {
+            "count": 8,
+            "id": "01a25ed8-4816-730e-bdc3-4f3071421a2b",
+            "layout": {
+                "columns": [
+                    "01a25ed8-46f7-70a2-add8-ce19a052f738",
+                    "01a25ed8-46f7-70a2-add8-ce1ab9737cd2",
+                    "01a25ed8-46f7-70a2-add8-ce1e8dfcd23a",
+                    "01a25ed8-46f7-70a2-add8-ce1f3f49d8c1",
+                    "tags"
+                ],
+                "kind": "table"
+            },
+            "name": "Bookshelf",
+            "position": 0,
+            "query": {
+                "sort": [
+                    {
+                        "dir": "desc",
+                        "field": "01a25ed8-46f7-70a2-add8-ce1e8dfcd23a"
+                    }
+                ],
+                "type_id": "01a25ed8-46f7-70a2-add8-ce1871412e73",
+                "where": []
+            },
+            "updated_at": 1796887562262
+        },
+        {
+            "count": 3,
+            "id": "01a25ed8-481f-725a-a77d-cace386874d6",
+            "layout": {
+                "columns": [
+                    "01a25ed8-46f7-70a2-add8-ce19a052f738",
+                    "01a25ed8-46f7-70a2-add8-ce1ab9737cd2",
+                    "01a25ed8-46f7-70a2-add8-ce1e8dfcd23a",
+                    "01a25ed8-46f7-70a2-add8-ce1f3f49d8c1",
+                    "tags"
+                ],
+                "kind": "table"
+            },
+            "name": "Reading now",
+            "position": 1,
+            "query": {
+                "sort": [],
+                "type_id": "01a25ed8-46f7-70a2-add8-ce1871412e73",
+                "where": [
+                    {
+                        "field": "01a25ed8-46f7-70a2-add8-ce1ab9737cd2",
+                        "op": "is",
+                        "value": "01a25ed8-46f7-70a2-add8-ce1ca2103015"
+                    }
+                ]
+            },
+            "updated_at": 1796887562271
+        }
+    ]
+}

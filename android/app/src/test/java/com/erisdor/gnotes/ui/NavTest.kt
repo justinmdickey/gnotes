@@ -63,3 +63,12 @@ class NavTest {
 
     @Test fun pushingTheSameRouteTwiceIsOnce() = assertEquals(2, NavStack().push("recent").push("recent").items.size)
 }
+
+class ViewRouteTest {
+    @Test fun viewRoutesLiveUnderNotesAndReplaceInPlace() {
+        assertTrue(Routes.isView(Routes.view("abc"))); assertEquals("abc", Routes.viewId("v:abc"))
+        assertEquals(Tab.Notes, Routes.tabOf(Routes.view("abc")))
+        val s = NavStack().push(Routes.NEW_VIEW).replaceTop(Routes.view("abc"))
+        assertEquals(listOf(Routes.NOTES, "v:abc"), s.items)
+    }
+}

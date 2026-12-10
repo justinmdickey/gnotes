@@ -78,6 +78,7 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
         back = { set(stack.pop()) },
         switchTab = { set(stack.switchTo(it)) },
         showDialog = { dialog = it },
+        replace = { set(stack.replaceTop(it)) },
     )
     BackHandler(enabled = stack.canPop) { set(stack.pop()) }
 
@@ -139,6 +140,8 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
                 bottomBar = { if (!wide && showBar) TabBar(tabs, activeTab, onTab = { set(stack.switchTo(it)) }) },
             ) { pad ->
                 Row(Modifier.padding(pad).fillMaxSize()) {
+                    // A view takes the whole width (a table needs it); a note opened from it replaces it, and Back returns.
+                    val viewWide = wide && Routes.isView(listRoute)
                     if (wide) {
                         NavigationRail(containerColor = Gnotes.colors.headerbarBg, windowInsets = WindowInsets(0)) {
                             Spacer(Modifier.height(8.dp))
@@ -153,6 +156,12 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
                             }
                         }
                         VerticalDivider(color = Gnotes.colors.border)
+                        if (viewWide) {
+                            Box(Modifier.weight(1f).fillMaxHeight()) {
+                                if (Routes.isNote(top)) key(top) { NoteHost(container, top) }
+                                else keep.SaveableStateProvider(listRoute) { Destination(container, listRoute, displayName, baseUrl, null) }
+                            }
+                        } else {
                         Box(Modifier.width(380.dp).fillMaxHeight()) {
                             keep.SaveableStateProvider(listRoute) {
                                 Destination(container, listRoute, displayName, baseUrl, selectedNote = if (Routes.isNote(top)) Routes.noteId(top) else null)
@@ -162,6 +171,7 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
                         Box(Modifier.weight(1f).fillMaxHeight()) {
                             if (Routes.isNote(top)) key(top) { NoteHost(container, top, showBack = false) }
                             else EmptyState("No note selected", "Pick a note from the list, or start a new one.")
+                        }
                         }
                     } else {
                         AnimatedContent(
@@ -219,6 +229,7 @@ private fun Destination(container: AppContainer, route: String, displayName: Str
         route == Routes.SETTINGS -> { SettingsScreen(container, displayName, baseUrl, signOut); return }
         route == Routes.TRASH -> { TrashScreen(container); return }
         route == Routes.TAGS -> { TagsScreen(container); return }
+        Routes.isView(route) -> { ViewScreen(container, Routes.viewId(route)); return }
         route.startsWith("tag:") -> { TagNotesScreen(container, route.removePrefix("tag:"), selectedNote); return }
         route == Routes.TASKS -> { TasksScreen(container, displayName, baseUrl, signOut); return }
         route == Routes.ASK -> { AskScreen(container, selectedNote) { AccountMenu(displayName, baseUrl, container.updates, { nav.go(Routes.SETTINGS) }, signOut) }; return }
