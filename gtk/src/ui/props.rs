@@ -122,18 +122,26 @@ pub struct Hooks {
     pub link: Rc<dyn Fn(&PropDef)>,
 }
 
-/// Where the properties show. Wide windows (the editor's breakpoint, 1100sp) put the grid in a side
-/// panel and keep only the chip above the text; narrower ones show a one-line summary that opens
+/// The side panel's width, and the note pane's width from which it shows (docs/design 6.3): the
+/// text's 700 column and the panel both fit.
+pub const SIDE_WIDTH: i32 = 340;
+pub const WIDE_PANE: i32 = 1040;
+
+/// Where the properties show. Wide windows (the editor's breakpoint, `WIDE_PANE`) put the type and
+/// the grid in a side panel; narrower ones show the chip and a summary above the text, which opens
 /// the grid inline. Every part is built for both, and the breakpoint decides which is visible.
 pub struct Panel {
     /// Above the text: the type chip, then (narrow only) the summary line and the inline grid.
     pub root: gtk::Box,
-    /// The chip's row, and the narrow-only parts beside and under it.
+    /// The "No type" chip, which stays above the text at every width: there is no panel to hold it.
     chip_slot: gtk::Box,
+    /// A type's chip, narrow only: on wide windows the panel's header names the type.
+    pub typed_chip_slot: gtk::Box,
     pub summary_slot: gtk::Box,
     pub inline_slot: gtk::Box,
-    /// The side panel's content: the grid, then Linked by Property.
+    /// The side panel's content: the type's header, the grid, then Linked by Property.
     pub side: gtk::Box,
+    side_head: gtk::Box,
     side_grid: gtk::Box,
     /// Hides the side panel while there is neither a grid nor relations.
     pub side_inner: gtk::Box,
@@ -160,20 +168,25 @@ fn save_open_pref(open: bool) {
 impl Panel {
     pub fn new() -> Rc<Panel> {
         let root = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).css_classes(["props-panel"]).build();
-        let chip_slot = gtk::Box::builder().spacing(6).build();
+        let chip_slot = gtk::Box::builder().visible(false).build();
+        let typed_chip_slot = gtk::Box::builder().build();
         let summary_slot = gtk::Box::builder().build();
-        let row = gtk::Box::builder().spacing(6).build();
+        // The summary drops to a line of its own when it doesn't fit beside the chip.
+        let row = adw::WrapBox::builder().child_spacing(6).line_spacing(2).build();
         row.append(&chip_slot);
+        row.append(&typed_chip_slot);
         row.append(&summary_slot);
         let inline_slot = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
         root.append(&row);
         root.append(&inline_slot);
-        let side = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(4).css_classes(["props-side"]).build();
+        let side = gtk::Box::builder().orientation(gtk::Orientation::Vertical).css_classes(["props-side"]).build();
+        let side_head = gtk::Box::builder().build();
         let side_grid = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
-        let side_inner = gtk::Box::builder().orientation(gtk::Orientation::Vertical).margin_top(16).margin_bottom(16).margin_start(16).margin_end(16).build();
+        let side_inner = gtk::Box::builder().orientation(gtk::Orientation::Vertical).css_classes(["props-side-inner"]).build();
+        side_inner.append(&side_head);
         side_inner.append(&side_grid);
         side.append(&side_inner);
-        Rc::new(Panel { root, chip_slot, summary_slot, inline_slot, side, side_grid, side_inner, last: RefCell::new(None), inline_grid: RefCell::new(None), has_grid: Default::default(), has_relations: Default::default() })
+        Rc::new(Panel { root, chip_slot, typed_chip_slot, summary_slot, inline_slot, side, side_head, side_grid, side_inner, last: RefCell::new(None), inline_grid: RefCell::new(None), has_grid: Default::default(), has_relations: Default::default() })
     }
 
     /// Draws the chip, summary and grids for `shown`, unless they're already as it says.
@@ -181,12 +194,14 @@ impl Panel {
         if self.last.borrow().as_ref() == Some(&shown) {
             return;
         }
-        for b in [&self.chip_slot, &self.summary_slot, &self.inline_slot, &self.side_grid] {
+        for b in [&self.chip_slot, &self.typed_chip_slot, &self.summary_slot, &self.inline_slot, &self.side_head, &self.side_grid] {
             while let Some(c) = b.first_child() {
                 b.remove(&c);
             }
         }
-        self.chip_slot.append(&chip(&shown, hooks));
+        // Only chip_slot's visibility is ours; the editor's breakpoint owns the other slots'.
+        self.chip_slot.set_visible(shown.ty.is_none());
+        if shown.ty.is_some() { &self.typed_chip_slot } else { &self.chip_slot }.append(&chip(&shown, hooks));
         self.inline_grid.replace(None);
         if let Some(ty) = &shown.ty {
             let inline = grid(ty, &shown, hooks);
@@ -194,8 +209,9 @@ impl Panel {
             self.inline_slot.append(&revealer);
             self.inline_grid.replace(Some(inline));
             self.summary_slot.append(&summary_button(ty, &shown, &revealer));
+            self.side_head.append(&header(ty, &shown, hooks));
             let side = grid(ty, &shown, hooks);
-            stack_rows(&side);
+            fit_side(&side);
             self.side_grid.append(&side);
         }
         self.has_grid.set(shown.ty.is_some());
@@ -211,6 +227,12 @@ impl Panel {
 
     fn sync_side(&self) {
         self.side_inner.set_visible(self.has_grid.get() || self.has_relations.get());
+        // Relations alone start the panel; under a grid they get a rule above them (style.css).
+        if self.has_grid.get() {
+            self.side_inner.remove_css_class("no-grid");
+        } else {
+            self.side_inner.add_css_class("no-grid");
+        }
     }
 
     /// The grid's rows as "Name: value", for driven checks.
@@ -244,21 +266,47 @@ impl Panel {
     }
 }
 
-/// The side panel is 280px wide: each row puts its name above its value rather than beside it.
-fn stack_rows(grid: &gtk::Widget) {
+/// The side panel's grid keeps name and value side by side in a narrower name column, and leaves
+/// out the "Not rated yet" hint: five outline stars say it, and the hint doesn't fit beside them.
+fn fit_side(grid: &gtk::Widget) {
     let mut child = grid.first_child();
     while let Some(c) = child {
         if c.has_css_class("prop-row")
-            && let Some(row) = c.downcast_ref::<gtk::Box>()
+            && let Some(label) = c.first_child()
         {
-            row.set_orientation(gtk::Orientation::Vertical);
-            row.set_spacing(0);
-            if let Some(label) = row.first_child() {
-                label.set_width_request(-1);
+            label.set_width_request(SIDE_LABEL);
+            let mut part = label.next_sibling();
+            while let Some(p) = part {
+                if let Some(hint) = p.last_child().filter(|h| h.has_css_class("rating-hint")) {
+                    hint.set_visible(false);
+                }
+                part = p.next_sibling();
             }
         }
         child = c.next_sibling();
     }
+}
+
+/// The name column: beside the text, and in the side panel.
+const LABEL: i32 = 132;
+const SIDE_LABEL: i32 = 104;
+
+/// The side panel's header: the type's icon and name, and the way to change the type.
+fn header(ty: &NoteType, shown: &Shown, hooks: &Hooks) -> gtk::Widget {
+    let inner = gtk::Box::builder().spacing(8).build();
+    inner.append(&gtk::Image::from_icon_name(type_icon(&ty.icon)));
+    inner.append(&gtk::Label::builder().label(&ty.name).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).build());
+    if !shown.can_edit {
+        inner.add_css_class("props-header");
+        inner.add_css_class("reader");
+        return inner.upcast();
+    }
+    inner.append(&gtk::Image::from_icon_name("pan-down-symbolic"));
+    let button = gtk::Button::builder().child(&inner).halign(gtk::Align::Start).css_classes(["flat", "props-header"]).tooltip_text("Change the note type").build();
+    button.update_property(&[gtk::accessible::Property::Label(&format!("Note type: {}", ty.name))]);
+    let pick = hooks.pick.clone();
+    button.connect_clicked(move |_| pick());
+    button.upcast()
 }
 
 /// The first three values that are set, as short text: "Done", "★★★★★", "Alexandre Dumas".
@@ -291,7 +339,8 @@ fn summary_button(ty: &NoteType, shown: &Shown, revealer: &gtk::Revealer) -> gtk
     let inner = gtk::Box::builder().spacing(6).build();
     let chips = summary_chips(ty, shown);
     for c in &chips {
-        inner.append(&gtk::Label::builder().label(c).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["value-chip"]).build());
+        // A long value gives way before its neighbours do.
+        inner.append(&gtk::Label::builder().label(c).ellipsize(gtk::pango::EllipsizeMode::End).max_width_chars(24).css_classes(["value-chip"]).build());
     }
     if chips.is_empty() {
         inner.append(&gtk::Label::builder().label("Properties").css_classes(["dim-label"]).build());
@@ -375,7 +424,7 @@ fn grid(ty: &NoteType, shown: &Shown, hooks: &Hooks) -> gtk::Widget {
 /// A row: the property's icon and name in a fixed-width column, then room for its value.
 fn labelled(name: &str, icon: &str) -> gtk::Box {
     let row = gtk::Box::builder().spacing(8).css_classes(["prop-row"]).build();
-    let label = gtk::Box::builder().spacing(8).width_request(132).build();
+    let label = gtk::Box::builder().spacing(8).width_request(LABEL).valign(gtk::Align::Start).css_classes(["prop-label"]).build();
     label.append(&gtk::Image::from_icon_name(icon));
     label.append(&gtk::Label::builder().label(name).xalign(0.0).ellipsize(gtk::pango::EllipsizeMode::End).css_classes(["dim-label", "caption"]).build());
     row.append(&label);
@@ -506,7 +555,7 @@ fn row(p: &PropDef, shown: &Shown, hooks: &Hooks) -> gtk::Widget {
                 let add = if p.multi {
                     gtk::Button::builder().icon_name("list-add-symbolic").css_classes(["circular"]).tooltip_text("Link a note").build()
                 } else {
-                    gtk::Button::builder().label("Empty").css_classes(["flat", "dim-label", "prop-button"]).build()
+                    gtk::Button::builder().label("Empty").css_classes(["flat", "dim-label", "prop-button"]).halign(gtk::Align::Start).build()
                 };
                 let (link, def) = (hooks.link.clone(), p.clone());
                 add.connect_clicked(move |_| link(&def));
@@ -677,7 +726,7 @@ fn choice_button(opts: &[crate::api::PropOption], chosen: Option<&str>, edit: bo
 }
 
 fn rating(stars: u32, edit: bool, commit: impl Fn(u32) + 'static) -> gtk::Widget {
-    let row = gtk::Box::builder().spacing(2).build();
+    let row = gtk::Box::builder().css_classes(["stars"]).build();
     let commit = Rc::new(commit);
     for n in 1..=5u32 {
         let icon = if n <= stars { "starred-symbolic" } else { "non-starred-symbolic" };
@@ -689,7 +738,7 @@ fn rating(stars: u32, edit: bool, commit: impl Fn(u32) + 'static) -> gtk::Widget
         row.append(&b);
     }
     if stars == 0 {
-        row.append(&gtk::Label::builder().label("Not rated yet").css_classes(["dim-label", "caption"]).margin_start(6).build());
+        row.append(&gtk::Label::builder().label("Not rated yet").css_classes(["dim-label", "caption", "rating-hint"]).margin_start(6).build());
     }
     row.upcast()
 }
@@ -753,7 +802,7 @@ pub fn link_picker(main: &Rc<Main>, note_id: &str, exclude: Vec<String>, apply: 
 /// "Add property": a name and a kind, added to the type for every note that uses it.
 fn add_property(ty: &NoteType, shown: &Shown, hooks: &Hooks) -> gtk::Widget {
     let button = gtk::MenuButton::builder()
-        .css_classes(["flat", "add-property"])
+        .css_classes(["flat", "dim-label", "add-property"])
         .halign(gtk::Align::Start)
         .sensitive(shown.online)
         .tooltip_text(if shown.online { "" } else { "Needs a connection" })

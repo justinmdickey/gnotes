@@ -3058,7 +3058,7 @@ try {
   check(overstory === "The Overstory", `the note's text is untouched by the type (${JSON.stringify(overstory)})`);
 
   // Where the properties live: a one-line summary that opens the grid, remembered per device; a
-  // 280px side panel when the note pane is at least 1100px wide.
+  // 340px side panel, which names the type, when the note pane is at least 1040px wide.
   check(await alice.evaluate(() => !!document.querySelector(".propsummary") && !document.querySelector(".propanel")), "narrow: a summary line, no side panel");
   await alice.click(".propsummary");
   await alice.waitForFunction(() => !document.querySelector(".propgrid"), { timeout: 3000 });
@@ -3075,10 +3075,13 @@ try {
   const panel = await alice.evaluate(() => ({
     w: Math.round(document.querySelector(".propanel").getBoundingClientRect().width),
     summary: !!document.querySelector(".propsummary"),
+    head: document.querySelector(".propanel .panel-type")?.textContent.includes("Book") ?? false,
+    chip: !!document.querySelector(".note-head .type-chip"),
     inline: !!document.querySelector(".propgrid.inline"),
     col: (() => { const c = document.querySelector(".column .cm-content"); const cs = getComputedStyle(c); return Math.round(c.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)); })(),
   }));
-  check(panel.w === 281 || panel.w === 280 ? true : panel.w >= 278 && panel.w <= 282, `wide: the panel is about 280px (${panel.w})`);
+  check(panel.w >= 338 && panel.w <= 342, `wide: the panel is about 340px (${panel.w})`);
+  check(panel.head && !panel.chip, `wide: the panel's header names the type, in place of the chip above the title (${JSON.stringify(panel)})`);
   check(!panel.summary && !panel.inline, "wide: no summary line and no inline grid");
   check(panel.col <= 760, `wide: the text column keeps its normal width (${panel.col})`);
   await alice.setViewport({ width: 1280, height: 800 });

@@ -287,6 +287,7 @@ async function seed(page) {
     await fetch("/api/types/starter", { method: "POST", headers: json, body: "{}" });
     const typed = (body) => fetch("/api/v1/notes", { method: "POST", headers: { ...json, authorization: `Bearer ${coding}` }, body: JSON.stringify(body) });
     await typed({ notebook_id: nb("Personal"), text: "# The Overstory\n\nNine strangers, each summoned by trees.", type: "Book", properties: { Author: "Richard Powers", Status: "Reading", Rating: 4, Started: "2026-11-12" } });
+    await typed({ notebook_id: nb("Personal"), text: "# Piranesi\n\nThe House, its halls and its tides.", type: "Book", properties: { Author: "Susanna Clarke", Status: "Reading" } });
     await typed({ notebook_id: nb("Kitchen"), text: "# Shakshuka\n\nSimmer the tomatoes, then the eggs.", type: "Recipe", properties: { Time: 25, Serves: 4, Source: "Grandma", "Last made": "2026-11-30" } });
     // A car and a service that points at it, for the relationship screens.
     const carRes = await typed({ notebook_id: nb("Personal"), text: "# Audi TT\n\nThe daily." });
