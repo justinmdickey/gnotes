@@ -163,6 +163,8 @@ data class Me(
     @SerialName("display_name") val displayName: String = "",
     @SerialName("is_admin") val isAdmin: Boolean = false,
     @SerialName("scribe_access") val scribeAccess: String = "add",
+    /** The notebook the person picked for Today; null for the default, a top-level notebook named Daily. */
+    @SerialName("daily_notebook_id") val dailyNotebookId: String? = null,
 )
 
 @Serializable

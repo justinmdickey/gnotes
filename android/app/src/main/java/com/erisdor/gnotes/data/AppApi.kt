@@ -228,6 +228,10 @@ class AppApi(private val client: OkHttpClient, private val json: Json = GnotesAp
     suspend fun setScribeAccess(s: Session, access: String): Me =
         decode(Me.serializer(), send(authed(s, "/api/me/scribe").patch(obj("access" to JsonPrimitive(access)).str()).build()))
 
+    /** Picks the notebook Today uses; null goes back to the default. */
+    suspend fun setDailyNotebook(s: Session, notebookId: String?): Me =
+        decode(Me.serializer(), send(authed(s, "/api/me/daily").patch(obj("notebook_id" to (notebookId?.let(::JsonPrimitive) ?: JsonNull)).str()).build()))
+
     suspend fun changePassword(s: Session, current: String, next: String) {
         post(s, "/api/me/password", obj("current" to JsonPrimitive(current), "new" to JsonPrimitive(next)))
     }

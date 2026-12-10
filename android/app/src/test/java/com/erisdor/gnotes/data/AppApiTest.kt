@@ -53,6 +53,17 @@ class AppApiTest {
         assertNull("the app routes use the cookie, not the key", r.headers["Authorization"])
     }
 
+    @Test fun dailyNotebookIsReadAndSaved() = runTest {
+        server.enqueue(json("""{"id":"u","username":"d","display_name":"D","daily_notebook_id":"nb1"}"""))
+        assertEquals("nb1", api.me(s).dailyNotebookId)
+        server.enqueue(json("""{"id":"u","username":"d","display_name":"D","daily_notebook_id":null}"""))
+        assertNull(api.setDailyNotebook(s, null).dailyNotebookId)
+        server.takeRequest()
+        val r = server.takeRequest()
+        assertEquals("PATCH", r.method); assertEquals("/api/me/daily", r.url.encodedPath)
+        assertEquals("""{"notebook_id":null}""", r.body!!.utf8())
+    }
+
     @Test fun noCookieMeansSignInAgain() = runTest {
         val e = runCatching { api.tree(s.copy(cookie = null)) }.exceptionOrNull() as GnotesException
         assertTrue(e.unauthorized); assertEquals(0, server.requestCount)

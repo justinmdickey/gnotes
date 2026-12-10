@@ -105,3 +105,46 @@ class CollapseMap(val spans: List<Collapse>) {
         fun of(text: String) = CollapseMap(LINK.findAll(text).map { Collapse(it.range.first, it.range.last + 1, it.groupValues[1].ifBlank { "Attachment" }) }.toList())
     }
 }
+
+/** Keeps a collapsed attachment link whole: edits touching it remove or skip all of it, and the cursor never rests inside it. */
+object EmbedGuard {
+    data class Result(val text: String, val start: Int, val end: Int)
+
+    /** [old] is the text before the keystroke, [new] after it, with the selection the keyboard reports. */
+    fun apply(old: String, new: String, selStart: Int, selEnd: Int): Result {
+        var text = new; var s = selStart; var e = selEnd
+        if (old != new) {
+            val spans = CollapseMap.of(old).spans
+            if (spans.isNotEmpty()) {
+                var p = 0
+                while (p < old.length && p < new.length && old[p] == new[p]) p++
+                var q = 0
+                while (q < old.length - p && q < new.length - p && old[old.length - 1 - q] == new[new.length - 1 - q]) q++
+                var a = p; var b = old.length - q
+                val ins = new.substring(p, new.length - q)
+                var moved = false
+                for (c in spans) {
+                    if (a == b) {
+                        // typing or pasting strictly inside a link: put it after the link instead
+                        if (a > c.start && a < c.end) { a = c.end; b = c.end; moved = true }
+                    } else if (a < c.end && b > c.start) { a = minOf(a, c.start); b = maxOf(b, c.end); moved = true }
+                }
+                if (moved) {
+                    text = old.substring(0, a) + ins + old.substring(b)
+                    s = a + ins.length; e = s
+                }
+            }
+        }
+        val spans = CollapseMap.of(text).spans
+        s = s.coerceIn(0, text.length); e = e.coerceIn(0, text.length)
+        if (s == e) {
+            spans.firstOrNull { s > it.start && s < it.end }?.let { c -> s = if (s - c.start < (c.end - c.start) / 2) c.start else c.end; e = s }
+        } else {
+            val lo = minOf(s, e); val hi = maxOf(s, e)
+            val nlo = spans.firstOrNull { lo > it.start && lo < it.end }?.start ?: lo
+            val nhi = spans.firstOrNull { hi > it.start && hi < it.end }?.end ?: hi
+            if (s <= e) { s = nlo; e = nhi } else { s = nhi; e = nlo }
+        }
+        return Result(text, s, e)
+    }
+}
