@@ -16,6 +16,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.IntentCompat
+import com.erisdor.gnotes.data.LaunchActions
 import com.erisdor.gnotes.ui.GnotesRoot
 import com.erisdor.gnotes.ui.GnotesTheme
 
@@ -32,16 +38,32 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    private fun take(intent: Intent?) {
+        intent ?: return
+        val streams = if (intent.action == Intent.ACTION_SEND_MULTIPLE)
+            IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty().map { it.toString() }
+        else listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.toString())
+        val a = LaunchActions.from(intent.action, intent.type, intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getStringExtra(Intent.EXTRA_TEXT), streams)
+        if (a != null) (application as App).container.launch.value = a
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        take(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = (application as App).container
+        if (savedInstanceState == null) take(intent)
         // Android 17 only lets an app reach a LAN server once this is granted; older versions don't know the permission.
         if (Build.VERSION.SDK_INT >= 37 &&
             checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) askLocalNetwork.launch("android.permission.ACCESS_LOCAL_NETWORK")
         setContent {
-            GnotesTheme {
+            val dynamic by container.ui.dynamicColor.collectAsState()
+            GnotesTheme(dynamic = dynamic) {
                 // One root background and ONE safeDrawing padding; nothing below adds insets of its own.
                 Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
                     Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {

@@ -104,6 +104,10 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
             item { Line("Name", me?.displayName ?: displayName) { dialog = "name" } }
             item { Line("Scribe may", SCRIBE_LEVELS.firstOrNull { it.first == me?.scribeAccess }?.second?.substringBefore(":") ?: "…") { dialog = "scribe" } }
             item { Line("Today notebook", "Where the day's note is made") { nav.showDialog(DialogSpec.TodayNotebook) } }
+            if (UiPrefs.dynamicSupported(android.os.Build.VERSION.SDK_INT)) item {
+                val dynamic by container.ui.dynamicColor.collectAsState()
+                Line("Colours", if (dynamic) "Matching your wallpaper (Material You)" else "Gnotes blue. Tap to match your wallpaper") { container.ui.setDynamicColor(!dynamic) }
+            }
             item { Line("Change password", null) { dialog = "password" } }
             item { Line("Sign out other devices", null) { dialog = "others" } }
             item { Line("Sign out", baseUrl) { onSignOut() } }

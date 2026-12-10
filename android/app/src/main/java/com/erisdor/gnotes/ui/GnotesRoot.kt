@@ -13,6 +13,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.erisdor.gnotes.AppContainer
 import com.erisdor.gnotes.SessionState
+import com.erisdor.gnotes.data.LaunchAction
 import com.erisdor.gnotes.ui.nav.NavStack
 import com.erisdor.gnotes.ui.nav.Routes
 import com.erisdor.gnotes.ui.nav.Tab
@@ -63,6 +64,18 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
         showDialog = { dialog = it },
     )
     BackHandler(enabled = stack.canPop) { set(stack.pop()) }
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val asked by container.launch.collectAsState()
+    LaunchedEffect(asked) {
+        val a = asked ?: return@LaunchedEffect
+        container.launch.value = null
+        when (a) {
+            LaunchAction.NewNote -> ops.newNote(null) { set(stack.openNote(it)) }
+            LaunchAction.Today -> ops.openToday({ set(stack.openNote(it)) })
+            is LaunchAction.Share -> ops.shareIn(a, { readShared(context, it) }) { set(stack.openNote(it)) }
+        }
+    }
 
     fun sharedFolder(route: String): Boolean =
         Routes.folderId(route)?.let { id -> tree.notebooks.firstOrNull { it.id == id }?.owner?.let { it != displayName } } ?: false
@@ -173,4 +186,14 @@ private fun DialogHost(
         is DialogSpec.TodayNotebook -> TodayNotebookSheet(container, notebooks, onDismiss)
         is DialogSpec.Export -> ExportRunner(container, spec.id, spec.name, onDismiss)
     }
+}
+
+/** Reads a picture another app shared, off the main thread. */
+private suspend fun readShared(context: android.content.Context, address: String): Ops.SharedFile? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    val uri = android.net.Uri.parse(address)
+    val resolver = context.contentResolver
+    var name = "Photo"
+    resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) name = it.getString(0) ?: name }
+    val data = resolver.openInputStream(uri)?.use { it.readBytes() } ?: return@withContext null
+    Ops.SharedFile(name, resolver.getType(uri) ?: "image/jpeg", data)
 }

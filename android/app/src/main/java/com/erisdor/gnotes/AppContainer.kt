@@ -33,6 +33,9 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
     }
     val api by lazy { GnotesApi(http) }
     val appApi by lazy { AppApi(http) }
+    val ui by lazy { com.erisdor.gnotes.ui.UiPrefs(context) }
+    /** What a shortcut, the widget or the share sheet asked for; the signed-in screen takes it and clears it. */
+    val launch = MutableStateFlow<LaunchAction?>(null)
     val sessionStore = SessionStore(context.applicationContext, cipher)
 
     private val _session = MutableStateFlow<SessionState>(SessionState.Loading)

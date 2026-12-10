@@ -2,7 +2,10 @@ package com.erisdor.gnotes.ui
 
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.erisdor.gnotes.AppContainer
+import com.erisdor.gnotes.data.AttachLogic
 import com.erisdor.gnotes.data.GnotesException
+import com.erisdor.gnotes.data.LaunchAction
+import com.erisdor.gnotes.data.LaunchActions
 import com.erisdor.gnotes.data.TodayNote
 import com.erisdor.gnotes.model.NoteSummary
 import com.erisdor.gnotes.model.Notebook
@@ -52,6 +55,27 @@ class Ops(private val c: AppContainer, private val toast: Toaster) {
     fun newNote(folder: String?, onCreated: (String) -> Unit) = run("Couldn't make the note.") {
         val id = c.tree.createNote(folder).id
         withContext(Dispatchers.Main) { onCreated(id) }
+    }
+
+    /** A file shared in from another app, already read. */
+    class SharedFile(val name: String, val mime: String, val data: ByteArray)
+
+    /** Text and pictures shared from another app become one new top-level note; a picture that fails is skipped and said so. */
+    fun shareIn(a: LaunchAction.Share, read: suspend (String) -> SharedFile?, onOpen: (String) -> Unit) = run("Couldn't save the shared note.") {
+        val note = c.tree.createNote(null, LaunchActions.noteText(a.subject, a.text, a.images.size))
+        var failed = 0
+        val lines = a.images.mapNotNull { u ->
+            val line = runCatching {
+                val f = read(u) ?: error("unreadable")
+                val m = c.tree.read { api, s -> api.upload(s, note.id, f.name, f.mime, f.data) }
+                AttachLogic.embedLine("Photo", m.id, false)
+            }.getOrNull()
+            if (line == null) failed++
+            line
+        }
+        if (lines.isNotEmpty()) c.tree.save(note.id, LaunchActions.withEmbeds(note.text, lines), note.version)
+        if (failed > 0) toast.show(if (failed == 1) "One picture couldn't be added" else "$failed pictures couldn't be added", null, null)
+        withContext(Dispatchers.Main) { onOpen(note.id) }
     }
 
     fun newNotebook(name: String, parent: String?) = run("Couldn't make the notebook.") { c.tree.createNotebook(name, parent) }

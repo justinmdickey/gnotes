@@ -65,10 +65,16 @@ private val AdwShapes = Shapes(
 )
 
 @Composable
-fun GnotesTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    val c = if (dark) Dark else Light
+fun GnotesTheme(dark: Boolean = isSystemInDarkTheme(), dynamic: Boolean = false, content: @Composable () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val wallpaper = if (dynamic && UiPrefs.dynamicSupported(android.os.Build.VERSION.SDK_INT))
+        if (dark) androidx.compose.material3.dynamicDarkColorScheme(context) else androidx.compose.material3.dynamicLightColorScheme(context)
+    else null
+    val base = if (dark) Dark else Light
+    // Wallpaper colours replace only the blue; surfaces, the yellow for shared and the red stay gnotes.
+    val c = if (wallpaper != null) base.copy(accent = wallpaper.primary, accentBg = wallpaper.primary) else base
     val fg = if (dark) Color.White else Color(0xCC000006)
-    val scheme = if (dark) {
+    val scheme = if (wallpaper != null) wallpaper.copy(background = c.windowBg, surface = c.viewBg) else if (dark) {
         darkColorScheme(
             primary = c.accentBg, onPrimary = Color.White, background = c.windowBg, onBackground = fg,
             surface = c.viewBg, onSurface = fg, surfaceVariant = c.entryBg, onSurfaceVariant = c.dimFg,

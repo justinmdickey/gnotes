@@ -39,7 +39,7 @@ Findings:
 | Bottom tab bar (Notes, Tasks, Scribe/Search, Shared) | Tabs | done (Scribe tab shows when the server has Ask) |
 | Nested notebook sidebar / breadcrumbs | Notebook lists with crumbs; tablet: navigation rail + list-detail | done |
 | Recent (bucketed by day) | Recent screen, grouped like the web | done |
-| Today daily note | Notes row; the picked Today notebook (account menu) or Daily | partial (no launcher shortcut yet) |
+| Today daily note | Notes row; Settings > Today notebook, or the launcher shortcut and widget | done (shortcut and widget built, on-screen check pending) |
 | Pinned notes | Pin / unpin, pinned group | done |
 | Row actions (pin, move, share, rename, export, trash) | Swipe actions and long-press sheet | done |
 | Move dialog (notes and notebooks) | Move sheet with notebook tree | done |
@@ -94,7 +94,7 @@ Findings:
 | Tidy Up (preview and apply) | Note menu | done (seen live: already-tidy message) |
 | Edit with AI (instruction, preview) | Note menu | done (seen live: preview, Apply updates the note) |
 | AI Prompt block | Note menu: "Write with AI" at the cursor | done (unit-tested; not seen live) |
-| Scribe access setting | Settings | planned |
+| Scribe access setting | Settings > Account | built, on-screen check pending |
 
 ## Media
 
@@ -112,7 +112,7 @@ Findings:
 | --- | --- | --- |
 | Share dialog (people picker, roles, remove) | Share sheet | done (people list not seen with a second user: the demo has one) |
 | Shared tab | Shared screen | done |
-| Invites (create link, unused list, revoke) | Share sheet | partial (create link and send; unused list and revoke not built) |
+| Invites (create link, unused list, revoke) | Share sheet, Settings > Pending invites | partial (list and revoke built, on-screen check pending) |
 | Join an invite link | Open `.../join/<token>` in the app | planned |
 
 ## Settings and admin
@@ -120,10 +120,10 @@ Findings:
 | Web feature | Android | Status |
 | --- | --- | --- |
 | Account (name, password, sign out others) | Settings | planned |
-| API keys (list, create, revoke) | Settings | planned. TODO: another branch adds scoped keys (add-only, one-notebook). Build the screen against today's API, then add those options when that lands. |
-| Import markdown / zip / Evernote | Settings, file picker | planned |
-| People (admin: make admin, disable, reset password) | Settings | planned |
-| AI Services (ServiceForm: url, model, key, test) | Settings | planned |
+| API keys (list, create, revoke) | Settings | built with scope (read, add, write) and one-notebook limit, on-screen check pending |
+| Import markdown / zip / Evernote | Settings, file picker | built, on-screen check pending |
+| People (admin: make admin, disable, reset password, add) | Settings | built, on-screen check pending |
+| AI Services (ServiceForm: url, model, key, test) | Settings | built, on-screen check pending |
 | Notifications settings | Android system settings link | planned |
 
 ## Native extras (Android only)
@@ -131,10 +131,10 @@ Findings:
 | Web feature | Android | Status |
 | --- | --- | --- |
 | Predictive back, edge to edge | Manifest opt-in | planned |
-| Material You colour option (gnotes accent by default) | Settings switch | planned |
-| Share text or images into Gnotes as a new note | System share sheet target | planned |
-| App shortcuts (New note, Today) | Launcher shortcuts | planned |
-| Home-screen widget | If time allows | planned |
+| Material You colour option (gnotes accent by default) | Settings > Colours | built (Android 12+), on-screen check pending |
+| Share text or images into Gnotes as a new note | System share sheet target | built, on-screen check pending |
+| App shortcuts (New note, Today) | Launcher shortcuts | built, on-screen check pending |
+| Home-screen widget (New note, Today buttons) | Glance widget | built, on-screen check pending |
 | In-app updater | Existing | done |
 
 ## Things that are web-only on purpose
