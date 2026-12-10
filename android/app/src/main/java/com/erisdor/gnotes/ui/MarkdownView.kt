@@ -99,11 +99,11 @@ private fun palette(): MdPalette {
 private fun BlockView(b: MdBlock, p: MdPalette, links: MdLinkHandler, canEdit: Boolean, onToggle: (Int) -> Unit, embed: @Composable (MdBlock.Embed) -> Unit) {
     val fg = p.fg
     when (b) {
-        is MdBlock.Heading -> PillText(inline(b.text, p, links), style = MdType.heading(b.level), color = if (b.level > 4) p.dim else fg)
+        is MdBlock.Heading -> PillText(inline(b.text, p, links), style = MdType.heading(b.level), color = p.s.headingColor(b.level))
         is MdBlock.Paragraph -> PillText(inline(b.text, p, links), style = MdType.body, color = fg)
         is MdBlock.Item -> ItemRow(b, p, links, canEdit, onToggle)
         is MdBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
-            Box(Modifier.width(3.dp).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(p.border))
+            Box(Modifier.width(NoteShape.quoteBar).fillMaxHeight().clip(RoundedCornerShape(2.dp)).background(p.border))
             PillText(inline(b.text, p, links), Modifier.padding(start = S.lg), style = MdType.body, color = p.dim)
         }
         is MdBlock.Code -> CodeCard(b, p)
@@ -129,6 +129,7 @@ fun MarkdownText(text: String, modifier: Modifier = Modifier, links: MdLinkHandl
 
 /** The colours a note is drawn in, and the day its dates are counted from. */
 data class MdPalette(val c: GnotesColors, val today: java.time.LocalDate = java.time.LocalDate.now()) {
+    val s = NoteStyle(c)
     val fg get() = c.fg; val dim get() = c.dimFg; val accent get() = c.accent; val codeBg get() = c.codeBg; val border get() = c.border
 }
 
@@ -177,14 +178,14 @@ private fun ItemRow(b: MdBlock.Item, p: MdPalette, links: MdLinkHandler, canEdit
 @Composable
 fun TickBox(done: Boolean, c: GnotesColors = Gnotes.colors) {
     Box(
-        Modifier.size(GnotesTokens.Markdown.checkbox).clip(CircleShape).then(if (done) Modifier.background(c.accentBg) else Modifier.border(1.5.dp, c.dimFg, CircleShape)),
+        Modifier.size(NoteShape.checkbox).clip(CircleShape).then(if (done) Modifier.background(c.accentBg) else Modifier.border(1.5.dp, c.dimFg, CircleShape)),
         Alignment.Center,
     ) { if (done) GIconView("check", tint = c.accentFg, size = 14) }
 }
 
 @Composable
 private fun CodeCard(b: MdBlock.Code, p: MdPalette) {
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(R.base)).background(p.codeBg)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(NoteShape.codeRadius)).background(p.codeBg)) {
         if (b.lang.isNotBlank()) Text(
             b.lang, Modifier.align(Alignment.End).padding(top = 6.dp, end = 12.dp),
             style = MaterialTheme.typography.bodySmall, color = p.dim,
@@ -258,23 +259,20 @@ internal fun inline(source: String, p: MdPalette, links: MdLinkHandler): Annotat
         append(parsed.text)
         for (s in parsed.spans) {
             when (s.kind) {
-                MdInline.Kind.Bold -> addStyle(SpanStyle(fontWeight = MdType.bold), s.start, s.end)
-                MdInline.Kind.Italic -> addStyle(SpanStyle(fontStyle = FontStyle.Italic), s.start, s.end)
-                MdInline.Kind.Strike -> addStyle(SpanStyle(textDecoration = TextDecoration.LineThrough), s.start, s.end)
-                MdInline.Kind.Code -> addStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontSize = MdType.inlineCode, background = p.codeBg), s.start, s.end)
+                MdInline.Kind.Bold -> addStyle(p.s.bold, s.start, s.end)
+                MdInline.Kind.Italic -> addStyle(p.s.italic, s.start, s.end)
+                MdInline.Kind.Strike -> addStyle(p.s.strike, s.start, s.end)
+                MdInline.Kind.Code -> addStyle(p.s.code, s.start, s.end)
                 MdInline.Kind.Due -> {
-                    val (ink, wash) = when (TasksLogic.writtenLabel(s.target, p.today).tone) {
-                        TasksLogic.Tone.Late -> p.c.destructive to p.c.destructiveBg.copy(alpha = 0.16f)
-                        TasksLogic.Tone.Today -> p.accent to p.c.accentSoft
-                        else -> p.fg to p.c.buttonBg
-                    }
-                    addStyle(SpanStyle(color = ink, fontWeight = MdType.bold, fontSize = MdType.pill), s.start, s.end)
+                    val tone = TasksLogic.writtenLabel(s.target, p.today).tone
+                    val wash = p.s.dueWash(tone)
+                    addStyle(p.s.due.copy(color = p.s.dueInk(tone)), s.start, s.end)
                     addStringAnnotation(PILL_TAG, wash.toArgb().toUInt().toString(), s.start, s.end)
                 }
                 MdInline.Kind.Link, MdInline.Kind.Wiki, MdInline.Kind.Tag -> addLink(
                     LinkAnnotation.Clickable(
                         s.kind.name + ":" + s.target,
-                        TextLinkStyles(SpanStyle(color = p.accent, background = if (s.kind == MdInline.Kind.Tag) p.c.accentSoft else Color.Unspecified)),
+                        TextLinkStyles(if (s.kind == MdInline.Kind.Tag) p.s.tag else p.s.link),
                     ) { links.open(s.kind, s.target) },
                     s.start, s.end,
                 )

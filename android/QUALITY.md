@@ -37,6 +37,12 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
 12. **Sign-in stretched across a tablet.** The form keeps a phone's width.
 13. **A note's view model leaked and kept polling** after the note closed. Each open note owns its store and is cleared
     when it leaves the stack.
+14. **Editing changed how a note looks.** The editor and the reading view now take their looks from one source
+    (`ui/NoteStyle.kt`, with sizes in `MdType`): round tick boxes (drawn over a blank placeholder, tapping one ticks it),
+    neutral upright quote with a drawn bar, dim list markers, code on `code-bg` as a rounded card, tags and dates as in the
+    reading view. `NoteStyleTest` guards the values. Still different in the editor: a blank line is a full text line (the
+    reading view puts a 12 dp gap there), bullets are a small dim dot glyph rather than a drawn circle, code fences stay
+    visible as dim lines, the code card has less inner padding, and due labels have no per-tone colour.
 
 ## Still rough
 
