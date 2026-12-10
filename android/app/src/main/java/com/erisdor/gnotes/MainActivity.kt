@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -65,9 +68,20 @@ class MainActivity : ComponentActivity() {
             val dynamic by container.ui.dynamicColor.collectAsState()
             GnotesTheme(dynamic = dynamic) {
                 // One root background and ONE safeDrawing padding; nothing below adds insets of its own.
+                val tint = androidx.compose.runtime.remember { com.erisdor.gnotes.ui.BarTint() }
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                val statusBar = WindowInsets.statusBars.getTop(density)
+                val gestureBar = WindowInsets.navigationBars.getBottom(density)
                 Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                        GnotesRoot(container)
+                    Box(
+                        Modifier.fillMaxSize()
+                            .drawBehind {
+                                tint.top?.let { drawRect(it, size = androidx.compose.ui.geometry.Size(size.width, statusBar.toFloat())) }
+                                tint.bottom?.let { drawRect(it, topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - gestureBar), size = androidx.compose.ui.geometry.Size(size.width, gestureBar.toFloat())) }
+                            }
+                            .windowInsetsPadding(WindowInsets.safeDrawing),
+                    ) {
+                        androidx.compose.runtime.CompositionLocalProvider(com.erisdor.gnotes.ui.LocalBarTint provides tint) { GnotesRoot(container) }
                     }
                 }
             }
