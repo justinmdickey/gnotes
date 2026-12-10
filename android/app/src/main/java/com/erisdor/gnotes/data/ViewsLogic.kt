@@ -306,4 +306,87 @@ object ViewsLogic {
         val all = cols.flatMap { cells(row, it, run, notebooks, today, locale) }
         return ViewCard(row.id, TreeLogic.displayTitle(row.title), all.filterIsInstance<ViewCell.Meta>().map { it.text }, all.filter { it !is ViewCell.Meta })
     }
+
+    // --- the board (spec: properties-and-views.md, Phase 4) ---
+
+    fun isBoard(layout: JsonObject) = str(layout["kind"]) == "board"
+
+    /** The choice properties a board can group by. */
+    fun choiceProps(type: NoteType?): List<PropDef> = type?.properties.orEmpty().filter { it.kind == "choice" }
+
+    /** The property a board layout groups by, when it is still a choice property of the type. */
+    fun groupProp(layout: JsonObject, type: NoteType?): PropDef? = choiceProps(type).firstOrNull { it.id == str(layout["group_by"]) }
+
+    /** A board over [groupId]; the server wants no columns on it. */
+    fun boardLayout(groupId: String, card: List<String> = emptyList()): JsonObject = buildJsonObject {
+        put("kind", "board"); put("columns", JsonArray(emptyList())); put("group_by", groupId)
+        if (card.isNotEmpty()) put("card", JsonArray(card.map(::JsonPrimitive)))
+    }
+
+    /** The properties on each card: what the layout lists, else the first two that are not the group. */
+    fun cardProps(layout: JsonObject, type: NoteType?, group: PropDef): List<PropDef> {
+        val props = type?.properties.orEmpty()
+        val chosen = (layout["card"] as? JsonArray)?.mapNotNull { id -> props.firstOrNull { it.id == str(id) } }.orEmpty()
+        return chosen.ifEmpty { props.filter { it.id != group.id }.take(2) }
+    }
+
+    /** One column of a board: [id] is the option id, null for "No <property>". */
+    data class BoardColumn(val id: String?, val label: String, val style: String, val rows: List<ViewRow>)
+
+    private fun optionOf(row: ViewRow, group: PropDef): String? = str(row.props[group.id])
+
+    /** One column per option in the options' order; a first "No <property>" only when some rows have no (or a removed) option. */
+    fun boardColumns(rows: List<ViewRow>, group: PropDef): List<BoardColumn> {
+        val known = group.options.map { it.id }.toSet()
+        val loose = rows.filter { optionOf(it, group).let { v -> v == null || v !in known } }
+        return (if (loose.isEmpty()) emptyList() else listOf(BoardColumn(null, "No ${group.name}", "plain", loose))) +
+            group.options.map { o -> BoardColumn(o.id, o.label, o.style, rows.filter { optionOf(it, group) == o.id }) }
+    }
+
+    /** What a board card shows under its title: a dim line of plain values, then pills-free foot items (stars, dates, numbers). */
+    data class BoardCard(val id: String, val title: String, val lead: String?, val stars: Int?, val foot: List<String>)
+
+    fun boardCard(row: ViewRow, props: List<PropDef>, run: ViewRun, today: LocalDate = LocalDate.now(), locale: Locale = Locale.getDefault()): BoardCard {
+        fun text(p: PropDef): String? {
+            val v = row.props[p.id] ?: return null
+            if (v is JsonNull) return null
+            return when (p.kind) {
+                "number" -> (v as? JsonPrimitive)?.doubleOrNull?.let { PropsLogic.formatNumber(it, p, locale) }
+                "date" -> str(v)?.takeIf { it.isNotEmpty() }?.let { shortDate(it, today, locale) }
+                "choice" -> p.options.firstOrNull { it.id == str(v) }?.label
+                "link" -> (if (v is JsonArray) v.mapNotNull { str(it) } else listOfNotNull(str(v))).mapNotNull { run.links[it] }.joinToString(", ")
+                else -> str(v)
+            }?.takeIf { it.isNotEmpty() }
+        }
+        fun stars(p: PropDef): Int? = if (p.kind != "rating") null else (row.props[p.id] as? JsonPrimitive)?.doubleOrNull?.let { Math.round(it).toInt().coerceIn(0, 5) }?.takeIf { it > 0 }
+        val lead = props.firstOrNull()?.takeIf { it.kind != "rating" }?.let { text(it) }
+        var n: Int? = null
+        val foot = mutableListOf<String>()
+        props.forEachIndexed { i, p ->
+            if (p.kind == "rating") { stars(p)?.let { if (n == null) n = it } }
+            else if (i > 0) text(p)?.let { foot += if (p.kind == "date") "${p.name} $it" else it }
+        }
+        return BoardCard(row.id, TreeLogic.displayTitle(row.title), lead, n, foot)
+    }
+
+    /** You can move a card when you can edit its note; the tree knows your role on every note you can see. */
+    fun canMove(row: ViewRow, notes: List<NoteSummary>, notebooks: List<Notebook>): Boolean {
+        val role = notes.firstOrNull { it.id == row.id }?.role ?: row.notebookId?.let { id -> notebooks.firstOrNull { it.id == id }?.role }
+        return role == "owner" || role == "editor"
+    }
+
+    /** The rows with [rowId]'s group value set to [option] (null clears it): the card moves at once. */
+    fun withValue(rows: List<ViewRow>, rowId: String, group: PropDef, option: String?): List<ViewRow> = rows.map {
+        if (it.id != rowId) it else it.copy(props = if (option == null) it.props - group.id else it.props + (group.id to JsonPrimitive(option)))
+    }
+
+    /** The line above or below a board: how to change the status of a card. */
+    fun boardHint(typeName: String, group: PropDef, narrow: Boolean): String {
+        val t = typeName.lowercase(); val g = group.name.lowercase()
+        return if (narrow) "Use \u22ee \u203a Move to to change a $t's $g."
+        else "Dragging a card to another column changes that $t's $g. Nothing else in the note changes."
+    }
+
+    /** Table back from a board: the columns the table had, else the type's own. */
+    fun tableLayout(type: NoteType?, columns: List<String>?): JsonObject = columns?.takeIf { it.isNotEmpty() }?.let { layout(it) } ?: defaultLayout(type)
 }

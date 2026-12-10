@@ -175,4 +175,10 @@ Findings:
 | Table on wide screens, cards on narrow | Yes | done (seen live on phone and tablet) |
 | Lenient run of a view whose property was removed | Yes | done ("ignored" note; not seen live) |
 | Live refresh from other devices | Yes | not done (no websocket on Android) |
-| Board (group by, card layout) | Phase 4 | not done; its layout keys are preserved on save |
+| Table / Board switch (top bar, as the web; Board dimmed when the type has no Choice property) | Yes | done (seen live) |
+| Board: a column per option with its pill and count, "No <property>" only when needed, cards with title, dim line and stars | Yes | done (seen live, phone and tablet) |
+| Board: Group by chip, up to 500 rows, "Nothing to Group By" when the property is gone | Yes | done (Group by seen live; the empty state is not seen) |
+| Board: move a card with ⋮ › Move to <option>; it moves at once and snaps back with a toast on failure | Yes (also drag on wide screens) | done (menu seen live; no drag on Android) |
+| Board: New <Type> at the foot of each column, typed with that value set | Yes | done (seen live) |
+| Board: no move controls for viewers (role from the notes tree) | Yes | done (seen live with a viewer account) |
+| Board edits and New <Type> need a connection | Yes | done ("Needs a connection"; offline dialog path not seen live) |

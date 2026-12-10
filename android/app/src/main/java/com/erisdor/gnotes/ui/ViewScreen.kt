@@ -26,6 +26,8 @@ import com.erisdor.gnotes.data.*
 import com.erisdor.gnotes.model.*
 import com.erisdor.gnotes.ui.nav.Routes
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * A saved view (or `v:new`, one not saved yet): a sentence under its name, filter chips, a state bar, then the notes it lists as
@@ -69,6 +71,9 @@ fun ViewScreen(container: AppContainer, id: String) {
     val type = allTypes.firstOrNull { it.id == query?.typeId }
     val fields = remember(type) { ViewsLogic.fields(type) }
     val name = if (isNew) "New view" else saved?.name.orEmpty()
+    val board = layout?.let { ViewsLogic.isBoard(it) } == true
+    val choiceProps = remember(type) { ViewsLogic.choiceProps(type) }
+    var lastColumns by remember(id) { mutableStateOf<List<String>?>(null) }
 
     // The result: a page of rows at a time.
     var run by remember(id) { mutableStateOf<ViewRun?>(null) }
@@ -82,7 +87,7 @@ fun ViewScreen(container: AppContainer, id: String) {
         loading = true
         try {
             val offset = if (more) rows.size else 0
-            val r = repo.run(q, 200, offset)
+            val r = repo.run(q, if (more) 200 else if (board) 500 else 200, offset)
             run = r; rows = if (more) rows + r.rows else r.rows; stale = false
         } catch (e: GnotesException) {
             if (e.unauthorized) return
@@ -90,7 +95,7 @@ fun ViewScreen(container: AppContainer, id: String) {
         } finally { loading = false }
     }
     // Every change to the question runs it at once.
-    LaunchedEffect(query, tick, typesLoaded) { if (query != null && typesLoaded) load(false) }
+    LaunchedEffect(query, tick, typesLoaded, board) { if (query != null && typesLoaded) load(false) }
 
     var typeMenu by remember { mutableStateOf(false) }
     var addMenu by remember { mutableStateOf(false) }
@@ -140,6 +145,44 @@ fun ViewScreen(container: AppContainer, id: String) {
         ops.newNote(ViewsLogic.newNoteNotebook(q, tree.notebooks), t.id, nav.openNote)
     }
 
+    fun setKind(toBoard: Boolean) {
+        val l = layout ?: return
+        if (toBoard == ViewsLogic.isBoard(l)) return
+        if (toBoard) {
+            val g = choiceProps.firstOrNull() ?: return
+            lastColumns = ViewsLogic.columnIds(l); layout = ViewsLogic.boardLayout(g.id)
+        } else { layout = ViewsLogic.tableLayout(type, lastColumns); lastColumns = null }
+    }
+
+    /** The card moves at once and snaps back with a toast when the write fails. */
+    fun moveCard(row: ViewRow, option: String?, group: PropDef) {
+        if (stale) { toast.show("Needs a connection", null, null); return }
+        val before = rows
+        rows = ViewsLogic.withValue(rows, row.id, group, option)
+        scope.launch {
+            try {
+                container.tree.setProps(row.id, mapOf(group.id to (option?.let { JsonPrimitive(it) } ?: JsonNull)))
+                load(false)
+            } catch (e: GnotesException) {
+                rows = before
+                toast.show(if (e.status != 0 && !e.message.isNullOrBlank()) e.message!! else "Couldn't move the card", null, null)
+            }
+        }
+    }
+
+    /** A note made from a column: typed, with the column's option set. Over REST, so it needs a connection. */
+    fun newInColumn(option: String?, group: PropDef) {
+        val q = query ?: return; val t = type ?: return
+        if (stale) { toast.show("Needs a connection", null, null); return }
+        scope.launch {
+            try {
+                val n = container.tree.createNote(ViewsLogic.newNoteNotebook(q, tree.notebooks), typeId = t.id)
+                if (option != null) container.tree.setProps(n.id, mapOf(group.id to JsonPrimitive(option)))
+                nav.openNote(n.id)
+            } catch (e: GnotesException) { if (!e.unauthorized) toast.show(e.message ?: "Couldn't make the note", null, null) }
+        }
+    }
+
     fun openEditor(fieldId: String, at: Int?) {
         val f = fields.firstOrNull { it.id == fieldId } ?: return
         val q = query ?: return
@@ -158,6 +201,8 @@ fun ViewScreen(container: AppContainer, id: String) {
                     navigationIcon = { IconButton(onClick = nav.back) { GIconView("back", desc = "Back to Notes") } },
                     title = { if (showTitle) Text(name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     actions = {
+                        if (type != null) LayoutSwitch(board, choiceProps.isNotEmpty()) { setKind(it) }
+                        Spacer(Modifier.width(8.dp))
                         if (type?.mine == true) Box(
                             Modifier.size(44.dp).clip(RoundedCornerShape(GnotesTokens.Radius.md)).background(c.accentBg).clickable(role = Role.Button, onClickLabel = "New ${type.name.lowercase()}") { makeNote() }
                                 .semantics { contentDescription = "New ${type.name.lowercase()}" },
@@ -167,7 +212,7 @@ fun ViewScreen(container: AppContainer, id: String) {
                             IconButton(onClick = { moreMenu = true }) { GIconView("more", desc = "View menu") }
                             DropdownMenu(moreMenu, { moreMenu = false }) {
                                 if (!isNew) DropdownMenuItem(text = { Text("Rename…") }, leadingIcon = { GIconView("rename", size = 20) }, onClick = { moreMenu = false; naming = "rename" })
-                                DropdownMenuItem(text = { Text("Columns…") }, leadingIcon = { GIconView("table", size = 20) }, onClick = { moreMenu = false; columnsOpen = true })
+                                if (!board) DropdownMenuItem(text = { Text("Columns…") }, leadingIcon = { GIconView("table", size = 20) }, onClick = { moreMenu = false; columnsOpen = true })
                                 if (!isNew) DropdownMenuItem(text = { Text("Delete view", color = c.destructive) }, leadingIcon = { GIconView("trash", tint = c.destructive, size = 20) }, onClick = { moreMenu = false; deleting = true })
                             }
                         }
@@ -181,7 +226,8 @@ fun ViewScreen(container: AppContainer, id: String) {
         BoxWithConstraints(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             val pageW = minOf(maxWidth, 1000.dp)
             val boxW = pageW - 32.dp
-            val table = boxW >= CARD_MAX_WIDTH
+            val wide = boxW >= CARD_MAX_WIDTH
+            val table = wide && !board
             PullToRefreshBox(isRefreshing = loading && run != null, onRefresh = { tick++; scope.launch { runCatching { repo.refresh() } } }, modifier = Modifier.width(pageW).fillMaxHeight()) {
                 when {
                     missing -> EmptyState("No such view", "It may have been deleted on another device.", GIcon["table"], "Back to Notes") { nav.back() }
@@ -258,6 +304,18 @@ fun ViewScreen(container: AppContainer, id: String) {
                                                 fields.forEach { f -> DropdownMenuItem(text = { Text(f.name) }, onClick = { addMenu = false; openEditor(f.id, null) }) }
                                             }
                                         }
+                                        if (board) layout?.let { l -> ViewsLogic.groupProp(l, type) }?.let { g ->
+                                            var groupMenu by remember { mutableStateOf(false) }
+                                            Box {
+                                                ViewChip({ groupMenu = true }) { ChipText(sentence("Group by:", g.name)) }
+                                                DropdownMenu(groupMenu, { groupMenu = false }) {
+                                                    choiceProps.forEach { p ->
+                                                        DropdownMenuItem(text = { Text(p.name) }, trailingIcon = if (p.id == g.id) ({ GIconView("check", tint = c.accent, size = 18) }) else null,
+                                                            onClick = { groupMenu = false; layout = ViewsLogic.boardLayout(p.id) })
+                                                    }
+                                                }
+                                            }
+                                        }
                                         if (!table) sortChip()
                                     }
                                     if (table) { Spacer(Modifier.width(8.dp)); sortChip() }
@@ -286,6 +344,27 @@ fun ViewScreen(container: AppContainer, id: String) {
                                     Box(Modifier.fillMaxWidth().height(340.dp)) {
                                         if (r.typeTotal == 0) EmptyState("No notes match", "You have no ${type?.name?.lowercase().orEmpty()} notes yet.", GIcon["table"])
                                         else EmptyState("No notes match", "Nothing fits these filters.", GIcon["table"], if (q.conds.isNotEmpty()) "Clear filters" else null) { query = q.copy(conds = emptyList()) }
+                                    }
+                                }
+                                board -> {
+                                    val g = ViewsLogic.groupProp(l, type)
+                                    if (g == null || type == null) item("nogroup") {
+                                        Box(Modifier.fillMaxWidth().height(340.dp)) { EmptyState("Nothing to Group By", "The property this board grouped by was removed.", GIcon["table"], "Show as a table") { setKind(false) } }
+                                    } else {
+                                        val actions = BoardActions(
+                                            canMove = { row -> !stale && ViewsLogic.canMove(row, tree.notes, tree.notebooks) },
+                                            onMove = { row, o -> moveCard(row, o, g) },
+                                            onNew = if (type.mine) ({ o -> newInColumn(o, g) }) else null,
+                                            onOpen = { nav.openNote(it) },
+                                        )
+                                        val hint: @Composable (Modifier) -> Unit = { m -> Text(ViewsLogic.boardHint(type.name, g, !wide), color = c.dimFg, fontSize = GnotesTokens.Text.sm, lineHeight = GnotesTokens.Text.smLine, modifier = m) }
+                                        if (!wide) item("hint") { hint(Modifier.padding(bottom = 8.dp)) }
+                                        item("board") {
+                                            val n = ViewsLogic.boardColumns(rows, g).size
+                                            val colW = if (!wide) pageW * 0.85f else maxOf(260.dp, (boxW - 12.dp * (n - 1)) / n)
+                                            BoardColumns(rows, r, type, g, ViewsLogic.cardProps(l, type, g), pageW, colW, actions)
+                                        }
+                                        if (wide) item("hint") { hint(Modifier.padding(top = 12.dp)) }
                                     }
                                 }
                                 table -> {
