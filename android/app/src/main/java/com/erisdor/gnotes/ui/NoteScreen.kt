@@ -47,6 +47,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     var menu by remember { mutableStateOf(false) }
     var confirmTrash by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<String?>(null) }
+    val features by vm.container.features.collectAsState()
     val focus = remember { FocusRequester() }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var pickDue by remember { mutableStateOf(false) }
@@ -104,6 +105,12 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            if (features.summaries) DropdownMenuItem(text = { Text("Summary") }, onClick = { menu = false; sheet = "summary" })
+                            if (features.summaries && st.canEdit) {
+                                DropdownMenuItem(text = { Text("Tidy up") }, onClick = { menu = false; sheet = "tidy" })
+                                DropdownMenuItem(text = { Text("Edit with AI…") }, onClick = { menu = false; sheet = "edit" })
+                                DropdownMenuItem(text = { Text("Write with AI…") }, onClick = { menu = false; sheet = "write" })
+                            }
                             DropdownMenuItem(text = { Text("Linked from…") }, onClick = { menu = false; sheet = "links" })
                             DropdownMenuItem(text = { Text("History…") }, onClick = { menu = false; sheet = "history" })
                             if (st.canEdit) DropdownMenuItem(text = { Text("Share…") }, onClick = { menu = false; nav.showDialog(DialogSpec.Share("note", vm.noteId, title)) })
@@ -185,6 +192,11 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
 
     when (sheet) {
         "links" -> BacklinksSheet(vm.container, vm.noteId, onOpen = { nav.openNote(it) }, onDismiss = { sheet = null })
+        "summary" -> SummarySheet(vm.container, vm.noteId, onDismiss = { sheet = null })
+        "tidy", "edit", "write" -> AiNoteSheet(
+            vm.container, vm.noteId, AiKind.valueOf(sheet!!.replaceFirstChar { it.uppercase() }), value.text, value.selection.start,
+            apply = { new -> vm.editor.replace(new) }, onDismiss = { sheet = null },
+        )
         "history" -> HistorySheet(vm.container, vm.noteId, st.canEdit, onRestored = vm::retry, onDismiss = { sheet = null })
     }
     if (confirmTrash) AlertDialog(

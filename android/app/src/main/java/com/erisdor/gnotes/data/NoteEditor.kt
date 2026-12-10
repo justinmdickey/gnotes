@@ -59,6 +59,13 @@ class NoteEditor(
         schedule(debounceMs)
     }
 
+    /** Puts new text in the note from outside the keyboard (an AI result), shown at once and saved like typing. */
+    fun replace(text: String) {
+        if (!_state.value.canEdit || text == _state.value.text) return
+        _state.update { it.copy(text = text, dirty = true, revision = it.revision + 1) }
+        schedule(debounceMs)
+    }
+
     /**
      * Picks up edits made elsewhere (the web, another phone) while this note is open and untouched. Live co-editing needs a Loro
      * client (see docs/PARITY.md); until then a clean note re-reads itself on a timer. Never replaces text that has unsaved typing.
