@@ -12,6 +12,7 @@
 //            editai:<title>[|<instruction>] (Edit with AI asking, or its preview for that, with --ai)
 //            prompt:<title>[|<prompt>] (an AI Prompt block at the end of the note, or writing that, with --ai)
 //            newtask[:<chip>] (Tasks' New Task sheet, with a chip like "In 10 min" picked)
+//            picktype:<title> (a note's type picker; note:<title> shows its property grid; account:Note Types)
 //            remind:<title>|<task> (a note's Reminder sheet for that task) alert (a reminder coming in on Tasks)
 //            (default: home notebook:Kitchen note:Groceries account)
 //   --phone | --desktop   viewport (default: both)
@@ -280,7 +281,12 @@ async function seed(page) {
       return (await r.json()).token;
     };
     await make("Backup script", "read", null);
-    await make("Coding agent", "write", null);
+    const coding = await make("Coding agent", "write", null);
+    // A Book and a Recipe with their properties, for the typed-note screens.
+    await fetch("/api/types/starter", { method: "POST", headers: json, body: "{}" });
+    const typed = (body) => fetch("/api/v1/notes", { method: "POST", headers: { ...json, authorization: `Bearer ${coding}` }, body: JSON.stringify(body) });
+    await typed({ notebook_id: nb("Personal"), text: "# The Overstory\n\nNine strangers, each summoned by trees.", type: "Book", properties: { Author: "Richard Powers", Status: "Reading", Rating: 4, Started: "2026-11-12" } });
+    await typed({ notebook_id: nb("Kitchen"), text: "# Shakshuka\n\nSimmer the tomatoes, then the eggs.", type: "Recipe", properties: { Time: 25, Serves: 4, Source: "Grandma", "Last made": "2026-11-30" } });
     const hermes = await make("Hermes", "add", nb("Kitchen"));
     await make("Recipe clipper", "add", nb("Kitchen"));
     await make("Kitchen display", "read", nb("Kitchen"));
@@ -330,6 +336,7 @@ async function go(page, target) {
     newtask: "#/tasks",
     remind: `#/note/${tree.notes.find((n) => n.title === arg.split("|")[0])?.id}`,
     history: `#/note/${tree.notes.find((n) => n.title === arg.split("|")[0])?.id}`,
+    picktype: `#/note/${tree.notes.find((n) => n.title === arg)?.id}`,
     alert: "#/tasks",
   }[kind];
   if (!hash || hash.endsWith("undefined")) throw new Error(`unknown screen ${target}`);
@@ -408,6 +415,13 @@ async function go(page, target) {
     await settle(300);
     await page.click(".editor button[aria-label='Note actions']");
     await page.waitForSelector(".editor [role=menuitem]");
+  }
+  // A note's type picker, opened from its chip.
+  if (kind === "picktype") {
+    await page.waitForSelector(".type-chip");
+    await settle(300);
+    await page.click(".type-chip");
+    await settle(500);
   }
   const action = (label) => page.evaluate((l) => [...document.querySelectorAll(".editor [role=menuitem]")].find((b) => b.textContent.includes(l)).click(), label);
   if (kind === "history") {

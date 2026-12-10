@@ -142,8 +142,15 @@ pub fn open_screen(main: &Rc<Main>, target: &str) {
             }
         }
         "picktype" => {
-            if let Some(e) = main.editor() {
-                e.open_type_picker();
+            // A note's type picker, once the note has loaded.
+            if let Some(n) = note(arg) {
+                main.open_note(&n.id, false);
+                let main = main.clone();
+                glib::timeout_add_local_once(Duration::from_millis(1200), move || {
+                    if let Some(e) = main.editor() {
+                        e.open_type_picker();
+                    }
+                });
             }
         }
         "settings" => super::settings::open_at(main, if arg.is_empty() { "account" } else { arg }),

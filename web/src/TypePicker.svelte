@@ -77,7 +77,7 @@
   {/if}
   {#if error}<p class="error">{error}</p>{/if}
   <p class="hint dim">
-    The note's text stays as it is.{#if chosen} {chosen.name} adds {chosen.properties.length} empty {chosen.properties.length === 1 ? "property" : "properties"} above it.{/if}
+    The note's text stays as it is.{#if chosen && choice !== current}{" "}{chosen.name} adds {chosen.properties.length} empty {chosen.properties.length === 1 ? "property" : "properties"} above it.{/if}
   </p>
   {#snippet actions()}
     <button onclick={onclose}>Cancel</button>

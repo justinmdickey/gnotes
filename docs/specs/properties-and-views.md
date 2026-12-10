@@ -680,6 +680,12 @@ Each is S. Android refreshes a note's properties when it opens the note and afte
 - **Phase 1, a refused create.** `POST /v1/notes` with a bad `type` or `properties` makes the note, finds the request wrong, and deletes the empty note again, so a `400` leaves nothing behind.
 - **Phase 1, other people's types.** An editor may set a note owner's type only when it is already one they can see (used by a note they can see), as the visibility table says; a sharee cannot pick an owner's unused type.
 - **Phase 1, blank typed notes.** A note with no text and only properties still has no Markdown copy, like any blank note.
+- **Phase 1, starter types.** The server makes Book, Recipe and Plant. Car service is left for the phase that needs it. "Add Starter Types" shows only while you have none of the three; the server makes whichever you lack.
+- **Phase 1, web grid is a widget.** The grid is a CodeMirror block widget after the title line (its `eq` is always true and it ignores events, so the editor never rebuilds it), with a Svelte component mounted in it. Properties and type are written with commit origin `props`, which the undo manager excludes, so Undo never takes a value back.
+- **Phase 1, GTK grid sits above the text.** The `GtkTextView` can't hold a widget at the top without a character in the buffer, so the chip and grid sit in a fixed column above the scrolled text instead of scrolling with it. The data model is unchanged.
+- **Phase 1, GTK date entry.** A date is typed as `YYYY-MM-DD` in a popover with Today and Clear, not picked from a calendar.
+- **Phase 1, move to a server.** GTK's Move to a Server copies the notes' types with their ids before the notes, so a note's `props` map still points at them.
+- **Phase 1, the cursor e2e flake.** The web e2e check on a remote cursor read its position before the other client's end-of-document presence had arrived, so it compared against a stale rectangle under load. It now waits until the cursor has reached the document end. It was a test race, not a product bug.
 
 ## Phases and effort
 

@@ -328,9 +328,11 @@
         <li>
           <button class="row-btn accent" disabled={app.status !== "online"} onclick={() => (typeEdit = true)}><Icon name="plus" /><span class="label">New Type</span></button>
         </li>
-        <li>
-          <button class="row-btn accent" disabled={app.status !== "online" || startersBusy} onclick={addStarters}><Icon name="plus" /><span class="label">Add Starter Types<span class="dim sub">Book, Recipe and Plant</span></span></button>
-        </li>
+        {#if !["Book", "Recipe", "Plant"].some((n) => myTypes().some((t) => t.name === n))}
+          <li>
+            <button class="row-btn accent" disabled={app.status !== "online" || startersBusy} onclick={addStarters}><Icon name="plus" /><span class="label">Add Starter Types<span class="dim sub">Book, Recipe and Plant</span></span></button>
+          </li>
+        {/if}
         {#if app.status !== "online"}<li><span class="dim sub">Needs a connection</span></li>{/if}
       </ul>
 

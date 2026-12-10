@@ -338,6 +338,11 @@
   .starglyph.off {
     color: var(--active);
   }
+  /* A lit star is solid; the icon is an outline. */
+  .starglyph:not(.off) :global(svg),
+  .starglyph:not(.off) :global(path) {
+    fill: currentColor;
+  }
   .small {
     font-size: 13px;
   }
