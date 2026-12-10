@@ -410,6 +410,14 @@ The page: `view-bg`, text in `text-lg` (17) at line height 1.55, in a column at 
 
 **Above the text**: the notebook chip (a pill with the `folder` icon in `accent`, the path, a chevron) and, for typed notes, the type chip and property grid: a two-column grid, label in `text-sm` `dim-fg` with a kind icon, value beside it, closed by a 1 px rule. A choice value is a pill in one of three styles: plain (`button-bg`), accent (`accent-soft`), strong (`fg` fill with `view-bg` text).
 
+#### Properties of a typed note
+
+The property grid takes no room above the title unless you ask for it.
+
+- **Wide** (the note pane is at least **1100 px / 1100 sp**): properties move to a **280 px panel** beside the note, with its own scrolling and a 1 px divider. Linked by Property lists there too. The text column keeps its normal width. Web measures the pane; GTK uses a breakpoint on the note view; Android uses the same width in dp.
+- **Narrower**: one collapsed line above the title, **type chip + the first three values that are set** as small chips (for example Book · Done · ★★★★★ · Alexandre Dumas), then a chevron. Tapping it opens the full grid inline below the line. Open or collapsed is remembered **per device, not per note**, and starts **collapsed**.
+- **No type**: only the small **No type** chip. No grid, no summary, no panel (unless notes link here by property, in which case the wide panel lists them).
+
 ### 6.4 Today
 
 Today is an action, not a screen. It opens the note for the day, titled with the long date, in the **daily notebook** (a notebook called Daily unless Settings names another), and makes the note if there is none. Its failure toast is "Couldn't open today's note". Android's launcher shortcut and widget do the same thing.

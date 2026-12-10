@@ -46,9 +46,8 @@
   import { aiPrompt, openAiPrompt } from "./lib/aiPrompt";
   import PropGrid from "./PropGrid.svelte";
   import TypePicker from "./TypePicker.svelte";
-  import { propGrid, showGrid } from "./lib/propGrid";
   import { readProps, setType, PROPS_ORIGIN, type NoteProps } from "./lib/props";
-  import { refreshTypes, typeById, typeIcon } from "./lib/types.svelte";
+  import { formatDate, formatNumber, refreshTypes, typeById, typeIcon } from "./lib/types.svelte";
 
   const props: { noteId: string } = $props();
   const noteId = $derived(props.noteId);
@@ -149,9 +148,39 @@
   });
   const noteType = $derived(typeById(propState.props.type_id));
   const gridOn = $derived(!!noteType && !noteType.deleted);
-  $effect(() => {
-    const on = gridOn;
-    untrack(() => view?.dispatch({ effects: showGrid.of(on) }));
+  // Where the properties live. A pane at least 1100px wide has room for a 280px panel beside the
+  // note; narrower, a one-line summary above the title opens the grid inline, remembered per device.
+  let paneW = $state(0);
+  const wide = $derived(paneW >= 1100);
+  const OPEN_KEY = "gnotes.props-open";
+  let propsOpen = $state(false);
+  try {
+    propsOpen = localStorage.getItem(OPEN_KEY) === "1";
+  } catch {}
+  function toggleProps() {
+    propsOpen = !propsOpen;
+    try {
+      localStorage.setItem(OPEN_KEY, propsOpen ? "1" : "0");
+    } catch {}
+  }
+  /** The first three values that are set, as short text for the summary chips. */
+  const valueChips = $derived.by(() => {
+    const out: { text: string; kind: string }[] = [];
+    if (!noteType || noteType.deleted) return out;
+    for (const p of noteType.properties) {
+      const v = propState.props.values[p.id];
+      if (v === undefined || v === "" || (Array.isArray(v) && !v.length)) continue;
+      let text = "";
+      if (p.kind === "rating") text = "★".repeat(Number(v));
+      else if (p.kind === "number") text = formatNumber(Number(v), p);
+      else if (p.kind === "date") text = formatDate(String(v));
+      else if (p.kind === "choice") text = p.options?.find((o) => o.id === v)?.label ?? "";
+      else if (p.kind === "link") text = (Array.isArray(v) ? v : [v]).map((x) => app.tree.notes.find((n) => n.id === x)?.title || "").filter(Boolean).join(", ");
+      else text = String(v);
+      if (text) out.push({ text, kind: p.kind });
+      if (out.length === 3) break;
+    }
+    return out;
   });
   let picking = $state(false);
   // A type someone else made, seen first through this note, isn't in the list yet: ask once for it.
@@ -609,7 +638,6 @@
             if (u.docChanged || u.selectionSet) ({ block, inline } = activeFormats(u.state));
             if (u.docChanged) refreshHistory();
           }),
-          propGrid(PropGrid, { doc, noteId: ownId, state: propState }),
           LoroExtensions(doc, undefined, undoManager, (d) => d.getText("body")),
           presence(doc, ephemeral, { id: app.user!.id, name: app.user!.display_name, colorClassName: colorFor(app.user!.id) }, (d) => d.getText("body")),
         ],
@@ -618,7 +646,6 @@
     view = v;
     v.dom.addEventListener("gnotes-when", (e) => openReminder((e as CustomEvent<{ pos: number }>).detail.pos));
     pushWikiNotes();
-    v.dispatch({ effects: showGrid.of(untrack(() => gridOn)) });
     // Focus moving between the text and a field inside it (the AI Prompt block).
     const onFocusMove = () => setTimeout(syncFocus);
     v.dom.addEventListener("focusin", onFocusMove);
@@ -868,7 +895,7 @@
 
 </script>
 
-<section class:focused style:padding-bottom="{coveredBottom}px">
+<section class:focused style:padding-bottom="{coveredBottom}px" bind:clientWidth={paneW}>
   <div class="top">
     <header class="headerbar">
       <!-- Phones, and wide screens in a folder where the note covers the folder's page. -->
@@ -916,6 +943,27 @@
     <div class="loading dim"><span class="spinner"></span>{app.status === "online" ? "Opening…" : "Waiting for the server…"}</div>
   {/if}
 
+{#snippet relationsBlock()}
+{#if loaded && !lost && relations.length}
+        <!-- Notes whose link properties point here, one group per type and property. -->
+        <div class="backlinks relations">
+          <div class="backlinks-head dim"><Icon name="link" size={14} /><span>Linked by Property</span></div>
+          {#each relations as g (g.type_id + g.prop_id)}
+            <div class="relation-group dim">{g.type_name} · {g.prop_name}</div>
+            {#each g.notes as link (link.id)}
+              <button class="backlink" title="Open {link.title || "New Note"}" onclick={(e) => (e.stopPropagation(), openNote(link.id))}>
+                <span class="backlink-title">{link.title || "New Note"}</span>
+                {#if link.notebook_id}
+                  <span class="dim backlink-notebook">{app.tree.notebooks.find((n) => n.id === link.notebook_id)?.name ?? ""}</span>
+                {/if}
+              </button>
+            {/each}
+          {/each}
+        </div>
+      {/if}
+{/snippet}
+
+  <div class="body">
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="scroll" class:gone={lost} onclick={focusEnd} onscroll={onScroll} use:scrollEdge bind:this={scroller}>
     <div class="column" class:hidden={!loaded}>
@@ -936,30 +984,25 @@
               <span class="dim hidden-tasks"><Icon name={typeIcon(noteType.icon)} size={14} />{noteType.name}</span>
             {/if}
           {/if}
+          {#if loaded && !lost && gridOn && !wide}
+            <!-- One line: the first few values. Tapping it opens the full grid below. -->
+            <button class="propsummary" aria-expanded={propsOpen} aria-label="{propsOpen ? 'Hide' : 'Show'} properties" title="{propsOpen ? 'Hide' : 'Show'} properties" onclick={(e) => (e.stopPropagation(), toggleProps())}>
+              {#each valueChips as c, i (i)}<span class="vchip {c.kind}">{c.text}</span>{/each}
+              {#if !valueChips.length}<span class="dim">Properties</span>{/if}
+              <span class="chev" class:open={propsOpen}><Icon name="expand" size={12} /></span>
+            </button>
+          {/if}
           {#if note?.hide_tasks}<span class="dim hidden-tasks"><Icon name="checklist" size={14} />Hidden from Tasks</span>{/if}
         </div>
+      {/if}
+      {#if loaded && !lost && gridOn && !wide && propsOpen}
+        <div class="propgrid inline"><PropGrid {doc} noteId={ownId} state={propState} /></div>
       {/if}
       <div class="page" class:with-chip={true} class:can-edit={canEdit}
         class:can-read={canEdit && app.features.photo_text}
         class:can-transcribe={canEdit && app.features.transcription}
         bind:this={parent}></div>
-      {#if loaded && !lost && relations.length}
-        <!-- Notes whose link properties point here, one group per type and property. -->
-        <div class="backlinks relations">
-          <div class="backlinks-head dim"><Icon name="link" size={14} /><span>Linked by Property</span></div>
-          {#each relations as g (g.type_id + g.prop_id)}
-            <div class="relation-group dim">{g.type_name} · {g.prop_name}</div>
-            {#each g.notes as link (link.id)}
-              <button class="backlink" title="Open {link.title || "New Note"}" onclick={(e) => (e.stopPropagation(), openNote(link.id))}>
-                <span class="backlink-title">{link.title || "New Note"}</span>
-                {#if link.notebook_id}
-                  <span class="dim backlink-notebook">{app.tree.notebooks.find((n) => n.id === link.notebook_id)?.name ?? ""}</span>
-                {/if}
-              </button>
-            {/each}
-          {/each}
-        </div>
-      {/if}
+      {#if !wide}{@render relationsBlock()}{/if}
       {#if loaded && !lost && backlinks.length}
         <!-- The notes that link here with [[this note's title]]; a tap opens the note it names. -->
         <div class="backlinks">
@@ -979,6 +1022,13 @@
         </div>
       {/if}
     </div>
+  </div>
+  {#if wide && loaded && !lost && (gridOn || relations.length)}
+    <aside class="propanel" aria-label="Properties">
+      {#if gridOn}<div class="propgrid"><PropGrid {doc} noteId={ownId} state={propState} panel /></div>{/if}
+      {@render relationsBlock()}
+    </aside>
+  {/if}
   </div>
   <!-- Under the note, like a GNOME app's bottom toolbar; on phones it rides on the keyboard. -->
   {#if canEdit && view}
@@ -1189,6 +1239,78 @@
 
 
 
+
+  .body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .body > .scroll {
+    min-width: 0;
+  }
+
+  /* Wide panes: properties and incoming relations sit in a 280px panel that scrolls on its own. */
+  .propanel {
+    flex: none;
+    width: 280px;
+    overflow-y: auto;
+    padding: 20px 16px 24px;
+    border-left: 1px solid var(--border);
+  }
+
+  .propanel .backlinks {
+    padding: 20px 0 0;
+  }
+
+  .propgrid.inline {
+    padding: 4px max(var(--gutter), calc((100% - var(--measure)) / 2)) 0 max(18px, calc((100% - var(--measure)) / 2 - 6px));
+  }
+
+  .propsummary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 30px;
+    padding: 0 8px;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--dim-fg);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    overflow: hidden;
+  }
+
+  .propsummary:hover {
+    background: var(--hover);
+  }
+
+  .vchip {
+    padding: 2px 10px;
+    border-radius: var(--radius-pill);
+    background: var(--button-bg);
+    color: var(--fg);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .vchip.rating {
+    letter-spacing: 1px;
+  }
+
+  .propsummary .chev {
+    display: inline-flex;
+    transition: transform var(--fast) ease;
+  }
+
+  .propsummary .chev.open {
+    transform: rotate(180deg);
+  }
 
   .scroll {
     flex: 1;
@@ -1599,7 +1721,8 @@
   .note-head {
     display: flex;
     align-items: center;
-    gap: 12px;
+    flex-wrap: wrap;
+    gap: 6px 12px;
     padding: 20px max(var(--gutter), calc((100% - var(--measure)) / 2)) 0 max(18px, calc((100% - var(--measure)) / 2 - 6px));
   }
 

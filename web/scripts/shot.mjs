@@ -15,7 +15,8 @@
 //            picktype:<title> (a note's type picker; note:<title> shows its property grid; account:Note Types)
 //            remind:<title>|<task> (a note's Reminder sheet for that task) alert (a reminder coming in on Tasks)
 //            (default: home notebook:Kitchen note:Groceries account)
-//   --phone | --desktop   viewport (default: both)
+//   --phone | --desktop   viewport (default: both); --wide: a 1900px window (properties in a side panel)
+//   --props-open          start with the properties summary opened (collapsed by default)
 //   --dark | --light      color scheme (default: dark)
 //   --ai                  stand-in AI services: summaries, embeddings and Ask
 //   --out <dir>           where PNGs go (default: /tmp/gnotes-shots)
@@ -56,7 +57,7 @@ function makePdf(text) {
   pdf += `trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
   return new TextEncoder().encode(pdf);
 }
-const viewports = [
+const viewports = flag("--wide") ? [["wide", { width: 1900, height: 900 }]] : [
   ...(flag("--desktop") ? [] : [["phone", { width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 }]]),
   ...(flag("--phone") ? [] : [["desktop", { width: 1280, height: 800 }]]),
   ...(flag("--tablet") ? [["tablet", { width: 820, height: 1180, hasTouch: true }]] : []),
@@ -519,6 +520,7 @@ try {
     const page = await browser.newPage();
     await page.browserContext().setCookie(...cookies);
     await page.setViewport(viewport);
+    if (flag("--props-open")) await page.evaluateOnNewDocument(() => localStorage.setItem("gnotes.props-open", "1"));
     await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: scheme }]);
     await page.goto(base);
     await page.waitForSelector("nav");
