@@ -154,6 +154,74 @@ pub struct RemovedProp {
     pub kind: String,
 }
 
+/// One condition of a saved view: `{field, op, value}`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ViewCond {
+    pub field: String,
+    pub op: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<Value>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ViewSort {
+    pub field: String,
+    pub dir: String,
+}
+
+/// The question a view asks: the notes of one type, filtered and sorted.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ViewQuery {
+    pub type_id: String,
+    #[serde(default, rename = "where")]
+    pub conds: Vec<ViewCond>,
+    #[serde(default)]
+    pub sort: Vec<ViewSort>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ViewLayout {
+    pub kind: String,
+    #[serde(default)]
+    pub columns: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct SavedView {
+    pub id: String,
+    pub name: String,
+    pub query: ViewQuery,
+    pub layout: ViewLayout,
+    #[serde(default)]
+    pub count: i64,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct ViewRow {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub notebook_id: Option<String>,
+    #[serde(default)]
+    pub updated_at: i64,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub props: std::collections::BTreeMap<String, Value>,
+}
+
+/// A page of a view's result.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+pub struct ViewRun {
+    pub total: i64,
+    pub type_total: i64,
+    #[serde(default)]
+    pub ignored: Vec<Value>,
+    pub rows: Vec<ViewRow>,
+    #[serde(default)]
+    pub links: std::collections::BTreeMap<String, String>,
+}
+
 /// A note type, as `/types` lists it: yours, and others' that a note you can see uses.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct NoteType {
@@ -713,6 +781,33 @@ impl Api {
 
     pub async fn delete_type(&self, id: &str) -> Result<()> {
         self.delete(&format!("/types/{id}")).await.map(drop)
+    }
+
+    /// Your saved views.
+    pub async fn views(&self) -> Result<Vec<SavedView>> {
+        #[derive(Deserialize)]
+        struct Reply {
+            views: Vec<SavedView>,
+        }
+        Ok(self.get::<Reply>("/views").await?.views)
+    }
+
+    /// Runs a question without saving it.
+    pub async fn run_query(&self, query: &ViewQuery, limit: i64, offset: i64) -> Result<ViewRun> {
+        self.post("/query", json!({ "query": query, "limit": limit, "offset": offset })).await
+    }
+
+    pub async fn create_view(&self, name: &str, query: &ViewQuery, layout: &ViewLayout) -> Result<SavedView> {
+        self.post("/views", json!({ "name": name, "query": query, "layout": layout })).await
+    }
+
+    /// Changes a view; `patch` holds any of `name`, `query`, `layout`.
+    pub async fn update_view(&self, id: &str, patch: Value) -> Result<SavedView> {
+        self.send(Method::PATCH, &format!("/views/{id}"), Some(patch)).await
+    }
+
+    pub async fn delete_view(&self, id: &str) -> Result<()> {
+        self.delete(&format!("/views/{id}")).await.map(drop)
     }
 
     /// Makes the starter types you lack (Book, Recipe, Plant).

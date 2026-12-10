@@ -7,6 +7,8 @@
   import NewNotebookDialog from "./NewNotebookDialog.svelte";
   import RowMenu, { hasActions, type RowPress } from "./RowMenu.svelte";
   import { tasks } from "./lib/tasks.svelte";
+  import { myTypes } from "./lib/types.svelte";
+  import { viewsState } from "./lib/views.svelte";
   import { app, canMoveTo, colorFor, composeNote, drag, moveTo, navigate, notesFor, openSettings, openToday, type View } from "./lib/store.svelte";
   import { media, scrollEdge } from "./lib/ui.svelte";
 
@@ -42,6 +44,9 @@
 
   const ROOT = "@root";
   const SHARED = "@shared";
+  const VIEWS = "@views";
+  /** Views show once you have one or a type to make one over; with a type and none, one row offers a new view. */
+  const showViews = $derived(viewsState.list.length > 0 || myTypes().length > 0);
 
   /**
    * Desktop: which folders show what's inside. Notebooks start folded; Notes and Shared with You start
@@ -57,7 +62,7 @@
       return new Set<string>();
     }
   }
-  const startsOpen = (key: string) => key === ROOT || key === SHARED;
+  const startsOpen = (key: string) => key === ROOT || key === SHARED || key === VIEWS;
   function folded(key: string) {
     return startsOpen(key) === flipped.has(key);
   }
@@ -369,6 +374,41 @@
         {/if}
       {/if}
     </ul>
+    {#if showViews}
+      <ul class="group section" class:offline={app.status !== "online"} aria-label="Views">
+        <li class="heading foldable addable">
+          <button class="row flat" onclick={() => toggle(VIEWS)}>
+            <span class="label">Views</span>
+            <span class="chevron phone-only"><Icon name="next" /></span>
+          </button>
+          <span class="adder">
+            <button class="flat icon circular" title="New View" aria-label="New View" onclick={() => navigate({ kind: "view", id: "new" })}><Icon name="plus" size={14} /></button>
+          </span>
+          <button class="flat icon circular fold" class:closed={folded(VIEWS)} aria-label="{folded(VIEWS) ? 'Show' : 'Hide'} Views" aria-expanded={!folded(VIEWS)} onclick={() => toggle(VIEWS)}>
+            <Icon name="expand" size={14} />
+          </button>
+        </li>
+        {#if !folded(VIEWS)}
+          {#each viewsState.list as v (v.id)}
+            <li>
+              <button class="row flat note-row view-row" class:selected={app.view.kind === "view" && app.view.id === v.id} onclick={() => navigate({ kind: "view", id: v.id })}>
+                <Icon name="table" />
+                <span class="label">{v.name}</span>
+                <span class="count">{v.count ?? ""}</span>
+              </button>
+            </li>
+          {/each}
+          {#if !viewsState.list.length}
+            <li>
+              <button class="row flat note-row view-row" class:selected={app.view.kind === "view" && app.view.id === "new"} onclick={() => navigate({ kind: "view", id: "new" })}>
+                <Icon name="table" />
+                <span class="label">New View</span>
+              </button>
+            </li>
+          {/if}
+        {/if}
+      </ul>
+    {/if}
     <ul class="group section">
       {@render row({ kind: "root" }, "home", "Notes", "", 0, ownRoots.length || rootNotes.length ? ROOT : null, false, true)}
       {#if !folded(ROOT)}
@@ -559,6 +599,10 @@
   .heading .adder :global(button) {
     min-width: 24px;
     min-height: 24px;
+  }
+
+  .offline .view-row {
+    opacity: 0.55;
   }
 
   .row:active:not(:disabled) {

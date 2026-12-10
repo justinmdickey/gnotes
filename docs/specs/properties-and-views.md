@@ -691,6 +691,15 @@ Each is S. Android refreshes a note's properties when it opens the note and afte
 - **Phase 2, multi is fixed once made.** A link property's "More than one" setting is chosen when the property is added; changing it later answers `400`, since a single id and a list cannot be converted safely.
 - **Phase 2, GTK Linked by Property.** GTK has no Linked From list, so the reverse list is a quiet capped-height block under the text, hidden while nothing points at the note, refetched when the tree or a property changes.
 - **Phase 2, design tokens.** The GTK stylesheet now loads the generated token files (dark values while the theme is dark) and gives `type-chip`, `props-grid`, `status-pill` and `pill-*` real rules; choice values are pills. The web typed-note components use the type, space and radius tokens, and the strong pill uses `fg` on `view-bg`, so it turns in dark mode.
+- **Phase 3, filter editor is a dialog.** Adding or editing a condition opens a small dialog (field, operator, value) on web and GTK, not an inline row, so it fits at phone width.
+- **Phase 3, saved run is lenient.** A saved view runs through the same query as `POST /query` but skips what no longer exists (a deleted property, a removed option) and reports it in `ignored`, where an ad-hoc `/query` with the same input answers `400`.
+- **Phase 3, view equality ignores key order.** The server returns JSON with sorted keys, so "Edited" compares a canonical, key-sorted form rather than the text.
+- **Phase 3, Tags column hides when empty.** A Tags column in a layout shows only when some row in the result has a tag.
+- **Phase 3, web phone layout is a container query.** Below a 560px pane the table turns into one card per row (title, then "Label value" pairs, empty values left out), decided by the pane's own width rather than the viewport, so it also holds beside the sidebar.
+- **Phase 3, GTK condition editor limits.** A link property offers only "is empty" / "is not empty", and a multi-choice property is filtered with "has" only; richer link and multi-choice conditions are web-only for now.
+- **Phase 3, GTK narrow view is a list of cards.** Under a 560px pane the ColumnView is swapped for a boxed list of the same rows (title, a dim line of plain values, pills and stars, numbers labelled), the same rule as the web. This replaces an earlier sideways-scrolling table. Above that width the ColumnView keeps its 220px title column and scrolls sideways if the columns are wider than the pane.
+- **Phase 3, no resting "Saved".** The state bar shows only "Not saved yet", "Edited" or the offline note; a saved, unchanged view shows nothing (web and GTK).
+- **Phase 3, views from the server only.** Views are read and written through `/views`; there are no v1 write endpoints for them.
 
 ## Phases and effort
 

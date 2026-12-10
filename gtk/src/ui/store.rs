@@ -69,6 +69,9 @@ pub struct Store {
     /// Note types, kept beside the tree and on this computer.
     pub types: RefCell<Vec<NoteType>>,
     types_watchers: RefCell<Vec<Watcher>>,
+    /// Saved views (online only).
+    pub views: RefCell<Vec<crate::api::SavedView>>,
+    views_watchers: RefCell<Vec<Watcher>>,
     props_watchers: RefCell<Vec<Watcher>>,
     pub status: Cell<Status>,
     notes: RefCell<HashMap<String, Rc<dyn NoteHandler>>>,
@@ -119,6 +122,8 @@ impl Store {
             tree: RefCell::new(tree),
             types: RefCell::new(types),
             types_watchers: Default::default(),
+            views: Default::default(),
+            views_watchers: Default::default(),
             props_watchers: Default::default(),
             status: Cell::new(Status::Connecting),
             notes: Default::default(),
@@ -138,6 +143,7 @@ impl Store {
         });
         store.refresh_features();
         store.refresh_types();
+        store.refresh_views();
         // Reminder times are wall-clock times here, so the server learns where here is.
         if let Some(tz) = time_zone() {
             let api = store.api.clone();
@@ -193,6 +199,25 @@ impl Store {
         self.types_watchers.borrow_mut().push(Rc::new(f));
     }
 
+    /// Calls `f` when the saved views change, until it returns false.
+    pub fn on_views(&self, f: impl Fn() -> bool + 'static) {
+        self.views_watchers.borrow_mut().push(Rc::new(f));
+    }
+
+    pub fn refresh_views(self: &Rc<Self>) {
+        if self.local {
+            return;
+        }
+        let store = self.clone();
+        glib::spawn_future_local(async move {
+            let api = store.api.clone();
+            if let Ok(list) = bg(async move { api.views().await }).await {
+                *store.views.borrow_mut() = list;
+                notify(&store.views_watchers);
+            }
+        });
+    }
+
     pub fn refresh_types(self: &Rc<Self>) {
         let store = self.clone();
         glib::spawn_future_local(async move {
@@ -203,6 +228,11 @@ impl Store {
                 notify(&store.types_watchers);
             }
         });
+    }
+
+    /// A note just made from a view starts with this type.
+    pub fn start_typed(&self, note: &str, type_id: &str) {
+        self.fresh_type.borrow_mut().insert(note.to_owned(), type_id.to_owned());
     }
 
     /// The type with this id, if you can see it.
@@ -254,6 +284,7 @@ impl Store {
                 if s == Status::Online {
                     self.refresh_features();
                     self.refresh_types();
+                    self.refresh_views();
                     let store = self.clone();
                     glib::spawn_future_local(async move { store.back_online().await });
                 }
@@ -261,6 +292,7 @@ impl Store {
             Event::TreeChanged => self.refresh_tree(),
             Event::TasksChanged => notify(&self.tasks_watchers),
             Event::TypesChanged => self.refresh_types(),
+            Event::ViewsChanged => self.refresh_views(),
             Event::PropsChanged => notify(&self.props_watchers),
             Event::MeChanged => {
                 let (store, api) = (self.clone(), self.api.clone());

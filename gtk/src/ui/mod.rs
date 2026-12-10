@@ -24,6 +24,7 @@ mod tables;
 mod tasks;
 mod tokens;
 mod types;
+mod views;
 mod styling;
 mod window;
 

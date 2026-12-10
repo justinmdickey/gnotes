@@ -83,7 +83,7 @@ use crate::sync::Status;
 
 /// Opens a screen by name: `note:<title>`, `notebook:<name>`, `recent`, `search:<query>`, `shared`,
 /// `trash`, `share:<title>`, `move:<title>`, `new-notebook`, `menu`, `shortcuts`, `notemenu:<title>`,
-/// `styles:<title>`, `home`.
+/// `styles:<title>`, `view:<name>`, `home`.
 pub fn open_screen(main: &Rc<Main>, target: &str) {
     let (kind, arg) = target.split_once(':').unwrap_or((target, ""));
     let note = |title: &str| main.store.tree.borrow().notes.iter().find(|n| n.title == title).cloned();
@@ -99,6 +99,14 @@ pub fn open_screen(main: &Rc<Main>, target: &str) {
             }
         }
         "recent" => main.show_place(Place::Recent),
+        "view" => {
+            let id = main.store.views.borrow().iter().find(|v| v.name == arg).map(|v| v.id.clone());
+            match id {
+                Some(id) => main.show_place(Place::View(id)),
+                None if arg == "new" || arg.is_empty() => main.show_place(Place::View("new".into())),
+                None => eprintln!("no view called {arg}"),
+            }
+        }
         "tags" => main.show_place(Place::Tags),
         "tasks" => main.show_place(Place::Tasks),
         "new-task" => super::tasks::new_task(main),
@@ -287,6 +295,16 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
     match cmd {
         "wait-tree" => until("the tree", || !main.store.tree.borrow().notes.is_empty()).await,
         "open" => open_screen(main, arg),
+        c if c.starts_with("view-") => {
+            if let Err(e) = super::views::act(c, arg) {
+                eprintln!("drive: {c}: {e}");
+            }
+        }
+        "wait-view" => until(&format!("view rows {arg:?}"), || super::views::dump()["rows"].as_array().is_some_and(|r| r.iter().any(|row| row[0] == arg))).await,
+        "wait-view-first" => until(&format!("first view row {arg:?}"), || super::views::dump()["rows"].as_array().and_then(|r| r.first().map(|row| row[0] == arg)).unwrap_or(false)).await,
+        "wait-view-count" => until(&format!("view count {arg:?}"), || super::views::dump()["count"] == arg).await,
+        "wait-view-state" => until(&format!("view state {arg:?}"), || super::views::dump()["state"] == arg).await,
+        "wait-view-title" => until(&format!("view title {arg:?}"), || super::views::dump()["title"] == arg).await,
         "wait-loaded" => until("the note to load", || editor().is_some_and(|e| e.loaded())).await,
         "wait-text" => until(&format!("text {arg:?}"), || editor().is_some_and(|e| e.shown_text().contains(arg))).await,
         "wait-gone" => until(&format!("no text {arg:?}"), || editor().is_some_and(|e| !e.shown_text().contains(arg))).await,
@@ -764,6 +782,7 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
                 "peers": e.as_ref().map(|e| e.peer_names()).unwrap_or_default(),
                 "media": e.as_ref().map(|e| e.media_shown()).unwrap_or_default(),
                 "note": main.open_id(),
+                "view": super::views::dump(),
                 "sidebar": main.sidebar().labels(),
                 "offline_banner": main.sidebar().offline_shown(),
                 "paragraph_style": e.as_ref().map(|e| e.paragraph_style()),

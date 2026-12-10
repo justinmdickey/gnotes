@@ -10,6 +10,8 @@
   import { liveSearch, matchingNotes } from "./lib/search.svelte";
   import { app, composeNote, drag, goBack, navigate, notesFor, openAsk, openNote, openToday, parentView, pathOf, sharedWithLabel, subtree, trashNotebook, viewTitle } from "./lib/store.svelte";
   import { media, scrollEdge } from "./lib/ui.svelte";
+  import { myTypes } from "./lib/types.svelte";
+  import { viewsState } from "./lib/views.svelte";
   import FolderList from "./FolderList.svelte";
   import MoveDialog from "./MoveDialog.svelte";
   import NewNotebookDialog from "./NewNotebookDialog.svelte";
@@ -304,6 +306,28 @@
   </header>
 
   <div class="scroll" use:scrollEdge onscroll={(e) => (compact = e.currentTarget.scrollTop > 56)}>
+    {#if media.phone && app.view.kind === "root" && !q && (viewsState.list.length || myTypes().length)}
+      <ul class="boxed-list trash-link" aria-label="Views">
+        {#each viewsState.list as v (v.id)}
+          <li>
+            <button class="flat place-row" onclick={() => navigate({ kind: "view", id: v.id })}>
+              <Icon name="table" />
+              <span class="name">{v.name}</span>
+              <span class="dim chev">{v.count ?? ""} <Icon name="next" /></span>
+            </button>
+          </li>
+        {/each}
+        {#if !viewsState.list.length}
+          <li>
+            <button class="flat place-row" onclick={() => navigate({ kind: "view", id: "new" })}>
+              <Icon name="table" />
+              <span class="name">New View</span>
+              <span class="dim chev"><Icon name="next" /></span>
+            </button>
+          </li>
+        {/if}
+      </ul>
+    {/if}
     <!-- Where you are: the notebook's path, icon and name, big enough to notice. -->
     {#key app.view.kind === "notebook" ? app.view.id : app.view.kind}
       <div class="hero">

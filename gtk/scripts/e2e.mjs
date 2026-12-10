@@ -716,6 +716,88 @@ check("a new server's first account is made from sign-in", code === 0 && setupDu
   }
 }
 
+// Saved views: a table of one type's notes, filtered, sorted, saved, copied, renamed and deleted in the
+// app, with the server holding the views.
+{
+  await ann.call("POST", "/types/starter", {});
+  for (const [title, time] of [["Pasta e fagioli", 40], ["Overnight oats", 5], ["Lentil soup", 25], ["Pancakes", 20], ["Braised short ribs", 180], ["Shakshuka", 25]]) {
+    const id = await ann.note();
+    await demo.write(ann, id, `# ${title}\n\nGood.`);
+    await ann.call("PATCH", `/notes/${id}/props`, { type: "Recipe", properties: { Time: time } });
+  }
+  const runView = demo.runApp({
+    env: {
+      GNOTES_DRIVE: [
+        "wait-tree",
+        "open view:new",
+        "wait-view-title New View",
+        "view-type Recipe",
+        "wait-view-count 6 recipes",
+        `dump ${f("view-all.json")}`,
+        "view-filter Time lt 30",
+        "wait-view-count 4 of 6 recipes",
+        "view-sort Time asc",
+        "wait-view-first Overnight oats",
+        `dump ${f("view-filtered.json")}`,
+        "view-save Quick dinners",
+        "wait-view-title Quick dinners",
+        "wait-view-state Saved",
+        `dump ${f("view-saved.json")}`,
+        "view-remove-cond 0",
+        "wait-view-state Edited",
+        "wait-view-count 6 recipes",
+        "view-save-new All recipes",
+        "wait-view-title All recipes",
+        "wait-view-state Saved",
+        "view-rename Every recipe",
+        "wait-view-title Every recipe",
+        `signal ${f("v-mid")}`,
+        `wait-file ${f("v-go")}`,
+        "view-row Pancakes",
+        "wait-loaded",
+        "wait-type Recipe",
+        `dump ${f("view-row.json")}`,
+        "open view:Every recipe",
+        "wait-view-count 6 recipes",
+        "view-new-note",
+        "wait-loaded",
+        "wait-type Recipe",
+        `dump ${f("view-new.json")}`,
+        "open view:Every recipe",
+        "wait-view-title Every recipe",
+        "view-delete",
+        "sleep 800",
+        `dump ${f("view-deleted.json")}`,
+        "quit",
+      ].join("\n"),
+    },
+  });
+  await waitFile("v-mid");
+  const midViews = (await ann.call("GET", "/views")).views;
+  const midNames = midViews.map((v) => v.name).sort();
+  check("the server holds the saved views: the copy, renamed, and the original", midNames.join(",") === "Every recipe,Quick dinners", midNames);
+  check("Save as New leaves the first view's filter alone", midViews.find((v) => v.name === "Quick dinners")?.query.where.length === 1, midViews);
+  check("and the copy has no filter", midViews.find((v) => v.name === "Every recipe")?.query.where.length === 0, midViews);
+  signal("v-go");
+  ({ code, stderr } = await runView);
+  check("the app runs the whole view flow", code === 0, { code, stderr });
+  if (code === 0) {
+    const all = dump("view-all.json").view, filtered = dump("view-filtered.json").view, saved = dump("view-saved.json").view;
+    check("a view over Recipe lists all six, with the type's columns", all.heads.join(",") === "Title,Time,Serves,Source,Last made" && all.rows.length === 6, all);
+    check("a number column shows its unit", all.rows.some((r) => r[0] === "Pasta e fagioli" && r[1] === "40 min"), all.rows);
+    check("a Time-under-30 filter shows as a chip in plain words and narrows to 4 of 6", filtered.count === "4 of 6 recipes" && filtered.chips.some((c) => c.startsWith("Time is under 30")), filtered);
+    check("sorting by Time puts the quickest first", filtered.rows[0][0] === "Overnight oats" && filtered.rows[1][0] === "Pancakes", filtered.rows.map((r) => r[0]));
+    check("Save View names it, and the bar says Saved", saved.title === "Quick dinners" && saved.state === "Saved" && !saved.save_shown, saved);
+    const dd = dump("view-row.json");
+    check("a row opens its note", dd.title === "Pancakes" || dd.text?.startsWith("# Pancakes"), dd.title);
+    const made = dump("view-new.json");
+    check("New Recipe from a view makes a note already typed Recipe", made.note && made.text !== undefined, made.note);
+    const after = (await ann.call("GET", "/views")).views.map((v) => v.name);
+    check("Delete View removes it from the server", !after.includes("Every recipe") && after.includes("Quick dinners"), after);
+    check("and the sidebar lists the remaining view under Views", dump("view-deleted.json").sidebar.some((l) => l.includes("Quick dinners")), dump("view-deleted.json").sidebar);
+  }
+}
+
 // Relationships: a link property set in the app reaches the server, and the linked note lists it.
 {
   const car = await ann.note();

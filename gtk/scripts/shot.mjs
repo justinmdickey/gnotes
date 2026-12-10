@@ -7,6 +7,7 @@
 //            share:<title> move:<title> new-notebook menu shortcuts notemenu:<title> styles:<title> scribe tasks new-task
 //            reminder (a reminder's alert)   (default: home note:Groceries)
 //            settings:types (Note Types in Preferences) picktype:<title> (a note's type picker)
+//            view:<name> (a saved view as a table; "Bookshelf" is seeded)
 //   --narrow | --wide     window size (default: both)
 //   --size <w>x<h>        one window size of your own, named by its size (for example 1920x1080)
 //   --dark | --light      style (default: both)
@@ -55,6 +56,24 @@ await demo.ann.call("PATCH", `/notes/${book}/props`, { type: "Book", properties:
 const blank = await demo.ann.note(demo.ids.home);
 await demo.write(demo.ann, blank, "# Piranesi\n\nThe House, its halls and its tides.");
 await demo.ann.call("PATCH", `/notes/${blank}/props`, { type: "Book", properties: { Author: "Susanna Clarke", Status: "Reading" } });
+
+// A shelf of Books and a saved view over them, for the view screens.
+for (const [t, a, st, r, d] of [
+  ["The Count of Monte Cristo", "Alexandre Dumas", "Done", 5, "2026-09-02"],
+  ["Braiding Sweetgrass", "Robin Wall Kimmerer", "Done", 5, "2026-10-08"],
+  ["Project Hail Mary", "Andy Weir", "Done", 4, "2026-07-19"],
+  ["A Gentleman in Moscow", "Amor Towles", "Done", 3, "2026-05-30"],
+  ["The Left Hand of Darkness", "Ursula K. Le Guin", "To read", null, null],
+]) {
+  const id = await demo.ann.note(demo.ids.home);
+  await demo.write(demo.ann, id, `# ${t}\n\nNotes.`);
+  await demo.ann.call("PATCH", `/notes/${id}/props`, { type: "Book", properties: { Author: a, Status: st, ...(r ? { Rating: r } : {}), ...(d ? { Started: d } : {}) } });
+}
+{
+  const bookType = (await demo.ann.call("GET", "/types")).types.find((t) => t.name === "Book");
+  const pid = (n) => bookType.properties.find((p) => p.name === n).id;
+  await demo.ann.call("POST", "/views", { name: "Bookshelf", query: { type_id: bookType.id, where: [], sort: [{ field: pid("Rating"), dir: "desc" }] }, layout: { kind: "table", columns: [pid("Author"), pid("Status"), pid("Rating"), pid("Started"), "tags"] } });
+}
 
 // A car and a service pointing at it, for the relationship screens.
 const car = await demo.ann.note(demo.ids.home);

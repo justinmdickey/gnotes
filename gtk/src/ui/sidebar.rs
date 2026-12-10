@@ -28,6 +28,8 @@ enum Row {
     Tags,
     Today,
     Heading,
+    View(String),
+    NewView,
     Notebook(String),
     Note(String),
     Shared,
@@ -174,6 +176,8 @@ impl Sidebar {
         let weak = Rc::downgrade(&sidebar);
         main.store.on_tree(move || weak.upgrade().map(|s| s.rebuild()).is_some());
         let weak = Rc::downgrade(&sidebar);
+        main.store.on_views(move || weak.upgrade().map(|s| s.rebuild()).is_some());
+        let weak = Rc::downgrade(&sidebar);
         main.store.on_status(move || weak.upgrade().map(|s| s.show_status()).is_some());
         let weak = Rc::downgrade(&sidebar);
         main.store.on_features(move || weak.upgrade().map(|s| s.rebuild()).is_some());
@@ -235,6 +239,8 @@ impl Sidebar {
             Row::Recent => main.show_place(Place::Recent),
             Row::Tags => main.show_place(Place::Tags),
             Row::Today => main.open_today(),
+            Row::View(id) => main.show_place(Place::View(id)),
+            Row::NewView => main.show_place(Place::View("new".into())),
             Row::Shared => main.show_place(Place::Shared),
             Row::Trash => main.show_place(Place::Trash),
             Row::Note(id) => main.open_note(&id, false),
@@ -328,6 +334,8 @@ impl Sidebar {
             Place::Tasks => Row::Tasks,
             Place::Recent => Row::Recent,
             Place::Tags => Row::Tags,
+            Place::View(id) if id == "new" => Row::NewView,
+            Place::View(id) => Row::View(id.clone()),
             Place::Search => Row::Search,
             Place::Ask => Row::Ask,
             Place::Shared => Row::Shared,
@@ -383,6 +391,17 @@ impl Sidebar {
         // What's shared with you, then what you've shared. Notes on this computer have no one to share with.
         if !main.store.local {
             self.add_simple(Row::Shared, "folder-publicshare-symbolic", "Shared", None);
+        }
+        // Saved views: a table of one type's notes. Shown once there's a view or a type to make one from.
+        let views = main.store.views.borrow().clone();
+        if !main.store.local && (!views.is_empty() || !main.store.my_types().is_empty()) {
+            self.add_heading("Views");
+            for v in &views {
+                self.add_simple(Row::View(v.id.clone()), "view-list-symbolic", &v.name, Some(v.count.max(0) as usize));
+            }
+            if views.is_empty() {
+                self.add_simple(Row::NewView, "list-add-symbolic", "New View", None);
+            }
         }
         self.add_heading("Notes");
         for nb in &own {
