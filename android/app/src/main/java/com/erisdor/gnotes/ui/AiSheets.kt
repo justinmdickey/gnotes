@@ -1,5 +1,6 @@
 package com.erisdor.gnotes.ui
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -38,14 +39,14 @@ fun SummarySheet(container: AppContainer, noteId: String, onDismiss: () -> Unit)
         if (sum?.summary == null && error == null) make()
     }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).heightIn(max = 560.dp)) {
+        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).heightIn(min = 140.dp, max = 560.dp).animateContentSize()) {
             Text("Summary", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
             when {
                 busy || !loaded -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Text("Summarizing…", color = Gnotes.colors.dimFg) }
                 error != null -> Text(error!!, color = MaterialTheme.colorScheme.error)
                 else -> Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
-                    Text(sum?.summary.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                    MarkdownText(sum?.summary.orEmpty())
                 }
             }
             if (!busy && loaded) Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
@@ -85,7 +86,7 @@ fun AiNoteSheet(container: AppContainer, noteId: String, kind: AiKind, text: Str
     }
     LaunchedEffect(Unit) { if (kind == AiKind.Tidy) run() }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).heightIn(max = 620.dp)) {
+        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp).heightIn(min = 140.dp, max = 620.dp).animateContentSize()) {
             Text(kind.title, style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
             val r = result
@@ -96,7 +97,7 @@ fun AiNoteSheet(container: AppContainer, noteId: String, kind: AiKind, text: Str
                     Text(if (kind == AiKind.Tidy) "Rearranged and formatted. Everything in the note is still there." else "Here is the changed note.", color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(8.dp))
                     Surface(color = MaterialTheme.colorScheme.surfaceContainer, shape = MaterialTheme.shapes.medium, modifier = Modifier.weight(1f, fill = false)) {
-                        Text(r, Modifier.verticalScroll(rememberScrollState()).padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                        MarkdownText(r, Modifier.verticalScroll(rememberScrollState()).padding(14.dp))
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
                         TextButton(onClick = onDismiss) { Text("Discard") }

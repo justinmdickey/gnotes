@@ -101,7 +101,7 @@ private fun TurnView(index: Int, t: AskTurn, streaming: Boolean, openNote: (Stri
             t.text.isBlank() && streaming && t.actions.isEmpty() -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp); Text(if (t.sources == null) "Looking through your notes…" else "Writing…", color = Gnotes.colors.dimFg)
             }
-            t.text.isNotBlank() -> Text(t.text, style = MaterialTheme.typography.bodyLarge)
+            t.text.isNotBlank() -> MarkdownText(t.text)
             t.finished && t.sources?.notes.orEmpty().isNotEmpty() -> Text("Your notes don't seem to say. These came closest:", color = Gnotes.colors.dimFg)
             t.finished && t.actions.isEmpty() -> Text("Nothing in your notes matches that. Try asking another way.", color = Gnotes.colors.dimFg)
         }

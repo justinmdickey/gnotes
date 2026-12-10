@@ -61,6 +61,18 @@ object TasksLogic {
         }
     }
 
+    /** A date as written in a note (`2026-12-24 14:30 every week`) in words: "Dec 24, 2:30 PM, every week". Another year shows its year. */
+    fun writtenWhen(raw: String, today: LocalDate, locale: Locale = Locale.getDefault()): String {
+        val parts = raw.split(" ", limit = 2)
+        val d = runCatching { LocalDate.parse(parts[0]) }.getOrNull() ?: return raw
+        val rest = parts.getOrNull(1).orEmpty()
+        val time = Regex("^(\\d{2}:\\d{2})").find(rest)?.value
+        val repeat = Regex("every \\w+$").find(rest)?.value
+        val day = d.format(DateTimeFormatter.ofPattern(if (d.year == today.year) "EEE, MMM d" else "MMM d, yyyy", locale))
+        val t = time?.let { runCatching { LocalTime.parse(it).format(DateTimeFormatter.ofPattern("h:mm a", locale)) }.getOrDefault(it) }
+        return listOfNotNull(day, t, repeat).joinToString(", ")
+    }
+
     fun whenLabel(due: String, time: String?, today: LocalDate, locale: Locale = Locale.getDefault()): Label {
         val l = dueLabel(due, today, locale)
         if (time == null) return l

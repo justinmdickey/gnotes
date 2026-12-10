@@ -93,3 +93,18 @@ fun GnotesTheme(dark: Boolean = isSystemInDarkTheme(), dynamic: Boolean = false,
         MaterialTheme(colorScheme = scheme, typography = Type, shapes = AdwShapes, content = content)
     }
 }
+
+/** The sizes and colours the reading view and the editor share, so a note looks the same in both. */
+object MdType {
+    val body = TextStyle(
+        fontSize = 16.sp, lineHeight = 25.sp,
+        lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center, androidx.compose.ui.text.style.LineHeightStyle.Trim.None),
+    )
+    fun heading(level: Int) = when (level) {
+        1 -> TextStyle(fontSize = 27.sp, lineHeight = 34.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        2 -> TextStyle(fontSize = 21.sp, lineHeight = 28.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        3 -> TextStyle(fontSize = 18.sp, lineHeight = 25.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+        else -> TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+    }
+    val code = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontSize = 13.5.sp, lineHeight = 20.sp)
+}

@@ -51,6 +51,12 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     val focus = remember { FocusRequester() }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var pickDue by remember { mutableStateOf(false) }
+    // A note opens as a page to read; a tap on its text (or the pencil) turns it into the editor with the cursor there.
+    var editing by androidx.compose.runtime.saveable.rememberSaveable(vm.noteId) { mutableStateOf(false) }
+    var focusAsked by remember { mutableStateOf(0) }
+    val readScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val nav = LocalNavigator.current
     val toast = LocalToast.current
     val uri = LocalUriHandler.current
@@ -75,7 +81,23 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
         }
     }
     // A brand new note opens with the keyboard up.
-    LaunchedEffect(st.loading, st.canEdit) { if (!st.loading && st.canEdit && st.text.isEmpty()) runCatching { focus.requestFocus() } }
+    LaunchedEffect(st.loading, st.canEdit) { if (!st.loading && st.canEdit && st.text.isBlank()) { editing = true; focusAsked++ } }
+    LaunchedEffect(focusAsked) { if (focusAsked > 0 && editing) { kotlinx.coroutines.delay(60); runCatching { focus.requestFocus(); keyboard?.show() } } }
+    fun editAt(offset: Int) {
+        value = TextFieldValue(st.text, TextRange(offset.coerceIn(0, st.text.length)))
+        editing = true; focusAsked++
+    }
+    fun doneEditing() { vm.editor.flush(); focusManager.clearFocus(); keyboard?.hide(); editing = false }
+    androidx.activity.compose.BackHandler(enabled = editing && st.canEdit && st.text.isNotBlank()) { doneEditing() }
+    val links = remember(vm) {
+        MdLinkHandler { kind, target ->
+            when (kind) {
+                com.erisdor.gnotes.data.MdInline.Kind.Wiki -> vm.noteIdByTitle(target)?.let { nav.openNote(it) } ?: toast.show("No note called “$target”", null, null)
+                com.erisdor.gnotes.data.MdInline.Kind.Tag -> nav.go(com.erisdor.gnotes.ui.nav.Routes.tag(target))
+                else -> if (target.startsWith("http://") || target.startsWith("https://") || target.startsWith("mailto:")) runCatching { uri.openUri(target) }
+            }
+        }
+    }
     LaunchedEffect(trashError) { trashError?.let { snackbar.showSnackbar(it); vm.trashError.value = null } }
 
     // Save when the app goes to the background.
@@ -113,6 +135,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                     }
                 },
                 actions = {
+                    if (editing && st.canEdit && !st.loading && st.error == null) IconButton(onClick = { doneEditing() }) { GIconView("check", tint = Gnotes.colors.accent, desc = "Done") }
                     Box {
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -149,6 +172,21 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                     Spacer(Modifier.height(12.dp))
                     Button(onClick = vm::retry) { Text("Try again") }
                 }
+                !editing || !st.canEdit -> {
+                    val embedIds = remember(st.text) { com.erisdor.gnotes.data.AttachLogic.find(st.text).map { it.id }.distinct() }
+                    LaunchedEffect(embedIds) { if (embedIds.isNotEmpty()) { if (attach.auth == null) attach.loadAuth(); embedIds.forEach { attach.loadMeta(it) } } }
+                    MarkdownView(
+                        st.text, readScroll, Modifier.fillMaxSize(), canEdit = st.canEdit,
+                        onEditAt = { editAt(it) },
+                        onToggle = { box -> MarkdownEdit.toggleCheckboxAt(st.text, box + 1)?.let { vm.editor.replace(it.text) } },
+                        links = links,
+                        embed = { b -> EmbedBlock(b, attach) { e, k -> openAtt = e to k } },
+                    )
+                    if (st.canEdit) FloatingActionButton(
+                        onClick = { editAt(st.text.length) }, Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                        containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ) { GIconView("compose", desc = "Edit") }
+                }
                 else -> Column(Modifier.fillMaxSize()) { Box(Modifier.weight(1f)) { BasicTextField(
                     value = value,
                     onValueChange = { nv ->
@@ -161,10 +199,10 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                     },
                     onTextLayout = { layout = it },
                     readOnly = !st.canEdit,
-                    textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = androidx.compose.ui.unit.TextUnit(15f, androidx.compose.ui.unit.TextUnitType.Sp), lineHeight = androidx.compose.ui.unit.TextUnit(23f, androidx.compose.ui.unit.TextUnitType.Sp)),
+                    textStyle = MdType.body.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(Gnotes.colors.accentBg),
                     visualTransformation = style,
-                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp).focusRequester(focus)
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp).focusRequester(focus)
                         .pointerInput(st.canEdit) {
                             // A tap on a checkbox ticks it. Watched without consuming, so the cursor and the keyboard behave as usual.
                             awaitEachGesture {
