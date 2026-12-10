@@ -1,0 +1,309 @@
+package com.erisdor.gnotes.ui
+
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.erisdor.gnotes.AppContainer
+import com.erisdor.gnotes.data.AppApi
+import com.erisdor.gnotes.data.GnotesException
+import com.erisdor.gnotes.model.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** What each scope of a key lets it do, in words. */
+object KeyScopes {
+    val all = listOf("read" to "Read only", "add" to "Add only", "write" to "Read and write")
+    fun label(scope: String) = all.firstOrNull { it.first == scope }?.second ?: scope
+    fun hint(scope: String) = when (scope) {
+        "read" -> "Can read notes. Cannot change anything."
+        "add" -> "Can make notes and add to the end of a note. Cannot edit, move or delete."
+        else -> "Can read, edit, move and trash notes."
+    }
+}
+
+val SCRIBE_LEVELS = listOf(
+    "read" to "Read only: searches and answers",
+    "add" to "Add: can also add to your notes",
+    "full" to "Full: can also edit, move and trash",
+)
+
+private val SERVICES = listOf(
+    "summary" to "Summaries and Scribe",
+    "vision" to "Reading photos",
+    "whisper" to "Voice memo transcripts",
+    "embed" to "Search by meaning",
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String, onSignOut: () -> Unit) {
+    val nav = LocalNavigator.current
+    val toast = LocalToast.current
+    val scope = rememberCoroutineScope()
+    val tree by container.tree.state.collectAsState()
+    var me by remember { mutableStateOf<Me?>(null) }
+    var keys by remember { mutableStateOf<List<ApiKeyInfo>>(emptyList()) }
+    var users by remember { mutableStateOf<List<AdminUser>>(emptyList()) }
+    var services by remember { mutableStateOf<AdminSettings?>(null) }
+    var invites by remember { mutableStateOf<List<PendingInvite>>(emptyList()) }
+    var dialog by remember { mutableStateOf<String?>(null) }
+    var picked by remember { mutableStateOf<Any?>(null) }
+    var newToken by remember { mutableStateOf<String?>(null) }
+
+    fun <T> call(block: suspend (AppApi, Session) -> T, ok: (T) -> Unit = {}) {
+        scope.launch {
+            try { ok(container.tree.read(block)) } catch (e: GnotesException) { toast.show(e.message.orEmpty(), null, null) }
+        }
+    }
+    fun load() {
+        call({ api, s -> api.me(s) }) { me = it }
+        call({ api, s -> api.apiKeys(s) }) { keys = it }
+        call({ api, s -> api.invites(s) }) { invites = it }
+    }
+    LaunchedEffect(Unit) { load() }
+    LaunchedEffect(me?.isAdmin) {
+        if (me?.isAdmin == true) {
+            call({ api, s -> api.adminUsers(s) }) { users = it }
+            call({ api, s -> api.adminSettings(s) }) { services = it }
+        }
+    }
+    val context = LocalContext.current
+    val importPick = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris -> if (uris.isNotEmpty()) importFiles(context, container, scope, uris, toast) }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.surface, contentWindowInsets = WindowInsets(0),
+        topBar = {
+            TopAppBar(
+                windowInsets = WindowInsets(0), colors = TopAppBarDefaults.topAppBarColors(containerColor = Gnotes.colors.headerbarBg),
+                navigationIcon = { IconButton(onClick = nav.back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                title = { Text("Settings") },
+            )
+        },
+    ) { pad ->
+        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            item { SectionHeader("Account") }
+            item { Line("Name", me?.displayName ?: displayName) { dialog = "name" } }
+            item { Line("Scribe may", SCRIBE_LEVELS.firstOrNull { it.first == me?.scribeAccess }?.second?.substringBefore(":") ?: "…") { dialog = "scribe" } }
+            item { Line("Today notebook", "Where the day's note is made") { nav.showDialog(DialogSpec.TodayNotebook) } }
+            item { Line("Change password", null) { dialog = "password" } }
+            item { Line("Sign out other devices", null) { dialog = "others" } }
+            item { Line("Sign out", baseUrl) { onSignOut() } }
+
+            item { SectionHeader("API keys") }
+            item { Text("Keys let scripts and other apps reach your notes. A key can be limited to one notebook.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg) }
+            keys.forEach { k ->
+                item(key = "k${k.id}") {
+                    val sub = KeyScopes.label(k.scope) + (k.notebookName?.let { " · only $it" } ?: "") + (k.lastUsedAt?.let { " · used " + com.erisdor.gnotes.data.NoteGroups.whenLabel(it, java.time.LocalDate.now()) } ?: " · never used")
+                    Line(k.name.ifBlank { "Key" }, sub) { picked = k; dialog = "revoke" }
+                }
+            }
+            item { Line("New key…", null, accent = true) { dialog = "newkey" } }
+
+            if (invites.isNotEmpty()) {
+                item { SectionHeader("Pending invites") }
+                invites.forEach { i -> item(key = "i${i.id}") { Line(if (i.resourceType == null) "Join link" else "Share as ${i.role}", "Tap to revoke") { picked = i; dialog = "revokeInvite" } } }
+            }
+
+            item { SectionHeader("Import") }
+            item { Line("Import notes", "Markdown, text or a zip from another app") { importPick.launch("*/*") } }
+
+            if (me?.isAdmin == true) {
+                item { SectionHeader("AI services (admin)") }
+                SERVICES.forEach { (kind, label) ->
+                    val st = services?.let { sv -> when (kind) { "summary" -> sv.summary; "vision" -> sv.vision; "whisper" -> sv.whisper; else -> sv.embed } }
+                    item(key = "s$kind") { Line(label, if (st == null) "…" else if (st.enabled) "On · ${st.model.ifBlank { st.url }}" else "Off") { picked = kind to label; dialog = "service" } }
+                }
+                item { SectionHeader("People (admin)") }
+                users.forEach { u -> item(key = "u${u.id}") { Line(u.displayName.ifBlank { u.username }, listOfNotNull(if (u.isAdmin) "Admin" else null, if (u.disabled) "Disabled" else null).joinToString(" · ").ifBlank { "@${u.username}" }) { picked = u; dialog = "user" } } }
+                item { Line("Add person…", null, accent = true) { dialog = "newuser" } }
+            }
+            item { Spacer(Modifier.height(32.dp)) }
+        }
+    }
+
+    fun close() { dialog = null; picked = null }
+    when (dialog) {
+        "name" -> NameDialog("Your name", me?.displayName.orEmpty(), "Save", { close() }) { n -> close(); call({ api, s -> api.setDisplayName(s, n) }) { me = it; toast.show("Saved", null, null) } }
+        "scribe" -> AlertDialog(
+            onDismissRequest = { close() }, title = { Text("What may Scribe do?") },
+            text = { Column { SCRIBE_LEVELS.forEach { (v, label) ->
+                Row(Modifier.fillMaxWidth().clickable { close(); call({ api, s -> api.setScribeAccess(s, v) }) { me = it; toast.show("Saved", null, null) } }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(me?.scribeAccess == v, null); Spacer(Modifier.width(8.dp)); Text(label)
+                } } } },
+            confirmButton = {}, dismissButton = { TextButton(onClick = { close() }) { Text("Close") } },
+        )
+        "password" -> PasswordDialog(onDismiss = { close() }) { cur, new -> close(); call({ api, s -> api.changePassword(s, cur, new) }) { toast.show("Password changed", null, null) } }
+        "others" -> ConfirmDialog("Sign out other devices?", "Every other phone and browser signed in as you will need to sign in again.", "Sign out others", { close() }) {
+            close(); call({ api, s -> api.logoutOthers(s) }) { toast.show("Other devices signed out", null, null) }
+        }
+        "newkey" -> NewKeyDialog(tree.notebooks, { close() }) { name, sc, nb ->
+            close(); call({ api, s -> api.createApiKey(s, name, sc, nb) }) { newToken = it.token; load() }
+        }
+        "revoke" -> (picked as? ApiKeyInfo)?.let { k -> ConfirmDialog("Revoke “${k.name}”?", "Anything using this key stops working at once.", "Revoke", { close() }) {
+            close(); call({ api, s -> api.revokeApiKey(s, k.id) }) { load() }
+        } }
+        "revokeInvite" -> (picked as? PendingInvite)?.let { i -> ConfirmDialog("Revoke this invite?", "The link stops working.", "Revoke", { close() }) {
+            close(); call({ api, s -> api.revokeInvite(s, i.id) }) { load() }
+        } }
+        "newuser" -> NewUserDialog({ close() }) { u, n, p -> close(); call({ api, s -> api.adminCreateUser(s, u, n, p) }) { toast.show("Added", null, null); load(); call({ api, s -> api.adminUsers(s) }) { users = it } } }
+        "user" -> (picked as? AdminUser)?.let { u -> UserDialog(u, { close() },
+            onAdmin = { v -> close(); call({ api, s -> api.adminUpdateUser(s, u.id, isAdmin = v) }) { call({ api, s -> api.adminUsers(s) }) { users = it } } },
+            onDisabled = { v -> close(); call({ api, s -> api.adminUpdateUser(s, u.id, disabled = v) }) { call({ api, s -> api.adminUsers(s) }) { users = it } } },
+            onPassword = { p -> close(); call({ api, s -> api.adminResetPassword(s, u.id, p) }) { toast.show("Password reset", null, null) } },
+        ) }
+        "service" -> (picked as? Pair<*, *>)?.let { (kind, label) ->
+            val st = services?.let { sv -> when (kind) { "summary" -> sv.summary; "vision" -> sv.vision; "whisper" -> sv.whisper; else -> sv.embed } } ?: ServiceSettings()
+            ServiceDialog(label as String, st, { close() },
+                onTest = { u, m, k, onResult -> call({ api, s -> api.testService(s, kind as String, u, m, k) }) { onResult(if (it.ok) "Works" else (it.message ?: "Didn't work")) } },
+                onSave = { u, m, k, en -> close(); call({ api, s -> api.saveService(s, kind as String, u, m, k, en) }) { toast.show("Saved", null, null); call({ api, s -> api.adminSettings(s) }) { services = it } } })
+        }
+    }
+    newToken?.let { t ->
+        val clip = LocalClipboardManager.current
+        AlertDialog(
+            onDismissRequest = { newToken = null }, title = { Text("Your new key") },
+            text = { Column { Text("Copy it now. It is shown once."); Spacer(Modifier.height(8.dp)); SelectionContainer { Text(t, style = MaterialTheme.typography.bodySmall) } } },
+            confirmButton = { TextButton(onClick = { clip.setText(AnnotatedString(t)); toast.show("Copied", null, null) }) { Text("Copy") } },
+            dismissButton = { TextButton(onClick = { newToken = null }) { Text("Done") } },
+        )
+    }
+}
+
+private fun importFiles(ctx: android.content.Context, container: AppContainer, scope: kotlinx.coroutines.CoroutineScope, uris: List<Uri>, toast: Toaster) {
+    scope.launch {
+        try {
+            val files = withContext(Dispatchers.IO) {
+                uris.map { u ->
+                    var name = "file"
+                    ctx.contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) name = it.getString(0) ?: name }
+                    Triple(name, ctx.contentResolver.getType(u) ?: "application/octet-stream", ctx.contentResolver.openInputStream(u)!!.use { it.readBytes() })
+                }
+            }
+            val r = container.tree.change { api, s -> api.importNotes(s, null, files) }
+            toast.show("Imported ${r.notes} notes" + if (r.skipped.isNotEmpty()) ", skipped ${r.skipped.size}" else "", null, null)
+        } catch (e: GnotesException) { toast.show(e.message.orEmpty(), null, null) } catch (e: Exception) { toast.show("Couldn't import those files", null, null) }
+    }
+}
+
+@Composable
+private fun Line(title: String, sub: String?, accent: Boolean = false, onClick: () -> Unit) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.Center) {
+        Text(title, color = if (accent) Gnotes.colors.accent else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+        if (sub != null) Text(sub, color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+    }
+}
+
+@Composable
+private fun ConfirmDialog(title: String, body: String, confirm: String, onDismiss: () -> Unit, onOk: () -> Unit) = AlertDialog(
+    onDismissRequest = onDismiss, title = { Text(title) }, text = { Text(body) },
+    confirmButton = { TextButton(onClick = onOk) { Text(confirm, color = Gnotes.colors.destructive) } },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+)
+
+@Composable
+private fun PasswordDialog(onDismiss: () -> Unit, onOk: (String, String) -> Unit) {
+    var cur by remember { mutableStateOf("") }; var new by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss, title = { Text("Change password") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(cur, { cur = it }, singleLine = true, label = { Text("Current password") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+            OutlinedTextField(new, { new = it }, singleLine = true, label = { Text("New password") }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+        } },
+        confirmButton = { TextButton(onClick = { onOk(cur, new) }, enabled = cur.isNotEmpty() && new.length >= 8) { Text("Change") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun NewKeyDialog(notebooks: List<Notebook>, onDismiss: () -> Unit, onOk: (String, String, String?) -> Unit) {
+    var name by remember { mutableStateOf("") }; var scope by remember { mutableStateOf("read") }; var nb by remember { mutableStateOf<String?>(null) }
+    var pickNb by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss, title = { Text("New API key") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("What it is for") })
+            KeyScopes.all.forEach { (v, l) -> Row(Modifier.fillMaxWidth().clickable { scope = v }, verticalAlignment = Alignment.CenterVertically) { RadioButton(scope == v, { scope = v }); Text(l) } }
+            Text(KeyScopes.hint(scope), style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg)
+            TextButton(onClick = { pickNb = true }) { Text(nb?.let { id -> "Only: " + notebooks.firstOrNull { it.id == id }?.name } ?: "All notes (tap to limit to one notebook)") }
+        } },
+        confirmButton = { TextButton(onClick = { onOk(name.trim(), scope, nb) }, enabled = name.isNotBlank()) { Text("Create") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+    if (pickNb) AlertDialog(
+        onDismissRequest = { pickNb = false }, title = { Text("Limit to") },
+        text = { LazyColumn(Modifier.heightIn(max = 360.dp)) {
+            item { Text("All notes", Modifier.fillMaxWidth().clickable { nb = null; pickNb = false }.padding(vertical = 12.dp)) }
+            items(notebooks.sortedBy { it.name.lowercase() }.size) { i -> val n = notebooks.sortedBy { it.name.lowercase() }[i]; Text(n.name, Modifier.fillMaxWidth().clickable { nb = n.id; pickNb = false }.padding(vertical = 12.dp)) }
+        } },
+        confirmButton = {}, dismissButton = { TextButton(onClick = { pickNb = false }) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun NewUserDialog(onDismiss: () -> Unit, onOk: (String, String, String) -> Unit) {
+    var u by remember { mutableStateOf("") }; var n by remember { mutableStateOf("") }; var p by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss, title = { Text("Add person") },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(u, { u = it }, singleLine = true, label = { Text("Username") })
+            OutlinedTextField(n, { n = it }, singleLine = true, label = { Text("Name") })
+            OutlinedTextField(p, { p = it }, singleLine = true, label = { Text("Password (8 or more)") }, visualTransformation = PasswordVisualTransformation())
+        } },
+        confirmButton = { TextButton(onClick = { onOk(u.trim(), n.trim(), p) }, enabled = u.isNotBlank() && p.length >= 8) { Text("Add") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun UserDialog(u: AdminUser, onDismiss: () -> Unit, onAdmin: (Boolean) -> Unit, onDisabled: (Boolean) -> Unit, onPassword: (String) -> Unit) {
+    var pw by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss, title = { Text(u.displayName.ifBlank { u.username }) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            TextButton(onClick = { onAdmin(!u.isAdmin) }) { Text(if (u.isAdmin) "Remove admin" else "Make admin") }
+            TextButton(onClick = { onDisabled(!u.disabled) }) { Text(if (u.disabled) "Enable account" else "Disable account") }
+            OutlinedTextField(pw, { pw = it }, singleLine = true, label = { Text("New password") }, visualTransformation = PasswordVisualTransformation())
+            TextButton(onClick = { onPassword(pw) }, enabled = pw.length >= 8) { Text("Reset password") }
+        } },
+        confirmButton = {}, dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+@Composable
+private fun ServiceDialog(label: String, st: ServiceSettings, onDismiss: () -> Unit, onTest: (String, String, String?, (String) -> Unit) -> Unit, onSave: (String, String, String?, Boolean) -> Unit) {
+    var url by remember { mutableStateOf(st.url) }; var model by remember { mutableStateOf(st.model) }; var key by remember { mutableStateOf("") }
+    var on by remember { mutableStateOf(st.enabled) }; var result by remember { mutableStateOf<String?>(null) }
+    val keyOrNull = key.ifBlank { null }
+    AlertDialog(
+        onDismissRequest = onDismiss, title = { Text(label) },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (st.fromEnv) Text("Set by the server's environment; saving here overrides it.", style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg)
+            OutlinedTextField(url, { url = it }, singleLine = true, label = { Text("Address") })
+            OutlinedTextField(model, { model = it }, singleLine = true, label = { Text("Model") })
+            OutlinedTextField(key, { key = it }, singleLine = true, label = { Text(if (st.hasKey) "Key (leave empty to keep)" else "Key (optional)") }, visualTransformation = PasswordVisualTransformation())
+            Row(verticalAlignment = Alignment.CenterVertically) { Switch(on, { on = it }); Spacer(Modifier.width(8.dp)); Text("On") }
+            result?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        } },
+        confirmButton = { TextButton(onClick = { onSave(url.trim(), model.trim(), keyOrNull, on) }, enabled = url.isNotBlank()) { Text("Save") } },
+        dismissButton = { Row { TextButton(onClick = { result = "Testing…"; onTest(url.trim(), model.trim(), keyOrNull) { result = it } }, enabled = url.isNotBlank()) { Text("Test") }; TextButton(onClick = onDismiss) { Text("Cancel") } } },
+    )
+}

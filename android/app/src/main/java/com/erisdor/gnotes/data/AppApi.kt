@@ -240,8 +240,16 @@ class AppApi(private val client: OkHttpClient, private val json: Json = GnotesAp
 
     suspend fun apiKeys(s: Session): List<ApiKeyInfo> = get(s, "/api/me/keys", ListSerializer(ApiKeyInfo.serializer()))
 
-    suspend fun createApiKey(s: Session, name: String, scope: String): NewApiKey =
-        post(s, "/api/me/keys", obj("name" to JsonPrimitive(name), "scope" to JsonPrimitive(scope)), NewApiKey.serializer())
+    /** [scope] is read, add or write; [notebookId] limits the key to that notebook and what is inside it. */
+    suspend fun createApiKey(s: Session, name: String, scope: String, notebookId: String? = null): NewApiKey =
+        post(s, "/api/me/keys", buildJsonObject {
+            put("name", name); put("scope", scope)
+            if (notebookId != null) put("notebook_id", notebookId)
+        }, NewApiKey.serializer())
+
+    suspend fun adminCreateUser(s: Session, username: String, displayName: String, password: String) {
+        post(s, "/api/admin/users", obj("username" to JsonPrimitive(username), "display_name" to JsonPrimitive(displayName), "password" to JsonPrimitive(password)))
+    }
 
     suspend fun revokeApiKey(s: Session, id: String) { delete(s, "/api/me/keys/$id") }
 
