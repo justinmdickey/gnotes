@@ -61,23 +61,21 @@ object TasksLogic {
         }
     }
 
-    /** A date as written in a note (`2026-12-24 14:30 every week`) in words: "Dec 24, 2:30 PM, every week". Another year shows its year. */
-    fun writtenWhen(raw: String, today: LocalDate, locale: Locale = Locale.getDefault()): String {
+    /** A date as written in a note (`2026-12-24 14:30 every week`) as its due label: "Thu 2:30 PM · Every week". */
+    fun writtenLabel(raw: String, today: LocalDate, locale: Locale = Locale.getDefault()): Label {
         val parts = raw.split(" ", limit = 2)
-        val d = runCatching { LocalDate.parse(parts[0]) }.getOrNull() ?: return raw
         val rest = parts.getOrNull(1).orEmpty()
         val time = Regex("^(\\d{2}:\\d{2})").find(rest)?.value
-        val repeat = Regex("every \\w+$").find(rest)?.value
-        val day = d.format(DateTimeFormatter.ofPattern(if (d.year == today.year) "EEE, MMM d" else "MMM d, yyyy", locale))
-        val t = time?.let { runCatching { LocalTime.parse(it).format(DateTimeFormatter.ofPattern("h:mm a", locale)) }.getOrDefault(it) }
-        return listOfNotNull(day, t, repeat).joinToString(", ")
+        val repeat = Regex("every \\w+$").find(rest)?.value?.replaceFirstChar { it.uppercase() }
+        val l = whenLabel(parts[0], time, today, locale)
+        return if (repeat == null) l else l.copy(text = "${l.text} · $repeat")
     }
 
     fun whenLabel(due: String, time: String?, today: LocalDate, locale: Locale = Locale.getDefault()): Label {
         val l = dueLabel(due, today, locale)
         if (time == null) return l
         val t = runCatching { LocalTime.parse(time).format(DateTimeFormatter.ofPattern("h:mm a", locale)) }.getOrDefault(time)
-        return l.copy(text = "${l.text}, $t")
+        return l.copy(text = "${l.text} $t")
     }
 
     /** Soonest due first, undated last; on one day by time, untimed last. */
@@ -112,6 +110,100 @@ object TasksLogic {
             open.size.takeIf { it > 0 }?.let { "$it open" }, late.takeIf { it > 0 }?.let { "$it overdue" },
             reminders.takeIf { it > 0 }?.let { "$it ${if (it == 1) "reminder" else "reminders"} today" },
         ).joinToString(" · ")
+    }
+
+    // ---- The Tasks screen as the web and the Linux app lay it out: Up Next, then a section per notebook.
+
+    data class Scope(val id: String, val label: String)
+    data class Section(val key: String, val label: String, val items: List<TaskItem>)
+    data class Board(
+        /** Chips to pick from; empty when every open task is in one place. */
+        val scopes: List<Scope>,
+        /** The chip that is on: a top notebook's id, `shared`, `notes` or `all`. */
+        val showing: String,
+        val upNext: List<TaskItem>, val sections: List<Section>, val done: List<TaskItem>,
+    ) {
+        val isEmpty get() = upNext.isEmpty() && sections.isEmpty() && done.isEmpty()
+    }
+
+    private fun secondsUntil(t: TaskItem, now: LocalDateTime) = atOf(t.due, t.time)?.let { java.time.Duration.between(now, it).seconds }
+
+    /** A reminder in the coming hour, or one from the last day that is still open. */
+    fun soonish(t: TaskItem, now: LocalDateTime): Boolean {
+        val s = secondsUntil(t, now) ?: return false
+        return s < 3600 && s > -86400
+    }
+
+    /** What an Up Next row says: "In 12 min", "Now", "5 min ago", "2 hr ago". */
+    fun nextLabel(t: TaskItem, now: LocalDateTime): Label {
+        val s = secondsUntil(t, now) ?: return Label("", Tone.None)
+        val min = Math.floorDiv(-s, 60L)
+        return when {
+            s > 0 -> Label("In ${(s + 59) / 60} min", Tone.Soon)
+            s > -60 -> Label("Now", Tone.Today)
+            min < 60 -> Label("$min min ago", Tone.Late)
+            else -> Label("${min / 60} hr ago", Tone.Late)
+        }
+    }
+
+    /**
+     * [scope] is the remembered chip. A search looks through everything; a chip that no longer exists means everything.
+     * Sections: the top notebooks A–Z (each one's sub-notebooks, then its own notes), what is shared with you, then loose notes.
+     */
+    fun board(tasks: List<TaskItem>, notebooks: List<Notebook>, notes: List<NoteSummary>, scope: String, query: String, now: LocalDateTime): Board {
+        val byId = notebooks.associateBy { it.id }
+        val noteById = notes.associateBy { it.id }
+        fun path(t: TaskItem): List<Notebook> {
+            val out = ArrayDeque<Notebook>()
+            var cur = (noteById[t.note]?.let { it.notebookId } ?: if (noteById.containsKey(t.note)) null else t.notebook)?.let { byId[it] }
+            while (cur != null && out.size < 32) { out.addFirst(cur); cur = cur.parentId?.let { byId[it] } }
+            return out
+        }
+        fun owned(t: TaskItem) = noteById[t.note]?.role == "owner"
+        fun scopeOf(t: TaskItem): String {
+            val top = path(t).firstOrNull()
+            return when { top != null -> if (top.role == "owner") top.id else "shared"; owned(t) -> "notes"; else -> "shared" }
+        }
+        val tops = notebooks.filter { it.role == "owner" && it.parentId == null }.sortedBy { it.name.lowercase() }
+        val used = tasks.filter { !it.done }.map(::scopeOf).toSet()
+        val chips = tops.filter { it.id in used }.map { Scope(it.id, it.name) } +
+            listOfNotNull(Scope("shared", "Shared").takeIf { "shared" in used }, Scope("notes", "Notes").takeIf { "notes" in used })
+        val scopes = if (chips.size > 1) chips + Scope("all", "All") else emptyList()
+        val q = query.trim().lowercase()
+        val showing = if (q.isNotEmpty() || scopes.none { it.id == scope }) "all" else scope
+
+        val shown = tasks.filter { (showing == "all" || scopeOf(it) == showing) && (q.isEmpty() || it.text.lowercase().contains(q) || it.title.lowercase().contains(q)) }
+        val open = shown.filter { !it.done }
+        val upNext = open.filter { soonish(it, now) }.sortedBy { secondsUntil(it, now) }
+        class Sec(val label: String, val rank: Int, val items: MutableList<TaskItem> = ArrayList())
+        val secs = LinkedHashMap<String, Sec>()
+        for (t in open) {
+            if (soonish(t, now)) continue
+            val p = path(t)
+            val (key, sec) = if (p.isEmpty()) {
+                if (owned(t)) "notes" to Sec("Notes", 2_000_000) else "shared-notes" to Sec("Shared with you", 1_000_000)
+            } else {
+                val top = p.first()
+                val rank = if (top.role == "owner") tops.indexOfFirst { it.id == top.id } * 2 else 1_000_000
+                val below = if (showing == top.id) p.drop(1) else p
+                p.last().id to Sec((below.ifEmpty { p }).joinToString(" › ") { it.name }, rank + if (p.size == 1) 1 else 0)
+            }
+            secs.getOrPut(key) { sec }.items += t
+        }
+        val sections = secs.entries.sortedWith(compareBy({ it.value.rank }, { it.value.label.lowercase() })).map { Section(it.key, it.value.label, it.value.items.sortedWith(byDue)) }
+        return Board(scopes, showing, upNext, sections, shown.filter { it.done })
+    }
+
+    /** "Every week" for `week`, as a row and a chip say it. */
+    fun repeatLabel(repeat: String) = "Every $repeat"
+
+    /** The quick picks of the New task sheet's Due row, as dates. */
+    fun quickDue(pick: String, today: LocalDate): LocalDate? = when (pick) {
+        "today" -> today
+        "tomorrow" -> today.plusDays(1)
+        "weekend" -> today.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SATURDAY))
+        "next week" -> today.with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.MONDAY))
+        else -> null
     }
 
     /** A note's place: its notebooks' names, outermost first. */
