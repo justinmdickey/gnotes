@@ -167,11 +167,11 @@ Findings:
 |---|---|---|
 | Views group in the Notes list with counts | Yes | done (refetched on open, no live push) |
 | View screen: name, count line, "Type is" chip | Yes | done (seen live) |
-| Filter chips: add, change, remove, same operators and words | Yes | done (seen: add Rating filter; others unit-tested) |
+| Filter chips: add, change, remove, same operators and words | Yes | done (seen: rating, date and link filters) |
 | Sort menu (one key, words by kind) | Yes | partial (one key; the web allows two, kept if already saved) |
-| "Not saved yet" / "Edited" bar, Save view, Save as new | Yes | done ("Edited" seen live; save as new not run) |
-| Rename, Delete view, Columns | Yes | done (not looked at on screen) |
-| New <Type> from a view | Yes | done (notebook rule unit-tested; tap not run) |
+| "Not saved yet" / "Edited" bar, Save view, Save as new | Yes | done (seen live) |
+| Rename, Delete view, Columns | Yes | done (seen live) |
+| New <Type> from a view | Yes | done (seen live: opens typed as Book) |
 | Table on wide screens, cards on narrow | Yes | done (seen live on phone and tablet) |
 | Lenient run of a view whose property was removed | Yes | done ("ignored" note; not seen live) |
 | Live refresh from other devices | Yes | not done (no websocket on Android) |

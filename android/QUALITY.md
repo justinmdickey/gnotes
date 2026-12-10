@@ -58,8 +58,10 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
 
 - Looked at on the emulator against a throwaway server with demo data (8 Books): phone and tablet, light and dark, the Views
   group in the Notes list, a card list, a table, the filter menu, the Rating condition sheet, and the "Edited" bar after adding a
-  filter. Not looked at: save as new, rename, delete, the Columns sheet, the date and link condition editors, the offline line,
-  Load more past 200 rows, a screen reader or TalkBack. Their logic has unit tests; their screens were written, not seen.
+  filter. Also seen on the emulator, second pass: save as new, rename, delete (with its confirmation), the Columns sheet, a
+  date condition ("is before 30 days ago", 9 books became 4), a link condition (picker, then "Belongs to is Groceries"), changing
+  the type chip, New Book from the view (opens typed as Book in Library), and every hold-+ choice (note, notebook, task).
+  Not looked at: the offline line, Load more past 200 rows (the demo has 8 books; logic is unit-tested), TalkBack.
 - Found by looking: ratings stored by the server as 5.0 drew no stars (parsed as an integer); fixed with a test. The empty
   state bar left a 48 dp gap under the filters on a saved, unedited view; now 12 dp.
 - Views need a connection (there is no websocket on Android). They refetch on open, on pull-to-refresh and when the Notes
