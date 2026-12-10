@@ -38,6 +38,8 @@ pub struct Decor {
     pub bullets: Vec<usize>,
     /// Each quoted line's `>`.
     pub quotes: Vec<usize>,
+    /// Each rule line (`---`) drawn as a line, where its text starts.
+    pub rules: Vec<usize>,
     /// The note is empty: "Title" shows where the title goes.
     pub placeholder: bool,
     pub accent: Option<gtk::gdk::RGBA>,
@@ -51,7 +53,7 @@ pub struct Decor {
 pub const BUTTON: (f32, f32) = (190.0, 36.0);
 
 /// The widest the text column gets.
-pub const COLUMN: i32 = 720;
+pub const COLUMN: i32 = super::tokens::MD_MEASURE_PX;
 const MIN_MARGIN: i32 = 24;
 
 mod imp {
@@ -324,7 +326,7 @@ impl NoteView {
         let at = |o: usize| self.iter_location(&buffer.iter_at_offset(o as i32));
         for &(o, done) in &d.checks {
             let (s, e) = (at(o), at(o + 3));
-            let size = (s.height() as f32 * 0.78).min(19.0);
+            let size = super::tokens::MD_CHECKBOX_PX as f32;
             let (cx, cy) = ((s.x() + e.x()) as f32 / 2.0, s.y() as f32 + s.height() as f32 / 2.0);
             let rect = graphene::Rect::new(cx - size / 2.0, cy - size / 2.0, size, size);
             let round = gsk::RoundedRect::from_rect(rect, size / 2.0);
@@ -362,6 +364,12 @@ impl NoteView {
             snapshot.push_rounded_clip(&gsk::RoundedRect::from_rect(rect, 1.5));
             snapshot.append_color(&tone(0.25), &rect);
             snapshot.pop();
+        }
+        for &o in &d.rules {
+            let it = buffer.iter_at_offset(o as i32);
+            let (y, h) = self.line_yrange(&it);
+            let rect = graphene::Rect::new(self.left_margin() as f32, y as f32 + h as f32 / 2.0, self.column_width() as f32, 1.0);
+            snapshot.append_color(&gtk::gdk::RGBA::new(fg.red(), fg.green(), fg.blue(), 0.12), &rect);
         }
         let mut rects = Vec::new();
         for (o, label) in &d.code_labels {

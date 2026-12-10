@@ -46,7 +46,7 @@ pub fn page(last_server: Option<String>, offer_local: bool, done: impl Fn(Sessio
     server.set_input_purpose(gtk::InputPurpose::Url);
     let link = adw::EntryRow::builder().title("Invite Link").visible(false).build();
     let username = adw::EntryRow::builder().title("Username").build();
-    let name = adw::EntryRow::builder().title("Your Name").visible(false).build();
+    let name = adw::EntryRow::builder().title("Name").visible(false).build();
     let password = adw::PasswordEntryRow::builder().title("Password").build();
     let group = adw::PreferencesGroup::new();
     for row in [link.upcast_ref::<gtk::Widget>(), server.upcast_ref(), username.upcast_ref(), name.upcast_ref(), password.upcast_ref()] {

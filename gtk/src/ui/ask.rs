@@ -123,7 +123,7 @@ impl Ask {
         stack.add_named(&scroll, Some("chat"));
 
         let entry = gtk::Entry::builder()
-            .placeholder_text("Ask Scribe…")
+            .placeholder_text("Ask or tell Scribe…")
             .primary_icon_name("starred-symbolic")
             .max_length(1000)
             .hexpand(true)
@@ -225,7 +225,7 @@ impl Ask {
         let chatting = !self.turns.borrow().is_empty();
         self.stack.set_visible_child_name(if chatting { "chat" } else { "empty" });
         self.new_chat.set_visible(chatting);
-        self.entry.set_placeholder_text(Some(if chatting { "Ask a follow-up…" } else { "Ask Scribe…" }));
+        self.entry.set_placeholder_text(Some(if chatting { "Ask a follow-up…" } else { "Ask or tell Scribe…" }));
         self.disclaimer.set_visible(self.turns.borrow().iter().any(|t| !t.answer.is_empty()));
         self.refresh_send();
     }

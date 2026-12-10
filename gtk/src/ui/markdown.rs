@@ -52,6 +52,8 @@ pub struct Styled {
     pub bullets: Vec<usize>,
     /// Each quoted line's `>`, which gets a bar beside it.
     pub quotes: Vec<usize>,
+    /// Each `---` rule line, where it starts: drawn as a 1 px line while the cursor is elsewhere.
+    pub rules: Vec<usize>,
     /// The first line is a heading of its own; otherwise it's styled as the title anyway.
     pub titled: bool,
 }
@@ -248,7 +250,14 @@ pub fn analyze(text: &str) -> Styled {
                 let end = text[..r.end].trim_end_matches(['\n', '\r']).len().max(r.start);
                 out.tables.push((ci[r.start], ci[end]));
             }
-            Event::Rule => span(&mut out, r.start, r.end, "mark"),
+            Event::Rule => {
+                span(&mut out, r.start, r.end, "mark");
+                let end = text[..r.end].trim_end_matches(['\n', '\r']).len().max(r.start);
+                if end > r.start {
+                    out.ghosted.push((ci[r.start], ci[end]));
+                    out.rules.push(ci[r.start]);
+                }
+            }
             _ => {}
         }
     }

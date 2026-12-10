@@ -733,6 +733,29 @@ check("a new server's first account is made from sign-in", code === 0 && setupDu
   check("the linked note lists the note that points at it", code === 0, { code, stderr });
 }
 
+// Places: Tags lists a tag, and Pin pins the open note for everyone's lists.
+{
+  const trip = await ann.note();
+  await demo.write(ann, trip, "# Road trip\n\nPlan the route #roadtrip");
+  const runPlaces = demo.runApp({
+    env: {
+      GNOTES_DRIVE: [
+        "wait-tree",
+        "open tags",
+        "wait-list #roadtrip",
+        "open note:Road trip",
+        "wait-loaded",
+        "pin",
+        "wait-pinned Road trip",
+        "quit",
+      ].join("\n"),
+    },
+  });
+  ({ code, stderr } = await runPlaces);
+  const pinned = (await ann.tree()).notes.find((n) => n.id === trip)?.pinned;
+  check("Tags lists a tag with notes, and Pin pins the open note on the server", code === 0 && pinned === true, { code, stderr, pinned });
+}
+
 // Notes on this computer: no server to set up, then moved to one.
 ({ code, stderr } = await demo.runApp({
   signedIn: false,

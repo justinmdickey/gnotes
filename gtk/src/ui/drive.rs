@@ -10,6 +10,7 @@
 //! wait-row <label>          the sidebar has a row <label>
 //! wait-status <status>      online, offline or connecting
 //! wait-peer <name>          <name> has the open note open too
+//! pin                      toggles the open note's pin;  wait-pinned <title>
 //! wait-list <title>        the content pane lists a row <title> (Recent, Search, …)
 //! add-task <text>|<due>|<time>|<repeat>   New Task; or <text>|timer <minutes>
 //! wait-task <text>          a Tasks row has <text> in "<section>: <task> | <under it> | <when>"
@@ -98,6 +99,7 @@ pub fn open_screen(main: &Rc<Main>, target: &str) {
             }
         }
         "recent" => main.show_place(Place::Recent),
+        "tags" => main.show_place(Place::Tags),
         "tasks" => main.show_place(Place::Tasks),
         "new-task" => super::tasks::new_task(main),
         "ask" => {
@@ -121,6 +123,18 @@ pub fn open_screen(main: &Rc<Main>, target: &str) {
             }
         }
         "new-notebook" => dialogs::new_notebook(main, None),
+        "history" => {
+            if let Some(n) = note(arg) {
+                main.open_note(&n.id, false);
+                dialogs::history(main, &n.id);
+            }
+        }
+        "tag" => {
+            main.show_place(Place::Tags);
+            let m = main.clone();
+            let tag = arg.to_owned();
+            glib::timeout_add_local_once(Duration::from_millis(800), move || m.nav.push(&super::lists::tag_page(&m, &tag)));
+        }
         // With AI services: the note's Summary, Tidy Up's preview, Edit with AI asking.
         "summary" | "tidy" | "editai" | "record" | "slash" | "emoji" | "grip" => {
             if let Some(n) = note(arg) {
@@ -371,6 +385,12 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
         "wait-prop" => until(&format!("property row {arg:?}"), || editor().is_some_and(|e| e.props_shown().1.iter().any(|r| r == arg))).await,
         "wait-related" => until(&format!("relation {arg:?}"), || editor().is_some_and(|e| e.relations_shown().iter().any(|r| r == arg))).await,
         "wait-no-related" => until("no relations", || editor().is_some_and(|e| e.relations_shown().is_empty())).await,
+        "pin" => {
+            if let Some(id) = main.open_id() {
+                dialogs::toggle_pin(main, &id);
+            }
+        }
+        "wait-pinned" => until(&format!("{arg:?} pinned"), || main.store.tree.borrow().notes.iter().any(|n| n.title == arg && n.pinned)).await,
         "wait-menu" => until("the menu", || editor().is_some_and(|e| e.menu_open())).await,
         "pick" => {
             if !editor().is_some_and(|e| e.pick_from_menu(arg)) {

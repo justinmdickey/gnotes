@@ -73,6 +73,44 @@ pub fn when(ms: i64) -> String {
     }
 }
 
+/// A note's time as its row says it: "3:05 PM" today, "Yesterday", "Oct 3", "Oct 3, 2025". No "5 min ago".
+pub fn note_time(ms: i64) -> String {
+    let (Ok(then), Ok(now)) = (glib::DateTime::from_unix_local(ms / 1000), glib::DateTime::now_local()) else { return String::new() };
+    let day = |d: &glib::DateTime| (d.year(), d.day_of_year());
+    let yesterday = now.add_days(-1).ok();
+    if day(&then) == day(&now) {
+        then.format("%-l:%M %p").map(|s| s.trim().to_string()).unwrap_or_default()
+    } else if yesterday.as_ref().is_some_and(|y| day(y) == day(&then)) {
+        "Yesterday".into()
+    } else if then.year() == now.year() {
+        then.format("%b %-d").map(|s| s.to_string()).unwrap_or_default()
+    } else {
+        then.format("%b %-d, %Y").map(|s| s.to_string()).unwrap_or_default()
+    }
+}
+
+/// Which group of Recent a note falls in: Pinned, Today, Yesterday, Previous 7 Days, Previous 30 Days, then its month.
+fn day_group(n: &TreeNote) -> String {
+    if n.pinned {
+        return "Pinned".into();
+    }
+    let (Ok(then), Ok(now)) = (glib::DateTime::from_unix_local(n.updated_at / 1000), glib::DateTime::now_local()) else { return String::new() };
+    let start = glib::DateTime::from_local(now.year(), now.month(), now.day_of_month(), 0, 0, 0.0).map(|d| d.to_unix() * 1000).unwrap_or(0);
+    let day = 86_400_000;
+    let t = n.updated_at;
+    if t >= start {
+        "Today".into()
+    } else if t >= start - day {
+        "Yesterday".into()
+    } else if t >= start - 7 * day {
+        "Previous 7 Days".into()
+    } else if t >= start - 30 * day {
+        "Previous 30 Days".into()
+    } else {
+        then.format("%B %Y").map(|s| s.to_string()).unwrap_or_default()
+    }
+}
+
 fn note_row(main: &Rc<Main>, n: &TreeNote, subtitle: &str) -> adw::ActionRow {
     let row = adw::ActionRow::builder()
         .title(glib::markup_escape_text(title_of(n)))
@@ -81,6 +119,12 @@ fn note_row(main: &Rc<Main>, n: &TreeNote, subtitle: &str) -> adw::ActionRow {
         .activatable(true)
         .build();
     row.add_prefix(&gtk::Image::from_icon_name("text-x-generic-symbolic"));
+    if n.pinned {
+        let pin = gtk::Image::from_icon_name("view-pin-symbolic");
+        pin.set_tooltip_text(Some("Pinned"));
+        pin.add_css_class("dim-label");
+        row.add_suffix(&pin);
+    }
     if n.shared || n.role != Role::Owner {
         let badge = gtk::Image::from_icon_name("avatar-default-symbolic");
         badge.add_css_class("shared-badge");
@@ -127,7 +171,7 @@ pub fn empty_page(_main: &Rc<Main>) -> adw::NavigationPage {
     let status = adw::StatusPage::builder()
         .icon_name(super::APP_ID)
         .title("No Note Selected")
-        .description("Pick a note in the sidebar, or start a new one")
+        .description("Pick a note from the list, or start a new one.")
         .child(&button)
         .vexpand(true)
         .build();
@@ -146,7 +190,7 @@ pub fn recent_page(main: &Rc<Main>) -> adw::NavigationPage {
     let empty = adw::StatusPage::builder()
         .icon_name("document-open-recent-symbolic")
         .title("No Notes Yet")
-        .description("Notes you write or open show up here, newest first")
+        .description("Notes you write or open show up here, newest first.")
         .build();
     stack.add_named(&scroll, Some("list"));
     stack.add_named(&empty, Some("empty"));
@@ -158,15 +202,27 @@ pub fn recent_page(main: &Rc<Main>) -> adw::NavigationPage {
                 col.remove(&c);
             }
             let mut notes = main.store.tree.borrow().notes.clone();
-            notes.sort_by_key(|n| -n.updated_at);
-            let list = boxed_list();
+            notes.sort_by_key(|n| (!n.pinned, -n.updated_at));
+            // Pinned, Today, Yesterday, Previous 7 Days, Previous 30 Days, then by month, as on the web.
+            let mut group: Option<(String, adw::PreferencesGroup)> = None;
             for n in notes.iter().take(100) {
+                let label = day_group(n);
+                if group.as_ref().is_none_or(|(l, _)| *l != label) {
+                    if let Some((_, g)) = group.take() {
+                        col.append(&g);
+                    }
+                    group = Some((label.clone(), adw::PreferencesGroup::builder().title(label).build()));
+                }
                 let row = note_row(&main, n, &where_and_preview(&main, n));
-                let time = gtk::Label::builder().label(when(n.updated_at)).css_classes(["dim-label", "caption"]).build();
+                let time = gtk::Label::builder().label(note_time(n.updated_at)).css_classes(["dim-label", "caption"]).build();
                 row.add_suffix(&time);
-                list.append(&row);
+                if let Some((_, g)) = &group {
+                    g.add(&row);
+                }
             }
-            col.append(&list);
+            if let Some((_, g)) = group {
+                col.append(&g);
+            }
             stack.set_visible_child_name(if notes.is_empty() { "empty" } else { "list" });
             true
         }
@@ -174,6 +230,82 @@ pub fn recent_page(main: &Rc<Main>) -> adw::NavigationPage {
     fill();
     main.store.on_tree(fill);
     page("recent", "Recent", header(), &stack)
+}
+
+/// Tags: every #tag in the notes you can see, with how many notes hold it; one opens its notes.
+pub fn tags_page(main: &Rc<Main>) -> adw::NavigationPage {
+    let (scroll, col) = column();
+    let stack = gtk::Stack::new();
+    let empty = adw::StatusPage::builder()
+        .icon_name("bookmark-new-symbolic")
+        .title("No Tags Yet")
+        .description("Write #something in a note and it shows up here with its notes.")
+        .build();
+    stack.add_named(&adw::Spinner::new(), Some("loading"));
+    stack.add_named(&scroll, Some("list"));
+    stack.add_named(&empty, Some("empty"));
+    let (weak, col2, stack2) = (Rc::downgrade(main), col.clone(), stack.clone());
+    let fill = move || {
+        let Some(main) = weak.upgrade() else { return false };
+        let (col, stack) = (col2.clone(), stack2.clone());
+        glib::spawn_future_local(async move {
+            let api = main.store.api.clone();
+            let tags = match bg(async move { api.tags().await }).await {
+                Ok(t) => t,
+                Err(e) => {
+                    main.toast(&e.to_string());
+                    Vec::new()
+                }
+            };
+            while let Some(c) = col.first_child() {
+                col.remove(&c);
+            }
+            let list = boxed_list();
+            for t in &tags {
+                let row = adw::ActionRow::builder().title(glib::markup_escape_text(&format!("#{}", t.tag))).activatable(true).build();
+                row.add_suffix(&gtk::Label::builder().label(t.count.to_string()).css_classes(["dim-label"]).build());
+                row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+                let (weak, tag) = (Rc::downgrade(&main), t.tag.clone());
+                row.connect_activated(move |_| {
+                    if let Some(m) = weak.upgrade() {
+                        m.nav.push(&tag_page(&m, &tag));
+                    }
+                });
+                list.append(&row);
+            }
+            col.append(&list);
+            stack.set_visible_child_name(if tags.is_empty() { "empty" } else { "list" });
+        });
+        true
+    };
+    fill();
+    main.store.on_tree(fill);
+    page("tags", "Tags", header(), &stack)
+}
+
+/// One tag's page: the notes holding it, newest first.
+pub fn tag_page(main: &Rc<Main>, tag: &str) -> adw::NavigationPage {
+    let (scroll, col) = column();
+    let stack = gtk::Stack::new();
+    let empty = adw::StatusPage::builder().icon_name("bookmark-new-symbolic").title("No Notes").description(format!("No note you can see holds #{}.", glib::markup_escape_text(tag))).build();
+    stack.add_named(&adw::Spinner::new(), Some("loading"));
+    stack.add_named(&scroll, Some("list"));
+    stack.add_named(&empty, Some("empty"));
+    let (main2, tag2, col2, stack2) = (main.clone(), tag.to_owned(), col.clone(), stack.clone());
+    glib::spawn_future_local(async move {
+        let (api, t) = (main2.store.api.clone(), tag2.clone());
+        let notes = bg(async move { api.tag_notes(&t).await }).await.unwrap_or_default();
+        let list = boxed_list();
+        for n in &notes {
+            let Some(note) = main2.store.note(&n.id) else { continue };
+            let row = note_row(&main2, &note, &where_and_preview(&main2, &note));
+            row.add_suffix(&gtk::Label::builder().label(note_time(n.updated_at)).css_classes(["dim-label", "caption"]).build());
+            list.append(&row);
+        }
+        col2.append(&list);
+        stack2.set_visible_child_name(if list.first_child().is_none() { "empty" } else { "list" });
+    });
+    page("tag", &format!("#{tag}"), header(), &stack)
 }
 
 fn snippet_markup(parts: &[crate::api::SnippetPart]) -> String {
@@ -188,7 +320,7 @@ fn snippet_markup(parts: &[crate::api::SnippetPart]) -> String {
 }
 
 pub fn search_page(main: &Rc<Main>) -> adw::NavigationPage {
-    let entry = gtk::SearchEntry::builder().placeholder_text("Search notes").hexpand(true).build();
+    let entry = gtk::SearchEntry::builder().placeholder_text("Search all notes").hexpand(true).build();
     let clamp = adw::Clamp::builder().maximum_size(480).child(&entry).build();
     let h = header();
     h.set_title_widget(Some(&clamp));
@@ -198,7 +330,7 @@ pub fn search_page(main: &Rc<Main>) -> adw::NavigationPage {
     let start = adw::StatusPage::builder()
         .icon_name("system-search-symbolic")
         .title("Search Your Notes")
-        .description("Find notes by any word in them")
+        .description("Find notes by any word in them.")
         .build();
     let none = adw::StatusPage::builder().icon_name("system-search-symbolic").title("No Results").build();
     stack.add_named(&start, Some("start"));
@@ -267,7 +399,7 @@ pub fn search_page(main: &Rc<Main>) -> adw::NavigationPage {
                 count += 1;
             }
             col.append(&list);
-            none.set_description(Some(&format!("Nothing matches “{}”", glib::markup_escape_text(&q))));
+            none.set_description(Some(&format!("Nothing matches “{}”.", glib::markup_escape_text(&q))));
             stack.set_visible_child_name(if count == 0 { "none" } else { "list" });
         });
     });
@@ -289,7 +421,7 @@ pub fn shared_page(main: &Rc<Main>) -> adw::NavigationPage {
     let empty = adw::StatusPage::builder()
         .icon_name("folder-publicshare-symbolic")
         .title("Nothing Shared Yet")
-        .description("Notes and notebooks shared with you, and the ones you share, show up here")
+        .description("Notes and notebooks you share, and ones people share with you, show up here.")
         .build();
     stack.add_named(&scroll, Some("list"));
     stack.add_named(&empty, Some("empty"));
@@ -382,7 +514,7 @@ pub fn trash_page(main: &Rc<Main>) -> adw::NavigationPage {
     let empty = adw::StatusPage::builder()
         .icon_name("user-trash-symbolic")
         .title("Trash Is Empty")
-        .description("Deleted notes and notebooks stay here for 30 days")
+        .description("Deleted notes and notebooks stay here for 30 days.")
         .build();
     let spinner = adw::Spinner::new();
     stack.add_named(&spinner, Some("loading"));

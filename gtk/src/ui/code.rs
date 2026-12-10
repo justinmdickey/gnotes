@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use syntect::{
     easy::HighlightLines,
-    highlighting::{Theme, ThemeSet},
+    highlighting::{Color, ScopeSelectors, StyleModifier, Theme, ThemeItem, ThemeSettings},
     parsing::SyntaxSet,
     util::LinesWithEndings,
 };
@@ -114,10 +114,38 @@ pub fn guess_language(code: &str) -> Option<&'static str> {
 }
 
 static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(SyntaxSet::load_defaults_newlines);
-static THEMES: LazyLock<ThemeSet> = LazyLock::new(ThemeSet::load_defaults);
+/// The syntax colors are the design system's six code tokens (docs/design), the same on every platform.
+fn build_theme(dark: bool) -> Theme {
+    use super::tokens as t;
+    let color = |c: t::Themed| {
+        let c = c.pick(dark);
+        let hex = c.hex.trim_start_matches('#');
+        let n = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or(1);
+        Color { r: n(0), g: n(2), b: n(4), a: 255 }
+    };
+    let item = |scopes: &str, c: t::Themed| ThemeItem {
+        scope: scopes.parse::<ScopeSelectors>().expect("scope selectors"),
+        style: StyleModifier { foreground: Some(color(c)), background: None, font_style: None },
+    };
+    Theme {
+        name: Some("gnotes".into()),
+        author: None,
+        // The text keeps the note's own color: runs in this one are left out of `highlight`.
+        settings: ThemeSettings { foreground: Some(Color { r: 0, g: 0, b: 0, a: 255 }), ..ThemeSettings::default() },
+        scopes: vec![
+            item("keyword, storage, keyword.operator.word", t::CODE_KEYWORD),
+            item("string, string.quoted", t::CODE_STRING),
+            item("constant.numeric, constant.language, constant.character", t::CODE_NUMBER),
+            item("entity.name.type, entity.name.class, support.type, support.class, storage.type", t::CODE_TYPE),
+            item("entity.name.function, support.function, entity.name.tag, variable.parameter, meta.function-call", t::CODE_NAME),
+        ],
+    }
+}
+
+static THEMES: LazyLock<[Theme; 2]> = LazyLock::new(|| [build_theme(false), build_theme(true)]);
 
 fn theme(dark: bool) -> &'static Theme {
-    &THEMES.themes[if dark { "base16-ocean.dark" } else { "InspiredGitHub" }]
+    &THEMES[usize::from(dark)]
 }
 
 /// Colored runs of `code` in `lang`: (start, end) in characters, and the color. Text in the theme's

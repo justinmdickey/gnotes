@@ -559,6 +559,7 @@ impl Editor {
             let weak = Rc::downgrade(&editor);
             store.on_tree(move || match weak.upgrade() {
                 Some(e) if !e.closed.get() => {
+                    e.menu_button.set_menu_model(Some(&e.menu(e.role.get())));
                     e.refresh_relations();
                     true
                 }
@@ -935,12 +936,17 @@ impl Editor {
     }
 
     fn menu(&self, role: Option<Role>) -> gio::Menu {
+        // The web's order and words (docs/design 6.3): Photo, Voice Memo, File · Summary, Edit with AI,
+        // Tidy Up, AI Prompt · Hide from Tasks, Clear Done · History, Pin, Move to…, Move to Trash.
         let menu = gio::Menu::new();
         let group = gio::SimpleActionGroup::new();
+        let media = gio::Menu::new();
         let ai = gio::Menu::new();
+        let tasks = gio::Menu::new();
         let rest = gio::Menu::new();
-        menu.append_section(None, &ai);
-        menu.append_section(None, &rest);
+        for section in [&media, &ai, &tasks, &rest] {
+            menu.append_section(None, section);
+        }
         let action = |section: &gio::Menu, label: &str, name: &str, f: Box<dyn Fn(&Rc<Main>, &str)>| {
             let a = gio::SimpleAction::new(name, None);
             let (weak, id) = (self.main.clone(), self.id.clone());
@@ -960,35 +966,23 @@ impl Editor {
                 }
             })
         };
+        if role.is_some_and(Role::can_edit) {
+            action(&media, "Photo", "photo", open(|_, e| e.pick_photo()));
+            action(&media, "Voice Memo", "record", open(|_, e| e.start_recording()));
+            action(&media, "File", "file", open(|_, e| e.pick_file()));
+        }
         if self.has_summary() {
             action(&ai, "Summary", "summary", open(|_, e| e.show_summary()));
             if self.can_edit() {
-                action(&ai, "Edit with AI…", "edit-ai", open(|m, e| super::ai::rewrite_dialog(m, e, super::ai::Rewrite::Edit)));
+                action(&ai, "Edit with AI", "edit-ai", open(|m, e| super::ai::rewrite_dialog(m, e, super::ai::Rewrite::Edit)));
                 action(&ai, "Tidy Up", "tidy", open(|m, e| super::ai::rewrite_dialog(m, e, super::ai::Rewrite::Tidy)));
-                action(&ai, "Write with AI Here…", "ai-prompt", open(super::ai::prompt_popover));
+                action(&ai, "AI Prompt", "ai-prompt", open(super::ai::prompt_popover));
             }
-        }
-        let add = |label: &str, name: &str, f: Box<dyn Fn(&Rc<Main>, &str)>| action(&rest, label, name, f);
-        if role.is_some_and(Role::can_edit) {
-            add("Move to…", "move", Box::new(|m, id| {
-                if let Some(n) = m.store.note(id) {
-                    dialogs::move_to(m, &Item::Note(n));
-                }
-            }));
-        }
-        if role.is_some_and(Role::can_edit) {
-            let media = gio::Menu::new();
-            menu.insert_section(1, None, &media);
-            action(&media, "Add Photo…", "photo", open(|_, e| e.pick_photo()));
-            action(&media, "Add File…", "file", open(|_, e| e.pick_file()));
-            action(&media, "Record Voice Memo", "record", open(|_, e| e.start_recording()));
         }
         // A list like groceries keeps its checkboxes out of Tasks; Clear Done takes out ticked items.
         let (any, done) = self.checks.get();
         let hidden = self.store.note(&self.id).is_some_and(|n| n.hide_tasks);
         if self.can_edit() && (any || hidden) {
-            let tasks = gio::Menu::new();
-            menu.insert_section(2, None, &tasks);
             action(&tasks, if hidden { "Show in Tasks" } else { "Hide from Tasks" }, "hide-tasks", Box::new(move |m, id| {
                 let (api, m, id) = (m.store.api.clone(), m.clone(), id.to_owned());
                 glib::spawn_future_local(async move {
@@ -1013,8 +1007,20 @@ impl Editor {
                 }));
             }
         }
+        if !self.store.local {
+            action(&rest, "History", "history", Box::new(|m, id| dialogs::history(m, id)));
+        }
+        if role.is_some_and(Role::can_edit) {
+            let pinned = self.store.note(&self.id).is_some_and(|n| n.pinned);
+            action(&rest, if pinned { "Unpin" } else { "Pin" }, "pin", Box::new(|m, id| dialogs::toggle_pin(m, id)));
+            action(&rest, "Move to…", "move", Box::new(|m, id| {
+                if let Some(n) = m.store.note(id) {
+                    dialogs::move_to(m, &Item::Note(n));
+                }
+            }));
+        }
         if role == Some(Role::Owner) {
-            add("Move to Trash", "trash", Box::new(dialogs::trash_note));
+            action(&rest, "Move to Trash", "trash", Box::new(dialogs::trash_note));
         }
         self.page.insert_action_group("note", Some(&group));
         menu

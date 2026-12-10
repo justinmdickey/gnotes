@@ -50,7 +50,12 @@ pub fn color_tags(view: &NoteView) {
         let dim = gdk::RGBA::new(fg.red(), fg.green(), fg.blue(), 0.45);
         let accent = accent();
         let mono = monospace();
-        let code_bg = gdk::RGBA::new(fg.red(), fg.green(), fg.blue(), if dark { 0.08 } else { 0.06 });
+        let code_bg = {
+            let c = super::tokens::CODE_BG.pick(dark);
+            let mut rgba = gdk::RGBA::parse(c.hex).unwrap_or(gdk::RGBA::BLACK);
+            rgba.set_alpha(c.alpha);
+            rgba
+        };
         let table = view.buffer().tag_table();
         let tag = |name: &str| table.lookup(name).expect("tag");
         let set = |name: &str, props: &[(&str, &dyn ToValue)]| {
@@ -59,9 +64,10 @@ pub fn color_tags(view: &NoteView) {
                 t.set_property_from_value(k, &v.to_value());
             }
         };
-        set("h1", &[("scale", &1.75f64), ("weight", &800i32), ("pixels-above-lines", &10i32), ("pixels-below-lines", &6i32)]);
-        set("h2", &[("scale", &1.4f64), ("weight", &700i32), ("pixels-above-lines", &14i32), ("pixels-below-lines", &4i32)]);
-        set("h3", &[("scale", &1.18f64), ("weight", &700i32), ("pixels-above-lines", &10i32), ("pixels-below-lines", &2i32)]);
+        use super::tokens as t;
+        set("h1", &[("scale", &t::MD_H1_SCALE), ("weight", &t::MD_H1_WEIGHT), ("pixels-above-lines", &10i32), ("pixels-below-lines", &6i32)]);
+        set("h2", &[("scale", &t::MD_H2_SCALE), ("weight", &t::MD_H2_WEIGHT), ("pixels-above-lines", &14i32), ("pixels-below-lines", &4i32)]);
+        set("h3", &[("scale", &t::MD_H3_SCALE), ("weight", &t::MD_H3_WEIGHT), ("pixels-above-lines", &10i32), ("pixels-below-lines", &2i32)]);
         set("bold", &[("weight", &700i32)]);
         set("italic", &[("style", &gtk::pango::Style::Italic)]);
         set("strike", &[("strikethrough", &true)]);
@@ -187,6 +193,12 @@ pub fn apply(view: &NoteView, text: &str, active: Option<(i32, i32)>) -> Styled 
         checks: styled.tasks.clone(),
         bullets: styled.bullets.clone(),
         quotes: styled.quotes.clone(),
+        rules: styled
+            .rules
+            .iter()
+            .copied()
+            .filter(|&o| active.is_none_or(|(a, b)| !(a..=b).contains(&at(o).line())))
+            .collect(),
         placeholder,
         accent: Some(accent()),
     });

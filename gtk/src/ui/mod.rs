@@ -22,6 +22,7 @@ mod sidebar;
 mod store;
 mod tables;
 mod tasks;
+mod tokens;
 mod types;
 mod styling;
 mod window;

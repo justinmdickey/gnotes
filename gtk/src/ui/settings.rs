@@ -99,7 +99,7 @@ fn account_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::Prefer
     page.add(&profile);
 
     let account = adw::PreferencesGroup::builder().title("Account").build();
-    let name = adw::EntryRow::builder().title("Your Name").text(&me.display_name).show_apply_button(true).build();
+    let name = adw::EntryRow::builder().title("Name").text(&me.display_name).show_apply_button(true).build();
     let m = main.clone();
     name.connect_apply(move |row| {
         let (m, name, who) = (m.clone(), row.text().trim().to_owned(), who.clone());
@@ -139,7 +139,7 @@ fn account_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::Prefer
     }
     let current = main.store.user().scribe_access.clone().unwrap_or_else(|| "add".into());
     let index = match current.as_str() { "read" => 0, "full" => 2, _ => 1 };
-    let choice = adw::ComboRow::builder().title("What Scribe may do").model(&opts).selected(index).build();
+    let choice = adw::ComboRow::builder().title("What Scribe May Do").model(&opts).selected(index).build();
     scribe.add(&choice);
     let no_tools = gtk::Label::builder().css_classes(["dim-label", "caption"]).margin_start(12).margin_end(12).build();
     no_tools.set_label("Actions need a chat model with tool calling; Scribe answers only.");
@@ -175,7 +175,7 @@ fn account_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::Prefer
     let index = ids.iter().position(|i| *i == picked).unwrap_or(0) as u32;
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let daily = adw::ComboRow::builder()
-        .title("Daily notebook")
+        .title("Daily Notebook")
         .subtitle("Today opens a note for the day in this notebook.")
         .model(&gtk::StringList::new(&names))
         .selected(index)
@@ -197,7 +197,7 @@ fn account_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::Prefer
 
     let devices = adw::PreferencesGroup::builder().title("Devices").build();
     let others = adw::ActionRow::builder().title("Other Devices").subtitle("Signs out everywhere but here").build();
-    let out = button("Log Out Others");
+    let out = button("Sign Out Others");
     let m = main.clone();
     out.connect_clicked(move |_| {
         let m = m.clone();
@@ -210,8 +210,8 @@ fn account_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::Prefer
     });
     others.add_suffix(&out);
     devices.add(&others);
-    let here = adw::ActionRow::builder().title("This Computer").subtitle("Log out, and delete the notes kept here").build();
-    let logout = button("Log Out");
+    let here = adw::ActionRow::builder().title("This Computer").subtitle("Sign out, and delete the notes kept here").build();
+    let logout = button("Sign Out");
     logout.add_css_class("destructive-action");
     logout.set_action_name(Some("win.logout"));
     here.add_suffix(&logout);
@@ -649,7 +649,7 @@ fn show_people(main: &Rc<Main>, dialog: &adw::PreferencesDialog, list: &gtk::Lis
             about.push("Admin".into());
         }
         if u.disabled {
-            about.push("Can't log in".into());
+            about.push("Can't sign in".into());
         }
         let row = adw::ActionRow::builder().title(glib::markup_escape_text(&u.display_name)).subtitle(about.join(" · ")).build();
         row.add_prefix(&super::person(&u.display_name, crate::note::color_for(&u.id), 32));
@@ -684,9 +684,9 @@ fn show_people(main: &Rc<Main>, dialog: &adw::PreferencesDialog, list: &gtk::Lis
             let (m, d, id, n) = (main.clone(), dialog.clone(), u.id.clone(), name.clone());
             action("reset", "Reset Password…", Box::new(move || reset_password(&m, &d, &id, &n)));
             if u.disabled {
-                action("disable", "Enable Account", patch(serde_json::json!({ "disabled": false }), format!("{name} can log in again")));
+                action("disable", "Enable Account", patch(serde_json::json!({ "disabled": false }), format!("{name} can sign in again")));
             } else {
-                action("disable", "Disable Account", patch(serde_json::json!({ "disabled": true }), format!("{name} was signed out and can't log in")));
+                action("disable", "Disable Account", patch(serde_json::json!({ "disabled": true }), format!("{name} was signed out and can't sign in")));
             }
             let button = gtk::MenuButton::builder().icon_name("view-more-symbolic").menu_model(&menu).valign(gtk::Align::Center).css_classes(["flat"]).tooltip_text(format!("Manage {name}")).build();
             button.insert_action_group("person", Some(&group));
@@ -697,7 +697,7 @@ fn show_people(main: &Rc<Main>, dialog: &adw::PreferencesDialog, list: &gtk::Lis
 }
 
 fn reset_password(main: &Rc<Main>, parent: &adw::PreferencesDialog, id: &str, name: &str) {
-    let dialog = adw::AlertDialog::new(Some(&format!("Reset {name}'s Password")), Some("They're signed out everywhere and log in with this one."));
+    let dialog = adw::AlertDialog::new(Some(&format!("Reset {name}'s Password")), Some("They're signed out everywhere and sign in with this one."));
     let field = adw::PasswordEntryRow::builder().title("New Password (8+ characters)").build();
     let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
     list.append(&field);

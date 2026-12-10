@@ -72,6 +72,35 @@ pub struct TreeNote {
     /// Its note type's id, if it has one. Absent from older servers and saved trees.
     #[serde(default)]
     pub type_id: Option<String>,
+    /// Sits at the top of the lists it appears in. Absent from older servers and saved trees.
+    #[serde(default)]
+    pub pinned: bool,
+}
+
+/// A tag and how many notes you can see hold it.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Tag {
+    pub tag: String,
+    pub count: i64,
+}
+
+/// A note a tag's page lists.
+#[derive(Clone, Debug, Deserialize)]
+pub struct TagNote {
+    pub id: String,
+    pub title: String,
+    pub notebook_id: Option<String>,
+    pub updated_at: i64,
+}
+
+/// One saved version of a note, as its history lists it.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Version {
+    pub id: i64,
+    pub display_name: Option<String>,
+    pub created_at: i64,
+    #[serde(default)]
+    pub key_name: Option<String>,
 }
 
 /// One choice of a choice property.
@@ -739,6 +768,34 @@ impl Api {
         }
         let r: Reply = self.get(&format!("/notes/{id}/relations")).await?;
         Ok(r.groups)
+    }
+
+    pub async fn set_pin(&self, id: &str, pinned: bool) -> Result<()> {
+        self.send::<Value>(Method::PUT, &format!("/notes/{id}/pin"), Some(json!({ "pinned": pinned }))).await.map(drop)
+    }
+
+    pub async fn tags(&self) -> Result<Vec<Tag>> {
+        self.get("/tags").await
+    }
+
+    /// The notes holding a tag, newest first.
+    pub async fn tag_notes(&self, tag: &str) -> Result<Vec<TagNote>> {
+        self.get(&format!("/tags/{tag}/notes")).await
+    }
+
+    /// A note's saved versions, newest first.
+    pub async fn history(&self, id: &str) -> Result<Vec<Version>> {
+        self.get(&format!("/notes/{id}/history")).await
+    }
+
+    /// The text a note had at one version.
+    pub async fn version_text(&self, id: &str, version: i64) -> Result<String> {
+        let v: Value = self.get(&format!("/notes/{id}/history/{version}")).await?;
+        Ok(v["text"].as_str().unwrap_or_default().to_owned())
+    }
+
+    pub async fn restore_version(&self, id: &str, version: i64) -> Result<()> {
+        self.post::<Value>(&format!("/notes/{id}/history/{version}/restore"), json!({})).await.map(drop)
     }
 
     /// Sets (or with `None` clears) the type new notes in a notebook start with.

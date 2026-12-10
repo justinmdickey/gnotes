@@ -3,6 +3,7 @@
 /* Its font is the desktop's document font (follow_document_font in mod.rs). */
 .note-text {
   background: none;
+  line-height: 1.55;
 }
 
 .note-text text {
@@ -55,7 +56,7 @@
 }
 
 .shared-badge {
-  color: #e5a50a;
+  color: var(--gnotes-shared);
   -gtk-icon-size: 12px;
 }
 
@@ -77,11 +78,11 @@
   min-height: 32px;
   font-size: 14px;
 }
-.peer.user-blue { background-color: #3584e4; }
-.peer.user-green { background-color: #2ec27e; }
-.peer.user-orange { background-color: #e66100; }
-.peer.user-purple { background-color: #9141ac; }
-.peer.user-red { background-color: #e01b24; }
+.peer.user-blue { background-color: var(--gnotes-user-blue); }
+.peer.user-green { background-color: var(--gnotes-user-green); }
+.peer.user-orange { background-color: var(--gnotes-user-orange); }
+.peer.user-purple { background-color: var(--gnotes-user-purple); }
+.peer.user-red { background-color: var(--gnotes-user-red); }
 
 .ask-question {
   padding: 8px 14px;
