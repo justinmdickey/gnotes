@@ -432,15 +432,15 @@ impl Editor {
         let narrow_relations = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
         narrow_relations.append(&relations_scroll);
         note_box.append(&narrow_relations);
-        // At least 1100sp wide, the properties and Linked by Property move into a 280px panel that scrolls on its own.
-        let relations_side = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).margin_top(12).build();
+        // On a wide pane the type, its properties and Linked by Property move into a panel that scrolls on its own.
+        let relations_side = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).visible(false).css_classes(["relations-side"]).build();
         props_panel.side_inner.append(&relations_side);
         let side = gtk::ScrolledWindow::builder()
             .child(&props_panel.side)
             .hscrollbar_policy(gtk::PolicyType::Never)
-            .width_request(280)
-            .min_content_width(280)
-            .max_content_width(280)
+            .width_request(super::props::SIDE_WIDTH)
+            .min_content_width(super::props::SIDE_WIDTH)
+            .max_content_width(super::props::SIDE_WIDTH)
             .hexpand(false)
             .visible(false)
             .css_classes(["props-side-pane"])
@@ -449,8 +449,9 @@ impl Editor {
         note_row.append(&note_box);
         note_row.append(&side);
         let note_bin = adw::BreakpointBin::builder().width_request(300).height_request(200).child(&note_row).build();
-        let wide = adw::Breakpoint::new(adw::BreakpointCondition::parse("min-width: 1100px").expect("breakpoint"));
+        let wide = adw::Breakpoint::new(adw::BreakpointCondition::parse(&format!("min-width: {}px", super::props::WIDE_PANE)).expect("breakpoint"));
         wide.add_setter(&side, "visible", Some(&true.to_value()));
+        wide.add_setter(&props_panel.typed_chip_slot, "visible", Some(&false.to_value()));
         wide.add_setter(&props_panel.summary_slot, "visible", Some(&false.to_value()));
         wide.add_setter(&props_panel.inline_slot, "visible", Some(&false.to_value()));
         wide.add_setter(&narrow_relations, "visible", Some(&false.to_value()));
@@ -890,6 +891,7 @@ impl Editor {
             if let Some(scroll) = e.relations_box.ancestor(gtk::ScrolledWindow::static_type()) {
                 scroll.set_visible(!groups.is_empty());
             }
+            e.relations_side.set_visible(!groups.is_empty());
             e.props_panel.set_relations(!groups.is_empty());
             e.relations_last.replace(groups);
         });
@@ -927,13 +929,14 @@ impl Editor {
     }
 
     /// The type chip's text and the grid's rows, for driven runs.
-    /// Where the properties are for driven runs: the summary chips, whether the inline grid is open, whether
-    /// the wide side panel is showing and how wide it is.
+    /// Where the properties are for driven runs: the summary chips, whether a type's chip is above the text,
+    /// whether the inline grid is open, whether the wide side panel is showing and how wide it is.
     pub fn props_layout(&self) -> serde_json::Value {
         serde_json::json!({
             "summary": self.props_panel.summary_text(),
             "summary_shown": self.props_panel.summary_slot.is_visible(),
             "inline_open": self.props_panel.inline_open(),
+            "chip_shown": self.props_panel.typed_chip_slot.is_mapped() && self.props_panel.typed_chip_slot.first_child().is_some(),
             "side_shown": self.props_side.is_visible() && self.props_side.is_mapped(),
             "side_width": self.props_side.width(),
             "pane_width": self.props_side.ancestor(adw::BreakpointBin::static_type()).map_or(0, |b| b.width()),
