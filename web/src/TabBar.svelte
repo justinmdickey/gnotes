@@ -102,7 +102,7 @@
   {#each left as tab (tab.key)}{@render tabButton(tab)}{/each}
   <!-- One tap, a new note, in the folder you're in. Holding it offers a memo or photo note. -->
   <div class="compose-slot">
-    <button class="suggested compose" title="New note" aria-label="New note" aria-haspopup="menu"
+    <button class="suggested compose" title="New Note" aria-label="New Note" aria-haspopup="menu"
       onclick={tap} onpointerdown={press} onpointerup={release} onpointerleave={release} onpointercancel={release}
       oncontextmenu={(e) => (e.preventDefault(), hold())}>
       <Icon name="plus" size={26} />

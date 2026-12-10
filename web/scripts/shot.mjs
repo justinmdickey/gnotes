@@ -203,7 +203,7 @@ async function seed(page) {
   const write = async (hash, text) => {
     await page.evaluate((h) => (location.hash = h), hash);
     await settle(300);
-    await page.click(".pane.list header button[aria-label='New note']");
+    await page.click(".pane.list header button[aria-label='New Note']");
     await page.waitForSelector(".cm-content[contenteditable=true]");
     await page.keyboard.type(text);
     await settle(600);
@@ -234,7 +234,7 @@ async function seed(page) {
   // A note with a photo and a file, so a shot shows a file chip next to a photo.
   await page.evaluate((h) => (location.hash = h), "#/");
   await settle(300);
-  await page.click(".pane.list header button[aria-label='New note']");
+  await page.click(".pane.list header button[aria-label='New Note']");
   await page.waitForSelector(".cm-content[contenteditable=true]");
   await page.keyboard.type("# Files\n");
   await settle(400);

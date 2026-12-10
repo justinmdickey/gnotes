@@ -104,8 +104,8 @@
     width: min(380px, calc(100vw - 24px));
     padding: 12px;
     border-radius: var(--radius-lg);
-    background: rgb(40 40 44);
-    color: #fff;
+    background: var(--toast-bg);
+    color: var(--toast-fg);
     box-shadow: 0 6px 24px rgb(0 0 0 / 40%);
     outline: 1px solid rgb(255 255 255 / 12%);
     outline-offset: -1px;
@@ -133,7 +133,7 @@
     height: 36px;
     border-radius: 50%;
     background: rgb(53 132 228 / 30%);
-    color: #99c1f1;
+    color: var(--toast-action);
   }
 
   .reminder-alert .what {
@@ -187,7 +187,7 @@
 
   .reminder-alert .snooze {
     background: rgb(255 255 255 / 12%);
-    color: #fff;
+    color: var(--toast-fg);
   }
 
   .reminder-alert .snooze:hover {
@@ -244,8 +244,8 @@
     min-height: 44px;
     padding: 6px 6px 6px 18px;
     border-radius: var(--radius-pill);
-    background: rgb(40 40 44 / 96%);
-    color: #fff;
+    background: var(--toast-bg);
+    color: var(--toast-fg);
     box-shadow: 0 6px 24px rgb(0 0 0 / 30%);
     pointer-events: auto;
     font-weight: 600;
@@ -258,7 +258,7 @@
   .action {
     min-height: 32px;
     border-radius: var(--radius-pill);
-    color: #99c1f1;
+    color: var(--toast-action);
   }
 
   .action:hover {

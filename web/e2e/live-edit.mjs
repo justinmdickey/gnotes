@@ -327,7 +327,7 @@ try {
   check((await (await fetch(`${base}/api/auth/setup`)).json()).needed === false, "first-run setup makes the first account");
 
   // Alice writes a note and shares it with Bob.
-  await alice.click(".list header button[aria-label='New note']");
+  await alice.click(".list header button[aria-label='New Note']");
   await alice.waitForSelector(".cm-content[contenteditable=true]");
   await alice.click(".cm-content");
   await alice.keyboard.type("# Groceries\nmilk");
@@ -391,10 +391,10 @@ try {
   // Bob sees it appear without reloading, and opens it.
   await bob.waitForFunction(`!!${sharedRow}`);
   await bob.evaluate(`${sharedRow}.click()`);
-  await bob.waitForFunction(() => [...document.querySelectorAll(".group-title")].some((h) => h.textContent === "Shared with Me"));
+  await bob.waitForFunction(() => [...document.querySelectorAll(".group-title")].some((h) => h.textContent === "Shared with You"));
   check(
-    await bob.evaluate(() => ![...document.querySelectorAll(".group-title")].some((h) => h.textContent === "Shared by Me")),
-    "Shared with Me lists what others shared, with no Shared by Me when you've shared nothing",
+    await bob.evaluate(() => ![...document.querySelectorAll(".group-title")].some((h) => h.textContent === "Shared by You")),
+    "Shared with You lists what others shared, with no Shared by You when you've shared nothing",
   );
   await bob.waitForFunction(() => [...document.querySelectorAll("li button")].some((b) => b.textContent.includes("Groceries")));
   await bob.evaluate(() => [...document.querySelectorAll("li button")].find((b) => b.textContent.includes("Groceries")).click());
@@ -505,7 +505,7 @@ try {
   }
   // Alice's Shared page lists what she shared, and with whom.
   await alice.evaluate(`${sharedRow}.click()`);
-  await alice.waitForFunction(() => [...document.querySelectorAll(".group-title")].some((h) => h.textContent === "Shared by Me"));
+  await alice.waitForFunction(() => [...document.querySelectorAll(".group-title")].some((h) => h.textContent === "Shared by You"));
   check(
     await alice.evaluate(() =>
       [...document.querySelectorAll(".pane.list .note")].some((b) => b.textContent.includes("Groceries") && b.textContent.includes("Shared with Bob")),
@@ -513,15 +513,15 @@ try {
     "Shared lists a note you shared, and who it's shared with",
   );
   check(
-    await alice.evaluate(() => ![...document.querySelectorAll(".group-title")].some((h) => h.textContent === "Shared with Me")),
-    "with nothing shared with you, Shared has no Shared with Me section",
+    await alice.evaluate(() => ![...document.querySelectorAll(".group-title")].some((h) => h.textContent === "Shared with You")),
+    "with nothing shared with you, Shared has no Shared with You section",
   );
   if (process.env.SHOTS) await alice.screenshot({ path: join(process.env.SHOTS, "shared-by-me.png") });
 
   await alice.goBack();
   await alice.waitForFunction(() => document.querySelector(".cm-content")?.innerText.includes("cheese"));
   // Wiki links: [[Title]] links to the note with that title; a missing one reads as such.
-  await alice.click(".pane.editor header button[aria-label='New note']");
+  await alice.click(".pane.editor header button[aria-label='New Note']");
   await alice.waitForFunction(() => document.querySelector(".editor .headerbar .title strong")?.textContent === "New Note" && document.activeElement?.matches(".cm-content[contenteditable=true]"));
   await alice.keyboard.type("# Recipes\nSee [[Groceries]] for the list.\nAlso a [[Nope]] that isn't a note.\nMore at [the cookbook](https://example.com/cook) or https://example.org/plain today.");
   await alice.evaluate(() => document.activeElement?.blur());
@@ -657,7 +657,7 @@ try {
   // ---- Tables and kanban boards (lib/tables.ts, lib/kanban.ts) ----
   // Alice builds both in a new note; Bob, who can only view it, watches them change live.
   const markdown = (page) => page.evaluate(() => document.querySelector(".cm-content").cmTile.root.view.state.doc.toString());
-  await alice.click(".pane.editor header button[aria-label='New note']");
+  await alice.click(".pane.editor header button[aria-label='New Note']");
   await alice.waitForFunction(() => document.querySelector(".editor .headerbar .title strong")?.textContent === "New Note" && document.activeElement?.matches(".cm-content[contenteditable=true]"));
   await alice.keyboard.type("Plans\n");
   plansId = await alice.evaluate(() => location.hash.split("/note/")[1]);
@@ -736,7 +736,7 @@ try {
   await bob.waitForFunction(() => document.querySelector(".lost")?.textContent.includes("no longer have access"), { timeout: 5000 });
   check(true, "bob loses access when alice unshares");
 
-  // Invite someone new from the same dialog; they join from the link and see the note.
+  // Invite Someone New from the same dialog; they join from the link and see the note.
   await alice.click("dialog button.invite");
   const link = await alice.waitForSelector("dialog input.link").then((el) => el.evaluate((i) => i.value));
   await alice.click("dialog .actions button");
@@ -770,7 +770,7 @@ try {
   const count = () => alice.$$eval("li button .note-title", (els) => els.length);
   const before = await count();
   // With a note open on a wide screen, New note sits in the note's headerbar and other notes are in the sidebar.
-  await alice.click(".pane.editor header button[aria-label='New note']");
+  await alice.click(".pane.editor header button[aria-label='New Note']");
   await alice.waitForFunction((n) => document.querySelectorAll("li button .note-title").length === n + 1, {}, before);
   await alice.waitForSelector(".cm-content[contenteditable=true]");
   await alice.click("nav .note-row ::-p-text(Groceries)");
@@ -818,7 +818,7 @@ try {
   await typeAtEnd(alice, "\nalice offline");
   await new Promise((r) => setTimeout(r, 1200));
   // A note made offline gets its id here and waits to be sent.
-  await alice.click(".pane.editor header button[aria-label='New note']");
+  await alice.click(".pane.editor header button[aria-label='New Note']");
   await alice.waitForSelector(".cm-content[contenteditable=true]");
   await alice.waitForFunction(() => document.querySelector(".cm-content")?.innerText.trim() === "");
   await alice.keyboard.type("# Packed offline\nsocks");
@@ -868,7 +868,7 @@ try {
   // Carol (phone) makes a note with a task and a word in its body, and shares it with Alice.
   await carol.evaluate(() => document.activeElement?.blur());
   await carol.evaluate(() => [...document.querySelectorAll(".tabbar button")].find((b) => b.textContent.includes("Notes")).click());
-  await carol.evaluate(() => document.querySelector(".tabbar button[aria-label='New note']").click());
+  await carol.evaluate(() => document.querySelector(".tabbar button[aria-label='New Note']").click());
   await carol.waitForSelector(".cm-content[contenteditable=true]");
   await new Promise((r) => setTimeout(r, 1000)); // the old note's editor slides away first
   await carol.click(".cm-content");
@@ -1772,7 +1772,7 @@ try {
   await alice.keyboard.press("Escape");
   await alice.waitForFunction(() => !document.querySelector(".popover"));
   // A code block without a language gets colors from a best guess; its picker writes the language after the fence.
-  await alice.click(".list header button[aria-label='New note']");
+  await alice.click(".list header button[aria-label='New Note']");
   await alice.waitForSelector(".cm-content[contenteditable=true]");
   await alice.keyboard.type("Snippets\n```\nconst greet = (name) => name;\n```\nend");
   await alice.evaluate(() => document.activeElement?.blur());
@@ -1903,8 +1903,8 @@ try {
   check(undone === "one,two,two child,three", `one Ctrl+Z puts a dragged block back (${undone})`);
   // The note covers the folder's page; Back returns to it.
   await alice.goBack();
-  await alice.waitForSelector(".list header button[aria-label='New note']", { visible: true });
-  await alice.click(".list header button[aria-label='New note']");
+  await alice.waitForSelector(".list header button[aria-label='New Note']", { visible: true });
+  await alice.click(".list header button[aria-label='New Note']");
   await alice.waitForSelector(".cm-content[contenteditable=true]");
   // The "Title" hint is drawn by the line, not an inline widget that would push the caret off the title.
   check(await alice.$eval(".cm-line", (l) => l.classList.contains("cm-title-empty") && !l.querySelector("[contenteditable=false]")), "an empty title line has only the caret on it");
@@ -1922,7 +1922,7 @@ try {
   await alice.waitForFunction(() => document.querySelector(".hero h1")?.textContent === "Kitchen");
   await alice.click(".hero .crumbs button.crumb:not(.root)");
   await alice.waitForFunction(() => document.querySelector(".hero h1")?.textContent === "Home");
-  await alice.click(".pane.list header button[aria-label='New notebook']");
+  await alice.click(".pane.list header button[aria-label='New Notebook']");
   await alice.type("#new-notebook input", "Garage");
   await alice.click("dialog button[form=new-notebook]");
   await closed(alice);
@@ -2189,7 +2189,7 @@ try {
 
   // A note that starts with a photo offers a title line above it, and styles leave embeds alone.
   await closed(alice);
-  await alice.click(".pane.editor header button[aria-label='New note']");
+  await alice.click(".pane.editor header button[aria-label='New Note']");
   await alice.waitForFunction(() => document.querySelector(".editor .headerbar .title strong")?.textContent === "New Note");
   await alice.waitForSelector(".cm-content[contenteditable=true]");
   const photoId = await alice.evaluate(async () => {
@@ -2733,7 +2733,7 @@ try {
     });
     check(avatar.right <= 8 && avatar.size >= 44 && avatar.face === avatar.touch, `the avatar sits at the top right, touch-sized, its face icon-sized (${JSON.stringify(avatar)})`);
     await alice.$eval(".pane.list .headerbar .account", (b) => b.click());
-    await alice.waitForFunction(() => document.querySelector(".tab-page h1")?.textContent === "Account");
+    await alice.waitForFunction(() => document.querySelector(".tab-page h1")?.textContent === "Settings");
     check(await alice.evaluate(() => !!document.querySelector(".tabbar") && !document.querySelector(".tabbar .tab.on")), "the avatar opens Account, with the tab bar still there and no tab lit");
     await shot("phone-account-dark");
     check(await alice.evaluate(() => ![...document.querySelectorAll(".tab-page h2")].some((h) => h.textContent === "Account")), "Account's title isn't repeated as its first group's");
@@ -2758,14 +2758,14 @@ try {
     // Its "Name saved" toasts would cover the fields tapped next.
     await alice.waitForFunction(() => !document.querySelector(".toast"), { timeout: 15000 });
     await alice.$eval(".tab-page .scroll", (el) => el.scrollTo(0, 200));
-    await alice.waitForFunction(() => document.querySelector(".tab-page .headerbar .title.shown")?.textContent === "Account");
+    await alice.waitForFunction(() => document.querySelector(".tab-page .headerbar .title.shown")?.textContent === "Settings");
     check(true, "Account's title moves into the headerbar once it scrolls away");
     await alice.$eval(".tab-page .scroll", (el) => el.scrollTo(0, 0));
     await alice.$eval(".tab-page .back-icon", (b) => b.click());
     await alice.waitForFunction(() => !document.querySelector(".tab-page") && document.querySelector(".pane.list .hero h1")?.textContent === "Tasks");
     check(true, "Account's back chevron returns to the tab it was opened from");
     await alice.$eval(".pane.list .headerbar .account", (b) => b.click());
-    await alice.waitForFunction(() => document.querySelector(".tab-page h1")?.textContent === "Account");
+    await alice.waitForFunction(() => document.querySelector(".tab-page h1")?.textContent === "Settings");
     await alice.evaluate(() => [...document.querySelectorAll(".tabbar button")].find((b) => b.textContent.includes("Shared")).click());
     await alice.waitForFunction(() => !document.querySelector(".tab-page") && location.hash === "#/shared");
     check(true, "another tab leaves Account");
@@ -3229,7 +3229,7 @@ try {
   await alice.keyboard.type("Tomatoes");
   // Offline too: the type goes into the note on the device and syncs later.
   aliceOffline();
-  await alice.click(".pane.editor header button[aria-label='New note']");
+  await alice.click(".pane.editor header button[aria-label='New Note']");
   await alice.waitForFunction(() => [...document.querySelectorAll(".cm-propgrid .prop-label")].some((l) => l.textContent.includes("Bed")), { timeout: 8000 });
   await alice.keyboard.type("Basil");
   check(await alice.$eval(".pane.editor .type-chip", (e) => e.textContent.includes("Plant")), "a note made offline in that notebook starts typed too");

@@ -123,8 +123,8 @@
   const sections = $derived(
     app.view.kind === "shared-notes" && !q
       ? [
-          { label: "Shared with Me", folders: tops(false), notes: notesFor(app.view, app.tree), byMe: false },
-          { label: "Shared by Me", folders: byMeFolders, notes: byMeNotes, byMe: true },
+          { label: "Shared with You", folders: tops(false), notes: notesFor(app.view, app.tree), byMe: false },
+          { label: "Shared by You", folders: byMeFolders, notes: byMeNotes, byMe: true },
         ]
           .map((s) => ({ ...s, folders: s.folders.toSorted((a, b) => a.name.localeCompare(b.name)) }))
           .filter((s) => s.folders.length || s.notes.length)
@@ -278,7 +278,7 @@
     </div>
     <div class="end">
     {#if canMakeFolder}
-      <button class="flat icon new-folder" title="New notebook" aria-label="New notebook" onclick={() => (creatingFolder = true)}>
+      <button class="flat icon new-folder" title="New Notebook" aria-label="New Notebook" onclick={() => (creatingFolder = true)}>
         <Icon name="newfolder" />
       </button>
     {/if}
@@ -292,7 +292,7 @@
     {/if}
     {#if canCreate}
       <!-- Phones make notes from the + in the tab bar. -->
-      <button class="suggested icon new wide-only" title="New note" aria-label="New note" onclick={() => composeNote()}>
+      <button class="suggested icon new wide-only" title="New Note" aria-label="New Note" onclick={() => composeNote()}>
         <Icon name="compose" />
       </button>
     {/if}
@@ -796,7 +796,7 @@
     gap: 3px;
     margin-right: 6px;
     font-size: 12px;
-    color: var(--text-secondary);
+    color: var(--dim-fg);
   }
 
   /* Matched words stand out like a highlighter pen. */

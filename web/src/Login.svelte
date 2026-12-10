@@ -62,7 +62,7 @@
     {/if}
     {#if error}{#key error}<p class="error">{error}</p>{/key}{/if}
     <button class="suggested pill" type="submit" disabled={busy}>
-      {#if busy}<span class="spinner"></span>{:else if setup}Create Account{:else}Log In{/if}
+      {#if busy}<span class="spinner"></span>{:else if setup}Create Account{:else}Sign In{/if}
     </button>
   </form>
 </main>

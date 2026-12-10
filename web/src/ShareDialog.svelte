@@ -137,7 +137,7 @@
       {:else}
         <!-- With no one else to add, an invite is the way to share, so it's the main action. -->
         <button class="invite" class:suggested={alone} onclick={() => run(makeInvite)}>
-          <Icon name="person_add" /> Invite someone new
+          <Icon name="person_add" /> Invite Someone New
         </button>
       {/if}
     </section>
