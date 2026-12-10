@@ -27,9 +27,9 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 
-private fun whenText(epochSeconds: Long): String =
+private fun whenText(epochMillis: Long): String =
     DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(Locale.getDefault())
-        .format(Instant.ofEpochSecond(epochSeconds).atZone(ZoneId.systemDefault()))
+        .format(Instant.ofEpochMilli(epochMillis).atZone(ZoneId.systemDefault()))
 
 /** Notes that link to this one. */
 @OptIn(ExperimentalMaterial3Api::class)

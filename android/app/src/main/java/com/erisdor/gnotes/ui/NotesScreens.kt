@@ -203,7 +203,6 @@ private fun NoteRowSwipe(
             onLongClick = {
                 openSheet(TreeLogic.displayTitle(n.title) to buildList {
                     add(SheetAction(GIcon["pin"], if (n.pinned) "Unpin" else "Pin") { ops.pin(n) })
-                    if (n.role == "owner") add(SheetAction(GIcon["people"], "Share…") { nav.showDialog(DialogSpec.Share("note", n.id, n.title)) })
                     if (n.canEdit) add(SheetAction(GIcon["move"], "Move to…") { nav.showDialog(DialogSpec.Move("note", n.id, n.title)) })
                     if (n.canEdit) add(SheetAction(GIcon["people"], "Share…") { nav.showDialog(DialogSpec.Share("note", n.id, n.title)) })
                     if (n.role == "owner") add(SheetAction(GIcon["trash"], "Move to Trash", destructive = true) { ops.trash(n) })
