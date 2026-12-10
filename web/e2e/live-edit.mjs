@@ -3404,6 +3404,100 @@ try {
   await alice.waitForFunction(() => ![...document.querySelectorAll(".pane.sidebar .row")].some((r) => r.textContent.includes("Every recipe")), { timeout: 8000 });
   check(true, "Delete View removes it from the sidebar");
 
+  // ---- Board: a view's notes as cards in columns by a choice property ----
+  {
+    const api = (page, method, path, body) => page.evaluate((method, path, body) => fetch(`/api${path}`, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined }).then(async (r) => ({ status: r.status, body: await r.json().catch(() => null) })), method, path, body);
+    const types = (await api(alice, "GET", "/types")).body.types;
+    const book = types.find((t) => t.name === "Book");
+    const statusProp = book.properties.find((p) => p.name === "Status");
+    const optId = (label) => statusProp.options.find((o) => o.label === label).id;
+    const shelf = [["Dune", "To read"], ["Piranesi", "Reading"], ["Emma", "Reading"], ["Ulysses", "Done"], ["Walden", "To read"]];
+    const ids = {};
+    for (const [title, status] of shelf) {
+      const r = await alice.evaluate((key, title, status) => fetch("/api/v1/notes", { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, credentials: "omit", body: JSON.stringify({ text: `# ${title}\n\nA book.`, type: "Book", properties: { Status: status, Author: "Someone" } }) }).then((r) => r.json()), seedKey, title, status);
+      ids[title] = r.id;
+    }
+    const made = await api(alice, "POST", "/views", { name: "Shelf board", query: { type_id: book.id, where: [], sort: [] }, layout: { kind: "board", columns: [], group_by: statusProp.id } });
+    if (made.status >= 300) throw new Error(`creating the board view: ${made.status}`);
+    const viewId = made.body.id;
+    await alice.evaluate((id) => (location.hash = `#/view/${id}`), viewId);
+    await alice.waitForSelector(".board .col", { timeout: 10000 });
+    // Other tests leave Books behind, so count only this shelf's titles; the header count covers them all.
+    const mine = new Set(shelf.map((s) => s[0]).concat(["New Note"]));
+    const cols = () => alice.evaluate((mine) => [...document.querySelectorAll(".board .col")].map((c) => { const cards = [...c.querySelectorAll(".card strong")].map((s) => s.textContent.trim()); return { name: c.querySelector(".status").textContent.trim(), n: c.querySelector(".n").textContent.trim(), total: cards.length, cards: cards.filter((t) => mine.includes(t)) }; }), [...mine]);
+    await alice.waitForFunction(() => document.querySelectorAll(".board .card").length >= 5, { timeout: 10000 });
+    const first = await cols();
+    check(first.map((c) => c.name).join(",") === "To read,Reading,Done" && first.every((c) => c.n === String(c.total)), `a Book board has one column per Status option, each with its count (${first.map((c) => `${c.name}:${c.n}`)})`);
+    check(first[0].cards.length === 2 && first[1].cards.length === 2 && first[2].cards.length === 1, "this shelf's books are 2, 2 and 1");
+    check(first[0].cards.includes("Dune") && first[1].cards.includes("Piranesi"), "cards sit in their column");
+    check((await alice.$eval(".board .card", (c) => c.textContent)).includes("Someone"), "a card shows its first property under the title");
+    check(await alice.evaluate(() => /Dragging a card to another column changes that book's status/.test(document.querySelector(".hint")?.textContent ?? "")), "the board says what dragging changes");
+
+    // Drag Walden to Done.
+    const drag = (title, column) => alice.evaluate((title, column) => {
+      const card = [...document.querySelectorAll(".board .card")].find((c) => c.textContent.includes(title));
+      const col = [...document.querySelectorAll(".board .col")].find((c) => c.querySelector(".status").textContent.trim() === column);
+      const dt = new DataTransfer();
+      const fire = (el, t) => el.dispatchEvent(new DragEvent(t, { bubbles: true, cancelable: true, dataTransfer: dt }));
+      fire(card, "dragstart"); fire(col, "dragover"); fire(col, "drop"); fire(card, "dragend");
+    }, title, column);
+    await drag("Walden", "Done");
+    await alice.waitForFunction(() => [...document.querySelectorAll(".board .col")].find((c) => c.querySelector(".status").textContent.trim() === "Done")?.textContent.includes("Walden"), { timeout: 8000 });
+    let walden = false;
+    for (let i = 0; i < 20 && !walden; i++) {
+      walden = (await api(alice, "POST", "/query", { query: { type_id: book.id, where: [{ field: statusProp.id, op: "is", value: optId("Done") }], sort: [] } })).body.rows.some((r) => r.title === "Walden");
+      if (!walden) await new Promise((r) => setTimeout(r, 300));
+    }
+    check(walden, "dragging a card to Done sets the note's Status on the server");
+    const hist = async () => {
+      for (let i = 0; i < 20; i++) {
+        const list = (await api(alice, "GET", `/notes/${ids.Walden}/history`)).body;
+        for (const v of list) {
+          const ver = (await api(alice, "GET", `/notes/${ids.Walden}/history/${v.id}`)).body;
+          if (ver.props?.[statusProp.id] === optId("Done")) return true;
+        }
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      return false;
+    };
+    check(await hist(), "and the move is in the note's History");
+
+    // New Book in the Reading column makes a Book with Status Reading.
+    await alice.evaluate(() => [...document.querySelectorAll(".board .col")].find((c) => c.querySelector(".status").textContent.trim() === "Reading").querySelector(".newbtn").click());
+    await alice.waitForSelector(".cm-content", { timeout: 10000 });
+    await alice.evaluate((id) => (location.hash = `#/view/${id}`), viewId);
+    await alice.waitForSelector(".board .col", { timeout: 10000 });
+    await alice.waitForFunction(() => [...document.querySelectorAll(".board .card strong")].some((s) => s.textContent.trim() === "New Note"), { timeout: 10000 });
+    const reading = (await cols()).find((c) => c.name === "Reading");
+    check(reading.cards.includes("New Note"), `New Book in Reading makes a Book with Status Reading (${reading.cards})`);
+
+    // At phone width a card's menu moves it.
+    await alice.setViewport({ width: 390, height: 800 });
+    await alice.waitForSelector(".board .more button", { timeout: 5000 });
+    await alice.evaluate(() => [...document.querySelectorAll(".board .card")].find((c) => c.textContent.includes("Emma")).parentElement.querySelector(".more button").click());
+    await alice.waitForSelector("[role=menu]", { timeout: 3000 });
+    const items = await alice.evaluate(() => [...document.querySelectorAll("[role=menu] [role=menuitem], [role=menu] [role=menuitemradio], [role=menu] button")].map((e) => e.textContent.trim()).filter(Boolean));
+    check(items.includes("Move to Done") && items.includes("Move to To read"), `a card's menu lists the columns (${items})`);
+    await alice.evaluate(() => [...document.querySelectorAll("[role=menu] *")].find((e) => e.textContent.trim() === "Move to Done" && e.children.length < 3)?.click());
+    await alice.waitForFunction(() => [...document.querySelectorAll(".board .col")].find((c) => c.querySelector(".status").textContent.trim() === "Done")?.textContent.includes("Emma"), { timeout: 8000 });
+    let emma = false;
+    for (let i = 0; i < 20 && !emma; i++) {
+      emma = (await api(alice, "POST", "/query", { query: { type_id: book.id, where: [{ field: statusProp.id, op: "is", value: optId("Done") }], sort: [] } })).body.rows.some((r) => r.title === "Emma");
+      if (!emma) await new Promise((r) => setTimeout(r, 300));
+    }
+    check(emma, "Move to Done from the card menu sets Status at phone width");
+    await alice.setViewport({ width: 1280, height: 800 });
+
+    // A viewer's card doesn't move.
+    await api(alice, "POST", "/shares", { resource_type: "note", resource_id: ids.Dune, username: "dave", role: "viewer" });
+    const dave = await login(browser, "dave");
+    const bv = await api(dave, "POST", "/views", { name: "Dave's books", query: { type_id: book.id, where: [], sort: [] }, layout: { kind: "board", columns: [], group_by: statusProp.id } });
+    if (bv.status >= 300) throw new Error(`dave's board view: ${bv.status} ${JSON.stringify(bv.body)}`);
+    await dave.evaluate((id) => (location.hash = `#/view/${id}`), bv.body.id);
+    await dave.waitForSelector(".board .card", { timeout: 10000 });
+    check(await dave.evaluate(() => document.querySelectorAll(".board .card").length >= 1 && !document.querySelector(".board .card[draggable=true]") && !document.querySelector(".board .more")), "a viewer's card isn't draggable and has no Move menu");
+  }
+
   console.log("all checks passed");
 } finally {
   await browser?.close();
