@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import com.erisdor.gnotes.data.BKind
+import com.erisdor.gnotes.data.Kanban
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,6 +69,8 @@ fun MarkdownView(
     onToggle: (Int) -> Unit,
     links: MdLinkHandler,
     embed: @Composable (MdBlock.Embed) -> Unit,
+    /** A kanban board changed: apply [edit] to the source of the board that starts at [start], as the note stands when it is applied. */
+    onBoard: (start: Int, edit: (String) -> String) -> Unit = { _, _ -> },
     /** Drawn above the first line and below the last, in the page's column (a typed note's properties, Linked by property). */
     header: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
@@ -79,6 +82,13 @@ fun MarkdownView(
         if (header != null) item(key = "header") { Box(Modifier.widthIn(max = GnotesTokens.Markdown.measure).fillMaxWidth().padding(horizontal = GUTTER)) { header() } }
         itemsIndexed(blocks) { i, b ->
             val gap = gapAbove(blocks.getOrNull(i - 1), b)
+            val board = if (b is MdBlock.Code) text.substring(b.start, b.end).takeIf { Kanban.isBoard(it) } else null
+            if (board != null) {
+                Box(Modifier.widthIn(max = GnotesTokens.Markdown.measure).fillMaxWidth().padding(start = GUTTER, end = GUTTER, top = gap)) {
+                    KanbanBoard(board, canEdit) { f -> onBoard(b.start, f) }
+                }
+                return@itemsIndexed
+            }
             Box(
                 Modifier.widthIn(max = GnotesTokens.Markdown.measure).fillMaxWidth().padding(start = GUTTER, end = GUTTER, top = gap)
                     .then(if (canEdit && b !is MdBlock.Embed) Modifier.clickable(quiet, indication = null) { onEditAt(b.end) } else Modifier),

@@ -52,10 +52,18 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
     a selection cannot span blocks; tables and pictures are changed through Markdown mode or the attachment sheet; marks
     are always hidden in the rich editor (Markdown mode shows them); due dates are rectangular chips, not rounded pills;
     undo is per note, in steps (`UndoStack`), on the bar and with Ctrl+Z.
+16. **Kanban notes are drawn as boards.** A ```kanban block shows as a sideways-scrolling board in the reading view and the block editor
+    (`ui/KanbanBoard.kt`): a column per `## Name` on the raised colour, about 80% of the screen wide (340 dp at most), cards below.
+    Supported: tick a task card (`- [ ]`), tap a card to edit it (an emptied card goes away, Next starts the next card), Add card at a
+    column's foot, tap a title to rename, Add column, and a long-press menu with Move to ▸ column and Delete card. Every change rewrites
+    only that fenced block through `data/Kanban.kt`, a port of the web's `kanban.ts` (same bytes for the same edit); `BKind.Board` keeps
+    an untouched board byte for byte (`KanbanTest`, `KanbanBlockTest`, `BlockDocTest`). Not done: drag and drop, deleting or reordering
+    a column, "Edit as Markdown" for one board (the Markdown mode of the whole note still shows it as text), inline Markdown in cards
+    (the web shows plain text too). The web has no kanban unit tests, so `KanbanTest` was written from its parser and edits.
 
 ## Still rough
 
-- Kanban notes are not drawn as boards; there is no offline line under the header.
+- There is no offline line under the header.
 - Invite links create an account (as the web does); accepting an invite into an existing account is not offered.
 - The rating stars are spaced 48 dp apart for touch (34 dp in the side panel, where five 48 dp stars do not fit), so the row looks looser than the web's. An unrated row shows five outline stars and no "Not rated yet" line, as on the web.
 - The rich editor uses the state-based text field. "Edit as Markdown" still uses the value-based one with a visual

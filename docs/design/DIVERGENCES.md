@@ -43,7 +43,7 @@ The note is the product. It should be the same page everywhere and it is not.
 | Code block corner | 9 | 10 | 10 | All `radius` (9) |
 | Inline code | 0.92×, no background | Tag with background | Background | Web adds the `code-bg` chip |
 | Rule `---` | Not drawn | Not drawn | Drawn | Web and GTK draw a 1 px line |
-| Kanban board | Drawn, editable | Drawn | **Not drawn**: shows as raw Markdown | Android draws it read-only first |
+| Kanban board | Drawn, editable | Drawn | Drawn and editable; cards move through a long-press "Move to" menu, no drag; no "Edit as Markdown" button | Touch: a menu is the reliable way to move a card |
 | List markers | Dim | Dim | **Blue, bold** | Android: dim |
 | How you edit | Live preview, marks hidden off the cursor line | Live preview | Reading view, then tap for a plain editor | Keep for now (needs a Kotlin editor engine); both modes must follow the table |
 | Format bar | Title / Heading / Subheading / Body, then the rest | Paragraph style menu, same names | **H1, H2**, then the rest; no Table, no attachments | Android renames to Title and Heading, adds Subheading, keeps the order |

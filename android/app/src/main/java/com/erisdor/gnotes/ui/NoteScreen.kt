@@ -1,5 +1,10 @@
 package com.erisdor.gnotes.ui
 
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.items
@@ -254,6 +259,10 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                         onToggle = { box -> MarkdownEdit.toggleCheckboxAt(st.text, box + 1)?.let { vm.editor.replace(it.text) } },
                         links = links,
                         embed = { b -> EmbedBlock(b, attach) { e, k -> openAtt = e to k } },
+                        onBoard = { start, f ->
+                            val t = vm.editor.state.value.text
+                            com.erisdor.gnotes.data.MarkdownDoc.parse(t).firstOrNull { it is com.erisdor.gnotes.data.MdBlock.Code && it.start == start }?.let { b -> vm.editor.replace(t.replaceRange(b.start, b.end, f(t.substring(b.start, b.end)))) }
+                        },
                         header = head, footer = foot,
                     )
                     if (st.canEdit) FloatingActionButton(
@@ -519,19 +528,22 @@ private fun RichBar(
         Column {
             HorizontalDivider(color = Gnotes.colors.hairline)
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box {
-                    TextButton(onClick = { styles = true }, modifier = Modifier.semantics { contentDescription = "Text style" }) {
-                        Text("Aa", color = if (heading > 0) on else off, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                if (styles) {
+                    // The style choices replace the strip in place (as the web's "Aa" does), so the keyboard and the caret stay where they are.
+                    TextButton(onClick = { styles = false }, modifier = Modifier.semantics { contentDescription = "Back to formatting" }) { GIconView("back", tint = off, size = 20, desc = "Back") }
+                    listOf("Title" to 1, "Heading" to 2, "Subheading" to 3, "Body" to 0).forEach { (name, level) ->
+                        val cur = if (level == 0) heading == 0 && block == null else heading == level
+                        Box(
+                            Modifier.padding(horizontal = 3.dp).heightIn(min = 40.dp).clip(CircleShape).background(if (cur) Gnotes.colors.accentSoft else Color.Transparent)
+                                .clickable(role = androidx.compose.ui.semantics.Role.Button) { if (!(level == 0 && cur)) onBlock(if (level == 0) "" else "#".repeat(level) + " ") }
+                                .padding(horizontal = 14.dp).semantics { contentDescription = name; selected = cur },
+                            Alignment.Center,
+                        ) { Text(name, color = if (cur) on else off, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) }
                     }
-                    GMenu(styles, { styles = false }) {
-                        listOf("Title" to 1, "Heading" to 2, "Subheading" to 3, "Body" to 0).forEach { (name, level) ->
-                            val cur = if (level == 0) heading == 0 else heading == level
-                            DropdownMenuItem(
-                                text = { Text(name, color = if (cur) on else off, fontWeight = if (level == 0) androidx.compose.ui.text.font.FontWeight.Normal else androidx.compose.ui.text.font.FontWeight.SemiBold) },
-                                onClick = { styles = false; if (!(level == 0 && cur)) onBlock(if (level == 0) "" else "#".repeat(level) + " ") },
-                            )
-                        }
-                    }
+                    return@Row
+                }
+                TextButton(onClick = { styles = true }, modifier = Modifier.semantics { contentDescription = "Text style" }) {
+                    Text("Aa", color = if (heading > 0) on else off, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                 }
                 tog("bold", "Bold", com.erisdor.gnotes.data.RichText.Kind.Bold in marks) { onInline("**") }
                 tog("italic", "Italic", com.erisdor.gnotes.data.RichText.Kind.Italic in marks) { onInline("*") }

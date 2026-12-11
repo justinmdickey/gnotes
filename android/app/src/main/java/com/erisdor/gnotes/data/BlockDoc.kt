@@ -5,6 +5,8 @@ import java.util.concurrent.atomic.AtomicLong
 enum class BKind(val text: Boolean) {
     Paragraph(true), Heading(true), Bullet(true), Number(true), Task(true), Quote(true), Code(true),
     Rule(false), Table(false), Embed(false),
+    /** A ```kanban fence: [Blk.body] holds its whole source, which only the board's own edits change. */
+    Board(false),
     /** Anything the parser could not take apart; shown as in the reading view and never changed. */
     Raw(false);
 
@@ -32,6 +34,7 @@ data class Blk(
         BKind.Heading, BKind.Bullet, BKind.Number, BKind.Task -> head + body
         BKind.Quote -> body.split("\n").joinToString("\n") { if (it.isEmpty()) ">" else "> $it" }
         BKind.Code -> (listOf(head) + body.split("\n") + listOfNotNull(foot.ifEmpty { null })).joinToString("\n")
+        BKind.Board -> body
         else -> orig?.src ?: body
     }
 
@@ -249,6 +252,12 @@ data class BlockDoc(val blocks: List<Blk>, val tail: String = "") {
         return BlockOp(with(idx, nb), b.id, 0)
     }
 
+    /** Block [idx], a kanban board, with its source replaced by [src] (an edit made on the board). */
+    fun setBoard(idx: Int, src: String): BlockDoc {
+        val b = blocks[idx]
+        return if (b.kind != BKind.Board) this else with(idx, b.copy(body = src))
+    }
+
     /** A new, empty paragraph after block [idx] (tapping below a picture, a table or code at the end of the note). */
     fun paragraphAfter(idx: Int): BlockOp {
         val n = newBlock(BKind.Paragraph, "\n\n", "", "")
@@ -304,7 +313,7 @@ data class BlockDoc(val blocks: List<Blk>, val tail: String = "") {
                     }
                 }
                 is MdBlock.Quote -> text(BKind.Quote, "> ", b.text)
-                is MdBlock.Code -> {
+                is MdBlock.Code -> if (Kanban.isBoard(src)) Blk(id, BKind.Board, sep, "", src, "", 0, b, Blk.Orig(BKind.Board, "", src, src)) else {
                     val lines = src.split("\n")
                     val mark = Regex("^\\s*(```+|~~~+)").find(lines[0])?.groupValues?.get(1)
                     val closed = mark != null && lines.size >= 2 && lines.last().trimStart().startsWith(mark)

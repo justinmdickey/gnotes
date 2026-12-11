@@ -32,7 +32,7 @@ The ledger of DESIGN-SYSTEM.md section 8: one row per feature, one column per cl
 | Links, `[[wiki links]]`, `[[` suggestions | ✓ | ✓ | ✓ (suggestion chips above the format bar) |
 | Embeds: photos, voice memos, files via `att:` | ✓ | ✓ | ✓ (drawn in the reading view, strip under the text while editing; files open in another app) |
 | Tables | ✓ (grid editor) | ✓ (grid editor) | partial (drawn read-only in the reading view; edited as text) |
-| Kanban blocks (```kanban) | ✓ | ✓ | planned (not drawn; cards still show in Tasks) |
+| Kanban blocks (```kanban) | ✓ | ✓ | ✓ (board in reading view and editor; tick, add, edit, move via long-press menu, add/rename column; no drag) |
 | Slash menu | ✓ | ✓ | planned (the format bar covers its text styles and adds) |
 | Emoji by name | ✓ | ✓ | n/a (system keyboard emoji) |
 | Drag handles | ✓ | planned | n/a (not on a phone) |
