@@ -44,16 +44,24 @@ object EditorStatus {
     const val CANT_SAVE_GONE = "Can't save: this note was deleted or you no longer have access"
     const val CANT_SAVE_SIGNED_OUT = "Can't save: you were signed out. Sign in again."
 
-    fun text(st: EditorState): String? = when {
+    /**
+     * [offlineLine] is true while the offline / "can't reach the server" line is showing under the header. It already says the
+     * typing is waiting, so a failed save adds nothing here (no red text, no spinner); only a refusal (signed out, gone) still does.
+     */
+    fun text(st: EditorState, offlineLine: Boolean = false): String? = when {
         st.saveBlocked == SaveBlock.Gone -> CANT_SAVE_GONE
         st.saveBlocked == SaveBlock.SignedOut -> CANT_SAVE_SIGNED_OUT
+        quiet(st, offlineLine) -> null
         st.saveFailed -> "Couldn't save, trying again…"
         st.dirty -> "Saving…"
         !st.canEdit -> "View only"
         else -> null
     }
 
-    fun isError(st: EditorState) = st.saveFailed || st.saveBlocked != null
+    /** A save that keeps failing only because the device or server is out of reach, with the line under the header saying so. */
+    fun quiet(st: EditorState, offlineLine: Boolean) = offlineLine && st.saveFailed && st.saveBlocked == null
+
+    fun isError(st: EditorState, offlineLine: Boolean = false) = st.saveBlocked != null || (st.saveFailed && !offlineLine)
 }
 
 /**

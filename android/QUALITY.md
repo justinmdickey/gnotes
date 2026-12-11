@@ -71,7 +71,7 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
     server refuses it for good). Android keeps no offline queue, so "changes waiting" is notes whose typing is still only on the
     phone and is retried every few seconds while the app lives; a note is not cached for opening offline. Coming back online
     clears a stale "can't reach" at once and the next call decides again. `SyncMonitorTest` covers online, offline, server down
-    and the count going up and down.
+    and the count going up and down. While the line shows, the note's title bar says nothing about a failed save (no red "Couldn't save"); red stays for refusals only (signed out, note gone). `EditorStatus.quiet` picks it, tested in `NoteEditorTest`.
 18. **"Edit as Markdown" uses the state-based text field**, as the block editor does: `TextFieldState`, an `InputTransformation`
     (`MarkdownEdit.typed`: attachment links stay whole, Enter continues a list, exactly the old rules) and an
     `OutputTransformation` (`MarkdownStyle.output`: the same marks and the attachment links shown as their labels). `NoteScreen`'s
