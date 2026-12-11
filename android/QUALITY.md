@@ -85,7 +85,7 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
 Eight things that made the app feel unlike a native notes app, each checked on an emulator against the mock server:
 
 1. **Search survives rotation.** The query, answers and chosen note live in a `SearchModel` ViewModel, so turning the phone (which rebuilds the screen, and switches between the one-pane and two-pane layout) keeps all of them and does not ask the server again.
-2. **A note never opens stale.** Closing a note while its last edit is still being saved leaves that editor in `AppContainer.settling`; the next editor for the same note waits for it (`NoteEditor.settle`, at most 10 s) before it reads.
+2. **A note never opens stale.** Closing a note while its last edit is still being saved leaves that editor in `AppContainer.settling`; the next editor for the same note waits for it (`NoteEditor.settle`, at most 3 s, skipped when the last save failed so an offline reopen never waits) before it reads.
 3. **Markdown is deliberate.** The settings switch is gone; a note always opens as a rich note. "Edit as Markdown" in the note's overflow menu is the only way in, and it shows an "Editing Markdown" banner (monospace text, a Done button).
 4. **Pasting Markdown makes blocks.** A multi-line paste is parsed (`CrossSel.paste`) into list items, checklists, headings, tables and code at the caret, in the same undo step. A one-line paste stays plain text. Code blocks and quotes take pastes as text.
 5. **No trailing empty blocks.** Enter on empty paragraphs at the end of a note is not saved (`BlockDoc.withoutTrailingEmpty`); empty paragraphs anywhere else are kept exactly.

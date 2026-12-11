@@ -204,7 +204,11 @@ class NoteEditor(
     fun flush() { schedule(0) }
 
     /** Waits for a save that is under way or about to start (after [flush]); returns at once when there is none. */
-    suspend fun settle() { pending?.join() }
+    suspend fun settle() {
+        // Offline or failing: the retry could take long; don't hold the next open hostage to it.
+        if (_state.value.saveFailed) return
+        pending?.join()
+    }
 
     /** True while typing is waiting to be sent. */
     val unsaved: Boolean get() = _state.value.dirty

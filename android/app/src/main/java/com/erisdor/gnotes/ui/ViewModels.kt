@@ -47,5 +47,5 @@ class NoteViewModel(val container: AppContainer, private val id: String) : ViewM
         if (editor.unsaved) container.settling[noteId] = editor
     }
 
-    companion object { const val POLL_MS = 8_000L; const val SETTLE_MS = 10_000L }
+    companion object { const val POLL_MS = 8_000L; const val SETTLE_MS = 3_000L }
 }
