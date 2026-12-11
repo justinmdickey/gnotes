@@ -138,10 +138,10 @@ internal class ETable(src: String, private val scope: CoroutineScope, private va
 
     private fun blankRow() = List(cols) { CellEd("") }
 
-    fun insertRow(at: Int) {
+    fun insertRow(at: Int, col: Int = colOf(active)) {
         val k = at.coerceIn(0, rows.size)
         rows = rows.toMutableList().also { it.add(k, blankRow()) }
-        commit(true); request(k, colOf(active))
+        commit(true); request(k, col)
     }
 
     fun deleteRow(r: Int) {
@@ -248,7 +248,7 @@ internal fun TableBlock(t: ETable, focusedHere: Boolean, p: MdPalette, onFocus: 
                         }
                     }
                 }
-                AddButton("Add row", Modifier.fillMaxWidth().padding(top = 4.dp)) { t.insertRow(t.rows.size) }
+                AddButton("Add row", Modifier.fillMaxWidth().padding(top = 4.dp)) { t.insertRow(t.rows.size, 0) }
             }
             AddButton("Add column", Modifier.padding(start = 4.dp).fillMaxHeight().width(40.dp)) { t.insertColumn(t.cols) }
         }
