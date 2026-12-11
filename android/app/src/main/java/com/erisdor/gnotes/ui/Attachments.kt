@@ -80,18 +80,29 @@ class AttachController(
     fun addFile(uri: Uri) = upload(uri, photo = false)
 
     private fun upload(uri: Uri, photo: Boolean) {
-        scope.launch {
-            uploading = true
-            try {
-                val (name, mime, data) = withContext(Dispatchers.IO) { read(uri, photo) }
-                val limit = maxUpload().takeIf { it > 0 } ?: (50L shl 20)
-                if (data.size > limit) { toast("$name is over the ${AttachLogic.humanSize(limit)} limit"); return@launch }
-                val meta = container.tree.read { api, s -> api.upload(s, noteId, name, mime, data) }
-                metas = metas + (meta.id to meta)
-                embed(meta.id, if (photo) "Photo" else meta.filename.ifBlank { name }, file = !photo)
-            } catch (e: GnotesException) { toast(e.message.orEmpty()) } catch (e: Exception) { toast("Couldn't add that file") }
-            finally { uploading = false }
-        }
+        scope.launch { send(withContext(Dispatchers.IO) { read(uri, photo) }, photo) }
+    }
+
+    /**
+     * A picture or GIF the keyboard or the clipboard handed over. The right to read its address ends when the call that brought it returns, so
+     * the bytes are taken here and now; the upload and the block in the note then follow like any photo (see [AttachLogic.receivedName]).
+     */
+    fun addReceived(uri: Uri) {
+        val raw = try { readRaw(uri) } catch (e: Exception) { toast("Couldn't add that picture"); return }
+        scope.launch { send(withContext(Dispatchers.IO) { shrink(raw, true) }, true) }
+    }
+
+    private suspend fun send(file: Triple<String, String, ByteArray>, photo: Boolean) {
+        uploading = true
+        try {
+            val (name, mime, data) = file
+            val limit = maxUpload().takeIf { it > 0 } ?: (50L shl 20)
+            if (data.size > limit) { toast("$name is over the ${AttachLogic.humanSize(limit)} limit"); return }
+            val meta = container.tree.read { api, s -> api.upload(s, noteId, name, mime, data) }
+            metas = metas + (meta.id to meta)
+            embed(meta.id, if (photo) "Photo" else meta.filename.ifBlank { name }, file = !photo)
+        } catch (e: GnotesException) { toast(e.message.orEmpty()) } catch (e: Exception) { toast("Couldn't add that file") }
+        finally { uploading = false }
     }
 
     /** A recorded voice memo: uploaded, put in the note, then transcribed onto the line under it when the server can. */
@@ -155,16 +166,23 @@ class AttachController(
         if (after != before) setText(after, cursor().coerceAtMost(after.length))
     }
 
-    private fun read(uri: Uri, photo: Boolean): Triple<String, String, ByteArray> {
+    private fun read(uri: Uri, photo: Boolean) = shrink(readRaw(uri), photo)
+
+    private fun readRaw(uri: Uri): Triple<String, String, ByteArray> {
         val cr = context.contentResolver
-        var name = "file"
-        cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) name = it.getString(0) ?: name }
-        var mime = cr.getType(uri) ?: "application/octet-stream"
+        var name: String? = null
+        cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) name = it.getString(0) }
+        val mime = cr.getType(uri) ?: "application/octet-stream"
         val bytes = cr.openInputStream(uri)?.use { it.readBytes() } ?: error("unreadable")
+        return Triple(name?.takeIf { it.isNotBlank() } ?: AttachLogic.receivedName(mime), mime, bytes)
+    }
+
+    private fun shrink(f: Triple<String, String, ByteArray>, photo: Boolean): Triple<String, String, ByteArray> {
+        val (name, mime, bytes) = f
         if (photo && mime.startsWith("image/") && mime != "image/gif" && mime != "image/svg+xml") {
             squash(bytes)?.let { if (it.size < bytes.size) return Triple(name.substringBeforeLast('.') + ".jpg", "image/jpeg", it) }
         }
-        return Triple(name, mime, bytes)
+        return f
     }
 
     /** Photos are scaled to 2560 px and saved as JPEG, like the web app, when that is smaller. */

@@ -359,4 +359,51 @@ class NoteEditorDraftTest {
         // an ordinary save in flight is unchanged
         assertEquals("Saving…", EditorStatus.text(EditorState(loading = false, dirty = true), true))
     }
+
+    // Offline / lost-reply saves. A fake server that keeps a history and merges the way the mock and the real server do.
+    private class History {
+        val texts = mutableListOf("# T\n\nalpha\n\nbeta\n")
+        var dropReply = false
+        fun head() = Note("n1", text = texts.last(), version = "v${texts.size - 1}")
+        fun write(text: String, version: String): Note {
+            val base = texts[version.removePrefix("v").toInt()]
+            val merged = TextMerge.merge(base, text, texts.last())
+            if (merged != texts.last()) texts += merged
+            if (dropReply) { dropReply = false; throw GnotesException("reply lost") }
+            return head()
+        }
+    }
+
+    @Test fun typingWhileOfflineThenReconnectingSavesOnceWithoutDuplicates() = runTest {
+        val h = History(); var down = false
+        val e = NoteEditor(this, "n1", load = { h.head() }, save = { _, t, v -> if (down) throw GnotesException("offline"); h.write(t, v) })
+        e.open()
+        val b = h.texts.last()
+        e.edit(b + "one\n"); advanceUntilIdle()
+        down = true
+        e.edit(b + "one\ntwo\n"); advanceTimeBy(20_000)
+        e.edit(b + "one\ntwo\nthree\n"); advanceTimeBy(20_000)
+        assertTrue(e.state.value.saveFailed)
+        down = false; advanceUntilIdle()
+        assertEquals("# T\n\nalpha\n\nbeta\none\ntwo\nthree\n", h.texts.last())
+        assertEquals(h.texts.last(), e.state.value.text); assertFalse(e.state.value.dirty)
+    }
+
+    @Test fun aSaveTheServerAppliedButNeverAnsweredIsNotAppliedTwice() = runTest {
+        val h = History()
+        val e = NoteEditor(this, "n1", load = { h.head() }, save = { _, t, v -> h.write(t, v) })
+        e.open()
+        h.dropReply = true
+        e.edit(h.texts.last() + "gamma\n"); advanceUntilIdle()
+        assertEquals(1, Regex("gamma").findAll(h.texts.last()).count())
+        assertEquals(h.texts.last(), e.state.value.text); assertFalse(e.state.value.dirty)
+    }
+
+    @Test fun aVersionTheServerNoLongerKnowsKeepsTheTypingAndKeepsRetrying() = runTest {
+        var calls = 0
+        val e = NoteEditor(backgroundScope, "n1", load = { Note("n1", text = "a", version = "v9") },
+            save = { _, _, _ -> calls++; throw GnotesException("That version isn't one this note has had", status = 400) })
+        e.open(); e.edit("a b"); advanceTimeBy(30_000)
+        assertTrue(calls > 1); assertEquals("a b", e.state.value.text); assertTrue(e.state.value.dirty)
+    }
 }

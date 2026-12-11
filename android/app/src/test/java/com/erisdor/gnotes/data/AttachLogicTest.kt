@@ -148,4 +148,12 @@ class EmbedGuardTest {
         val r = EmbedGuard.apply(old, new, new.length, new.length)
         assertEquals(new, r.text); assertEquals(new.length, r.start)
     }
+
+    @org.junit.Test fun aPictureFromTheKeyboardWithoutANameGetsOneFromItsType() {
+        org.junit.Assert.assertEquals("Image.gif", AttachLogic.receivedName("image/gif"))
+        org.junit.Assert.assertEquals("Image.jpg", AttachLogic.receivedName("image/jpeg"))
+        org.junit.Assert.assertEquals("Image.webp", AttachLogic.receivedName("image/webp"))
+        org.junit.Assert.assertEquals("Image.png", AttachLogic.receivedName("application/octet-stream"))
+        org.junit.Assert.assertEquals("Image.png", AttachLogic.receivedName("image/x y"))
+    }
 }
