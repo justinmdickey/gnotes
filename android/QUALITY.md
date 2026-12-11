@@ -162,6 +162,8 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
   offline line, the Search entry, Today and the Views group are unchanged. Notebooks have no emoji icon in the API, so none is drawn.
 - Logic is `data/NotebookTree.kt` (flatten, sort, footer), unit-tested in `NotebookTreeTest` and `UiPrefsTest`; `scripts/mock-gnotes.py` now
   serves 3-level nested notebooks, loose notes and 50 notes.
-- NOT VERIFIED: the build host (Ghost) was unreachable during this work (ssh timed out), so this was neither compiled, unit-tested nor
-  looked at on an emulator. Run `scripts/remote-gradle.sh testDebugUnitTest assembleDebug assembleRelease` and the emulator pass
-  (OLED, light, font scale 1.3, long-press menu) before release.
+- Checked: `testDebugUnitTest` and `assembleDebug` pass on the build host. On a throwaway emulator against `scripts/mock-gnotes.py`
+  (50 notes, notebooks three levels deep, loose root notes) the tree collapsed, opened to three levels with guide lines, the notebook
+  long-press sheet, a restart that kept the open notebooks, and font scale 1.3 (rows stay 48 dp and nothing clips) were all looked at in OLED.
+  The app has no light theme (Adwaita is the other dark one), so "light" is the Adwaita screenshot. Not exercised on the emulator:
+  sort, collapse all and the haptic tick (the sort and flatten logic is unit-tested).

@@ -44,8 +44,8 @@ import com.erisdor.gnotes.data.TreeSort
 import com.erisdor.gnotes.model.NoteSummary
 import com.erisdor.gnotes.model.Notebook
 
-private val INDENT = 22.dp
-private val GUTTER = 12.dp
+private val TREE_INDENT = 22.dp
+private val TREE_PAD = 12.dp
 
 /** The rows of the notebook tree, then the "N files, M folders" line. */
 fun LazyListScope.notebookTreeItems(
@@ -66,7 +66,7 @@ fun LazyListScope.notebookTreeItems(
 /** Faint vertical lines, one per level above this row, under each parent's chevron. */
 private fun Modifier.guides(depth: Int, color: Color) = if (depth == 0) this else drawBehind {
     for (d in 1..depth) {
-        val x = (GUTTER + INDENT * (d - 1) + 12.dp).toPx()
+        val x = (TREE_PAD + TREE_INDENT * (d - 1) + 12.dp).toPx()
         drawLine(color, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1.dp.toPx())
     }
 }
@@ -81,7 +81,7 @@ private fun FolderRow(r: TreeRow.Folder, focused: Boolean, onClick: () -> Unit, 
             .guides(r.depth, c.border).heightIn(min = GnotesTokens.Size.touch)
             .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
             .semantics { contentDescription = name; stateDescription = if (r.expanded) "Expanded" else "Collapsed" }
-            .padding(start = GUTTER + INDENT * r.depth, end = GnotesTokens.Space.xl),
+            .padding(start = TREE_PAD + TREE_INDENT * r.depth, end = GnotesTokens.Space.xl),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(24.dp).rotate(turn), Alignment.Center) {
@@ -99,7 +99,7 @@ private fun NoteLeaf(r: TreeRow.Leaf, selected: Boolean, onClick: () -> Unit, on
         Modifier.fillMaxWidth().background(if (selected) c.accentSoft.compositeOver(c.windowBg) else Color.Transparent)
             .guides(r.depth, c.border).heightIn(min = GnotesTokens.Size.touch)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(start = GUTTER + INDENT * r.depth + 24.dp, end = GnotesTokens.Space.xl),
+            .padding(start = TREE_PAD + TREE_INDENT * r.depth + 24.dp, end = GnotesTokens.Space.xl),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(TreeLogic.displayTitle(r.note.title), Modifier.weight(1f).padding(vertical = 10.dp), color = c.fg, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
