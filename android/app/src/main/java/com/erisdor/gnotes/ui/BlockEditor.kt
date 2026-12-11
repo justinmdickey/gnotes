@@ -359,6 +359,8 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
     /** -1 or 1 while a drag is held near the top or bottom edge (the page scrolls), and where the finger is. */
     var edge by mutableIntStateOf(0)
     var lastPt = Offset.Zero
+    /** Which handle a handle drag holds (true = start), or null for a long-press drag; the edge scroll re-applies it. */
+    var handleAnchor: Boolean? = null
     private var word: Triple<Long, Int, Int>? = null
 
     /** The selection in document order, as positions in the block list; null when there is none. */
@@ -490,13 +492,15 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
         val w = word ?: return
         val h = hit(p) ?: return
         updateEdge(p)
+        // The finger still on the pressed word (a held press jitters a little): the whole word stays selected, as on a native field.
+        if (h.e.id == w.first && h.vis in w.second..w.third) { xsel = XSel(w.first, w.second, w.first, w.third); return }
         val (pi, po) = pos(h.e.id, h.vis); val (wi, wo) = pos(w.first, w.second)
         val front = pi < wi || (pi == wi && po < wo)
         xsel = if (front) XSel(w.first, w.third, h.e.id, h.vis) else XSel(w.first, w.second, h.e.id, h.vis)
     }
 
     fun endDrag() {
-        dragging = false; edge = 0; word = null
+        dragging = false; edge = 0; word = null; handleAnchor = null
         if (range() == null) xsel = null
     }
 
@@ -504,7 +508,7 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
     fun moveEnd(anchor: Boolean, p: Offset) {
         val x = xsel ?: return
         val h = hit(p) ?: return
-        dragging = true
+        dragging = true; handleAnchor = anchor
         updateEdge(p)
         xsel = if (anchor) XSel(h.e.id, h.vis, x.fId, x.fOff) else XSel(x.aId, x.aOff, h.e.id, h.vis)
     }
@@ -681,7 +685,7 @@ internal fun BlockEditorView(
     LaunchedEffect(state.isScrollInProgress) { if (state.isScrollInProgress) ed.linkPop = null }
     LaunchedEffect(ed.edge) {
         // A drag held near the top or bottom edge keeps scrolling, and the selection keeps following the finger.
-        while (ed.edge != 0) { state.scrollBy(14f * ed.edge); ed.dragTo(ed.lastPt); withFrameNanos { } }
+        while (ed.edge != 0) { state.scrollBy(14f * ed.edge); ed.handleAnchor?.let { ed.moveEnd(it, ed.lastPt) } ?: ed.dragTo(ed.lastPt); withFrameNanos { } }
     }
 }
 

@@ -181,7 +181,23 @@ private fun Handle(at: Offset, lineH: Float, start: Boolean, color: androidx.com
 @Composable
 internal fun LinkPopup(ed: BlockEditor, links: MdLinkHandler) {
     val lp = ed.linkPop ?: return
-    Popup(offset = IntOffset(lp.at.x.roundToInt(), lp.at.y.roundToInt() + 36), onDismissRequest = { ed.linkPop = null }) {
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    val margin = with(d) { 16.dp.roundToPx() }; val gap = with(d) { 24.dp.roundToPx() }; val clearHandle = with(d) { 48.dp.roundToPx() }
+    // Centred on the tap, kept 16dp inside the window, above the tapped line (below it, clear of the caret handle, when there is no room), never on the word.
+    val pos = remember(lp, margin, gap, clearHandle) {
+        object : androidx.compose.ui.window.PopupPositionProvider {
+            override fun calculatePosition(anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize, layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize): IntOffset {
+                val tx = anchorBounds.left + lp.at.x.roundToInt(); val ty = anchorBounds.top + lp.at.y.roundToInt()
+                val x = (tx - popupContentSize.width / 2).coerceIn(margin, maxOf(margin, windowSize.width - popupContentSize.width - margin))
+                // Above the line by preference: the caret's own handle hangs just under it and would swallow taps on the buttons.
+                val above = ty - gap - popupContentSize.height
+                val below = ty + gap + clearHandle
+                val y = if (above >= maxOf(margin, anchorBounds.top)) above else below
+                return IntOffset(x, y)
+            }
+        }
+    }
+    Popup(popupPositionProvider = pos, onDismissRequest = { ed.linkPop = null }) {
         Surface(shape = RoundedCornerShape(12.dp), shadowElevation = 6.dp, color = Gnotes.colors.cardBg) {
             Row {
                 TextButton(onClick = { ed.linkPop = null; links.open(lp.kind, lp.target) }) { Text("Open") }
