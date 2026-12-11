@@ -71,6 +71,8 @@ class NoteEditor(
     private val saveProps: suspend (id: String, props: Map<String, JsonElement>) -> Note = { _, _ -> throw GnotesException("Properties aren't available here") },
     /** Set for a note that doesn't exist on the server yet: the editor opens empty at once and this runs in the background. */
     private val create: (suspend () -> Note)? = null,
+    /** Told when typing starts or stops waiting on a save that keeps failing (feeds the offline line). */
+    private val onWaiting: (Boolean) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(EditorState(id = noteId))
     private var noteId = noteId
@@ -100,10 +102,10 @@ class NoteEditor(
                     while (!created) {
                         try { ensureCreated() } catch (e: GnotesException) {
                             if (e.unauthorized || e.status == 401) { _state.update { it.copy(saveBlocked = SaveBlock.SignedOut) }; return@withContext }
-                            _state.update { it.copy(saveFailed = true) }; delay(retryMs)
+                            _state.update { it.copy(saveFailed = true) }; report(); delay(retryMs)
                         }
                     }
-                    _state.update { it.copy(saveFailed = false) }
+                    _state.update { it.copy(saveFailed = false) }; report()
                     if (_state.value.dirty) schedule(0)
                 }
             }
@@ -201,9 +203,19 @@ class NoteEditor(
         }
     }
 
+    private var lastWaiting = false
+    private fun report() {
+        val w = _state.value.let { it.dirty && it.saveFailed }
+        if (w != lastWaiting) { lastWaiting = w; onWaiting(w) }
+    }
+
     private suspend fun saveNow() = lock.withLock {
         val sent = _state.value
         if (!sent.dirty || !created) return
+        try { saveOnce(sent) } finally { report() }
+    }
+
+    private suspend fun saveOnce(sent: EditorState) {
         try {
             val n = save(noteId, sent.text, version)
             version = n.version

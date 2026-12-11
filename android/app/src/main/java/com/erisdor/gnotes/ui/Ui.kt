@@ -1,6 +1,12 @@
 package com.erisdor.gnotes.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -51,15 +57,40 @@ fun EmptyState(title: String, body: String = "", icon: ImageVector = NoteIcon, a
     }
 }
 
-/** The 48 dp bar at the top of every screen: back (when there is somewhere to go), a title, at most two icon buttons. No divider, no subtitle. */
+/** What the slim line under the header says right now (null = hide it) and what tapping it does. Provided by the signed-in host. */
+class SyncUi(val text: String?, val retry: () -> Unit)
+val LocalSync = compositionLocalOf { SyncUi(null) {} }
+
+/** The web's offline strip: one quiet 24 dp line under the header while the device is offline or the server is out of reach. Tap to try again. */
 @Composable
-fun AppHeader(title: String?, onBack: (() -> Unit)? = null, content: @Composable RowScope.() -> Unit = {}, actions: @Composable RowScope.() -> Unit = {}) {
+fun SyncLine() {
+    val sync = LocalSync.current
+    var last by remember { mutableStateOf("") }
+    if (sync.text != null) last = sync.text
+    AnimatedVisibility(sync.text != null, enter = expandVertically(), exit = shrinkVertically()) {
+        Row(
+            Modifier.fillMaxWidth().background(Gnotes.colors.raised).clickable(onClick = sync.retry).height(24.dp).padding(horizontal = 16.dp)
+                .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite; contentDescription = last },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            GIconView("offline", tint = Gnotes.colors.dimFg, size = 14)
+            Text(last, color = Gnotes.colors.dimFg, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** The 48 dp bar at the top of every screen: back (when there is somewhere to go), a title, at most two icon buttons. No divider, no subtitle. The offline line sits under it unless [sync] is off. */
+@Composable
+fun AppHeader(title: String?, onBack: (() -> Unit)? = null, sync: Boolean = true, content: @Composable RowScope.() -> Unit = {}, actions: @Composable RowScope.() -> Unit = {}) {
+  Column {
     Row(Modifier.fillMaxWidth().height(48.dp).background(Gnotes.colors.headerbarBg).padding(start = if (onBack != null) 0.dp else 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) IconButton(onClick = onBack, Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
         if (title != null) Text(title, Modifier.weight(1f).padding(start = if (onBack != null) 0.dp else 0.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         content()
         actions()
     }
+    if (sync) SyncLine()
+  }
 }
 
 /** A header icon button: 48 dp touch target, secondary colour. */

@@ -24,6 +24,8 @@ class TreeRepository(
     private val app: AppApi,
     private val session: () -> Session?,
     private val onUnauthorized: () -> Unit,
+    /** Told after each call whether the server could be reached (false only for a failed connection or a gateway error). */
+    private val onReach: (Boolean) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(TreeState())
     val state: StateFlow<TreeState> = _state
@@ -91,8 +93,9 @@ class TreeRepository(
     private suspend fun <T> guarded(block: suspend (Session) -> T): T {
         val s = session() ?: throw GnotesException("You were signed out. Sign in again.", unauthorized = true)
         try {
-            return block(s)
+            return block(s).also { onReach(true) }
         } catch (e: GnotesException) {
+            onReach(!SyncMonitor.isUnreachable(e))
             if (e.unauthorized) onUnauthorized()
             throw e
         }

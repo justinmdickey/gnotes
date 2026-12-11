@@ -8,5 +8,6 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         com.erisdor.gnotes.ui.Shortcuts.publish(this)
+        container.network.start()
     }
 }

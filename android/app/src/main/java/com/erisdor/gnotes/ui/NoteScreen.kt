@@ -172,6 +172,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
         contentWindowInsets = WindowInsets(0),
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
+          Column {
             TopAppBar(
                 windowInsets = WindowInsets(0),
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Gnotes.colors.headerbarBg),
@@ -232,6 +233,8 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                 },
             )
             HorizontalDivider(color = Gnotes.colors.border)
+            SyncLine()
+          }
         },
     ) { pad ->
         BoxWithConstraints(Modifier.padding(pad).fillMaxSize()) {

@@ -56,6 +56,7 @@ fun AskScreen(container: AppContainer, selectedNote: String?, account: @Composab
                 HorizontalDivider(color = Gnotes.colors.border)
             }
         }
+        SyncLine()
         if (turns.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(Modifier.padding(GnotesTokens.Space.xl3), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(GnotesTokens.Space.md)) {

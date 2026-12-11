@@ -72,6 +72,7 @@ fun SearchScreen(container: AppContainer, selectedNote: String? = null, asTab: B
             SearchField(query, { query = it }, "Search", Modifier.weight(1f), focus)
             if (asTab) Box(Modifier.padding(start = 4.dp)) { account() }
         }
+        if (asTab) SyncLine()
         Box(Modifier.fillMaxSize()) {
             when {
                 !SearchLogic.worthSearching(query) -> {}
