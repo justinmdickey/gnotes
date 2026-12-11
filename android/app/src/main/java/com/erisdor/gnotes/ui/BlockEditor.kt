@@ -9,10 +9,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -61,6 +63,20 @@ import com.erisdor.gnotes.data.BKind
 import com.erisdor.gnotes.data.BlockDoc
 import com.erisdor.gnotes.data.BlockOp
 import com.erisdor.gnotes.data.Blk
+import com.erisdor.gnotes.data.CrossSel
+import com.erisdor.gnotes.data.SelPos
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.unit.Density
 import com.erisdor.gnotes.data.Edit
 import com.erisdor.gnotes.data.MdBlock
 import com.erisdor.gnotes.data.Marks
@@ -101,6 +117,23 @@ internal class EBlock(blk: Blk) {
     private var baseMd: String = blk.body
     val id get() = blk.id
     val styled get() = field != null && blk.kind != BKind.Code
+
+    /** Where the field sits on screen and how its text is laid out: what the cross-block selection needs to hit-test and to place its handles. */
+    var coords: LayoutCoordinates? = null
+    var layoutOf: (() -> TextLayoutResult?)? = null
+    var density: Density? = null
+    fun layout(): TextLayoutResult? = layoutOf?.invoke()
+
+    private fun model(due: (String) -> String): RichText.Model? {
+        if (!styled) return null
+        val v = vis()
+        if (v.isEmpty()) return null
+        val m = RichText.inlineModel(v.map { if (it == '*' || it == '_' || it == '~' || it == '`') 'a' else it }.joinToString(""), due)
+        return if (m.segs.any { it.kind != RichText.SegKind.Copy }) m else null
+    }
+    /** A visible offset as the field draws it (dates and links are shown shorter or longer than they are written), without the marker. */
+    fun toDisplay(v: Int, due: (String) -> String): Int = model(due)?.toDisplay(v) ?: v
+    fun toVis(d: Int, due: (String) -> String): Int = (model(due)?.toOriginal(d) ?: d).coerceIn(0, vis().length)
 
     /** The visible text (no marker). */
     fun vis(): String {
@@ -177,8 +210,11 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
         val d = BlockDoc.parse(initial)
         tail = d.tail
         items.addAll(d.blocks.map { EBlock(it).also(::attachTable) })
-        val (i, pos) = d.locate(focusOffset.coerceIn(0, initial.length))
-        textNear(d, i, pos)?.let { (id, p) -> focus(id, p) }
+        // A note opens without a caret (and so without the keyboard): the keyboard comes up when you tap into the text.
+        if (focusOffset >= 0) {
+            val (i, pos) = d.locate(focusOffset.coerceIn(0, initial.length))
+            textNear(d, i, pos)?.let { (id, p) -> focus(id, p) }
+        }
     }
 
     private fun textNear(d: BlockDoc, i: Int, pos: Int): Pair<Long, Int>? {
@@ -283,13 +319,205 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
     /** Set when a tap lands on a link: the screen then shows the link sheet. */
     var linkRequest by mutableStateOf(false)
 
-    /** A tap on [e]: when the caret ends up in a link, ask for its sheet. */
-    fun tapped(e: EBlock) {
+    /** What a tap on a link offers, and where (in the editor's own coordinates). [url] null: a wiki link or tag, which can only be opened. */
+    class LinkPop(val kind: com.erisdor.gnotes.data.MdInline.Kind, val target: String, val editable: Boolean, val at: Offset)
+    var linkPop by mutableStateOf<LinkPop?>(null)
+
+    /** A tap on [e] at [root] (window coordinates): the caret goes there as usual; when it lands in a link, a wiki link or a tag, a small popup offers Open (and Edit for a link). */
+    fun tapped(e: EBlock, root: Offset) {
         scope.launch {
             yield(); yield()
             val v = e.vsel()
-            if (e.styled && v.collapsed && Marks.linkAt(Styled(e.vis(), e.runs), v.start) != null) { focusedId = e.id; linkRequest = true }
+            if (!e.styled || !v.collapsed) return@launch
+            val link = Marks.linkAt(Styled(e.vis(), e.runs), v.start)
+            if (link != null) { focusedId = e.id; linkPop = LinkPop(com.erisdor.gnotes.data.MdInline.Kind.Link, link.url, true, root - origin); return@launch }
+            val c = caret()
+            when (val t = com.erisdor.gnotes.data.MarkdownEdit.targetAt(markdown(), c.first)) {
+                is com.erisdor.gnotes.data.MarkdownEdit.Target.Wiki -> linkPop = LinkPop(com.erisdor.gnotes.data.MdInline.Kind.Wiki, t.title, false, root - origin)
+                is com.erisdor.gnotes.data.MarkdownEdit.Target.Tag -> linkPop = LinkPop(com.erisdor.gnotes.data.MdInline.Kind.Tag, t.tag, false, root - origin)
+                is com.erisdor.gnotes.data.MarkdownEdit.Target.Url -> linkPop = LinkPop(com.erisdor.gnotes.data.MdInline.Kind.Link, t.url, false, root - origin)
+                null -> {}
+            }
         }
+    }
+
+    // ---- selection across blocks ------------------------------------------------------------------------------------------------------
+
+    /**
+     * The selection, wherever it is: from [aId]/[aOff] (where it began) to [fId]/[fOff] (the end that moves), in visible offsets. Every selection
+     * lives here, not in a field: a field's own selection is handed over at once (see [fromField]) because a field cannot reach past its own text.
+     */
+    class XSel(val aId: Long, val aOff: Int, val fId: Long, val fOff: Int)
+    var xsel by mutableStateOf<XSel?>(null)
+    /** True while a finger is selecting or dragging a handle: the toolbar waits and the fields' own selections are ignored. */
+    var dragging by mutableStateOf(false)
+    var due: (String) -> String = { it }
+    /** Window position of the editor's top left, its height, and how close to an edge a drag starts to scroll. */
+    var origin by mutableStateOf(Offset.Zero)
+    var viewH = 0f
+    var edgePx = 100f
+    /** -1 or 1 while a drag is held near the top or bottom edge (the page scrolls), and where the finger is. */
+    var edge by mutableIntStateOf(0)
+    var lastPt = Offset.Zero
+    private var word: Triple<Long, Int, Int>? = null
+
+    /** The selection in document order, as positions in the block list; null when there is none. */
+    fun range(): Pair<SelPos, SelPos>? {
+        val x = xsel ?: return null
+        val ia = items.indexOfFirst { it.id == x.aId }; val ib = items.indexOfFirst { it.id == x.fId }
+        if (ia < 0 || ib < 0) return null
+        val a = SelPos(ia, x.aOff.coerceIn(0, items[ia].vis().length)); val b = SelPos(ib, x.fOff.coerceIn(0, items[ib].vis().length))
+        return if (a == b) null else CrossSel.order(a, b)
+    }
+
+    /** The part of the selection inside [e], in its visible offsets. */
+    fun rangeIn(e: EBlock): IntRange? {
+        val (a, b) = range() ?: return null
+        val i = items.indexOf(e)
+        if (i < a.block || i > b.block) return null
+        val n = e.vis().length
+        val s = if (i == a.block) a.off else 0
+        val z = if (i == b.block) b.off else n
+        return if (z > s) s until z else null
+    }
+
+    fun clearSel() { xsel = null; dragging = false; edge = 0 }
+
+    private fun setSel(a: SelPos, b: SelPos) {
+        xsel = if (a == b) null else XSel(items[a.block].id, a.off, items[b.block].id, b.off)
+    }
+
+    fun selectAll() {
+        val (a, b) = CrossSel.all(doc()) ?: return
+        setSel(a, b)
+    }
+
+    /** A field's own selection became non-empty (long press, double tap, the keyboard): it becomes the editor's, and the field keeps just a caret. */
+    fun fromField(e: EBlock, s: TextRange) {
+        val n = e.vis().length
+        xsel = XSel(e.id, (s.start - 1).coerceIn(0, n), e.id, (s.end - 1).coerceIn(0, n))
+        e.field?.edit { selection = TextRange(s.max) }
+    }
+
+    fun clip(): String? { val (a, b) = range() ?: return null; return CrossSel.clip(doc(), a, b) }
+
+    /** Replaces the selection with [ins] (nothing: delete). One undo step. */
+    fun replaceSel(ins: String) {
+        val (a, b) = range() ?: return
+        val op = CrossSel.replace(doc(), a, b, ins) ?: return
+        xsel = null
+        pend = null
+        apply(op)
+    }
+
+    /** Bold, italic, strike or code over everything selected. */
+    fun toggleSel(kind: RichText.Kind) {
+        val (a, b) = range() ?: return
+        val d = CrossSel.toggle(doc(), a, b, kind)
+        structural = true
+        for ((i, blk) in d.blocks.withIndex()) {
+            val e = items[i]
+            if (e.field != null && e.styled && blk.body != e.body()) e.runs = Styles.parse(blk.body).runs
+        }
+    }
+
+    fun selCovers(kind: RichText.Kind): Boolean { val (a, b) = range() ?: return false; return CrossSel.covers(doc(), a, b, kind) }
+
+    /** Handle positions (editor coordinates), set by the overlay, so a tap on one is not taken for a tap elsewhere. */
+    var handlePoints: List<Offset> = emptyList()
+    fun nearHandle(p: Offset) = handlePoints.any { (it - p).getDistance() < edgePx * 0.7f }
+
+    /** Whether the end the selection began at comes first in the note. */
+    fun anchorFirst(): Boolean {
+        val x = xsel ?: return true
+        val ia = items.indexOfFirst { it.id == x.aId }; val ib = items.indexOfFirst { it.id == x.fId }
+        return ia < ib || (ia == ib && x.aOff <= x.fOff)
+    }
+
+    var context: android.content.Context? = null
+    fun putClip(t: String) {
+        val c = context ?: return
+        c.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newPlainText("note", t))
+    }
+    fun getClip(): String? {
+        val c = context ?: return null
+        val clip = c.getSystemService(android.content.ClipboardManager::class.java)?.primaryClip ?: return null
+        return if (clip.itemCount > 0) clip.getItemAt(0).coerceToText(c)?.toString()?.takeIf { it.isNotEmpty() } else null
+    }
+
+    private class Hit(val e: EBlock, val vis: Int, val word: IntRange)
+
+    /** The text position under [p] (editor coordinates): the nearest text block vertically, and the character in it. */
+    private fun hit(p: Offset): Hit? {
+        val root = p + origin
+        var best: EBlock? = null; var bd = Float.MAX_VALUE
+        for (e in items) {
+            val c = e.coords ?: continue
+            if (e.field == null || !c.isAttached || e.layout() == null) continue
+            val top = c.positionInRoot().y; val bot = top + c.size.height
+            val d = if (root.y < top) top - root.y else if (root.y > bot) root.y - bot else 0f
+            if (d < bd) { bd = d; best = e }
+        }
+        val e = best ?: return null
+        val lay = e.layout() ?: return null
+        val local = root - e.coords!!.positionInRoot()
+        val disp = lay.getOffsetForPosition(local).coerceIn(1, maxOf(1, lay.layoutInput.text.length))
+        val w = lay.getWordBoundary(disp.coerceAtMost(maxOf(0, lay.layoutInput.text.length - 1)))
+        val v = e.toVis(disp - 1, due)
+        val ws = e.toVis((w.start - 1).coerceAtLeast(0), due); val we = e.toVis((w.end - 1).coerceAtLeast(0), due)
+        return Hit(e, v, ws..maxOf(ws, we))
+    }
+
+    private fun pos(id: Long, off: Int): Pair<Int, Int> = items.indexOfFirst { it.id == id } to off
+
+    private fun updateEdge(p: Offset) {
+        lastPt = p
+        edge = if (p.y < edgePx) -1 else if (p.y > viewH - edgePx) 1 else 0
+    }
+
+    /** A long press at [p]: the word under it is selected and the finger can now drag to widen it, over as many blocks as it likes. */
+    fun beginDrag(p: Offset): Boolean {
+        val h = hit(p) ?: return false
+        dragging = true
+        word = Triple(h.e.id, h.word.first, h.word.last)
+        xsel = XSel(h.e.id, h.word.first, h.e.id, h.word.last)
+        h.e.field?.edit { selection = TextRange(1 + h.word.last) }
+        updateEdge(p)
+        return true
+    }
+
+    fun dragTo(p: Offset) {
+        val w = word ?: return
+        val h = hit(p) ?: return
+        updateEdge(p)
+        val (pi, po) = pos(h.e.id, h.vis); val (wi, wo) = pos(w.first, w.second)
+        val front = pi < wi || (pi == wi && po < wo)
+        xsel = if (front) XSel(w.first, w.third, h.e.id, h.vis) else XSel(w.first, w.second, h.e.id, h.vis)
+    }
+
+    fun endDrag() {
+        dragging = false; edge = 0; word = null
+        if (range() == null) xsel = null
+    }
+
+    /** A handle dragged to [p]: [anchor] says which end of the selection it is. */
+    fun moveEnd(anchor: Boolean, p: Offset) {
+        val x = xsel ?: return
+        val h = hit(p) ?: return
+        dragging = true
+        updateEdge(p)
+        xsel = if (anchor) XSel(h.e.id, h.vis, x.fId, x.fOff) else XSel(x.aId, x.aOff, h.e.id, h.vis)
+    }
+
+    /** Where a selection end is on screen, in editor coordinates: the bottom left of its character, and the line height. Null while its block is off screen. */
+    fun pointOf(id: Long, off: Int): Pair<Offset, Float>? {
+        val e = items.firstOrNull { it.id == id } ?: return null
+        val c = e.coords ?: return null
+        val lay = e.layout() ?: return null
+        if (!c.isAttached || e.field == null) return null
+        val d = (e.toDisplay(off.coerceIn(0, e.vis().length), due) + 1).coerceIn(0, lay.layoutInput.text.length)
+        val r = lay.getCursorRect(d)
+        return (c.positionInRoot() + r.bottomLeft - origin) to r.height
     }
 
     private fun pendFor(e: EBlock, caret: Int) = pend?.takeIf { it.id == e.id && it.at == caret }?.kinds
@@ -299,6 +527,7 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
      * what is typed next, or disarms it again (also inside styled text, where it ends the style at the caret).
      */
     fun toggleInline(mark: String) {
+        if (xsel != null) { toggleSel(Marks.kindOf(mark)); return }
         val e = focused() ?: return
         e.table?.let { it.toggle(Marks.kindOf(mark)); return }
         if (!e.styled) return
@@ -327,6 +556,7 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
 
     /** Inline styles that apply to the next typed character (or to the whole selection), for the bar's accent colours. */
     fun marks(): Set<RichText.Kind> {
+        if (xsel != null) return Marks.KINDS.filter { selCovers(it) }.toSet()
         val e = focused() ?: return emptySet()
         e.table?.let { return it.marks() }
         if (!e.styled) return emptySet()
@@ -401,7 +631,7 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
 
 private val QUIET = MutableInteractionSource()
 
-/** The page in edit mode: the same list, gutters, gaps and block drawings as the reading view, with a text field where the reading view has text. */
+/** The page: the same list, gutters, gaps and block drawings as the reading view, with a text field where the reading view has text. */
 @Composable
 internal fun BlockEditorView(
     ed: BlockEditor, state: LazyListState, modifier: Modifier, links: MdLinkHandler, due: (String) -> String,
@@ -409,24 +639,37 @@ internal fun BlockEditorView(
 ) {
     val p = palette()
     val solo = ed.items.size == 1
-    LazyColumn(
-        modifier.onPreviewKeyEvent { ev ->
-            if (ev.type == KeyEventType.KeyDown && ev.isCtrlPressed && ev.key == Key.Z) { if (ev.isShiftPressed) ed.redo() else ed.undo(); true }
-            else if (ev.type == KeyEventType.KeyDown && ev.isCtrlPressed && ev.key == Key.Y) { ed.redo(); true }
-            else false
-        },
-        state = state, contentPadding = PaddingValues(top = GnotesTokens.Space.lg), horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (header != null) item(key = "header") { Box(Modifier.widthIn(max = GnotesTokens.Markdown.measure).fillMaxWidth().padding(horizontal = GUTTER)) { header() } }
-        itemsIndexed(ed.items, key = { _, e -> e.id }) { i, eb ->
-            val b = eb.blk
-            Box(Modifier.widthIn(max = GnotesTokens.Markdown.measure).fillMaxWidth().padding(start = GUTTER, end = GUTTER, top = gapFor(ed.items.getOrNull(i - 1)?.blk?.kind, b.kind, b.level))) {
-                EBlockView(eb, ed, p, links, due, embed, placeholder = solo && b.kind == BKind.Paragraph)
+    val density = LocalDensity.current
+    ed.due = due
+    ed.edgePx = with(density) { 72.dp.toPx() }
+    val base = LocalTextToolbar.current
+    val toolbar = remember(base, ed) { EditorToolbar(base, ed) }
+    val colors = LocalTextSelectionColors.current
+    val handles = remember(colors) { TextSelectionColors(handleColor = Color.Transparent, backgroundColor = colors.backgroundColor) }
+    CompositionLocalProvider(LocalTextToolbar provides toolbar, LocalTextSelectionColors provides handles) {
+        Box(
+            modifier.onGloballyPositioned { ed.origin = it.positionInRoot(); ed.viewH = it.size.height.toFloat() }
+                .pointerInput(ed) { selectionGestures(ed, state) }
+                .onPreviewKeyEvent { ev -> editorKey(ed, ev) },
+        ) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                state = state, contentPadding = PaddingValues(top = GnotesTokens.Space.lg), horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (header != null) item(key = "header") { Box(Modifier.widthIn(max = GnotesTokens.Markdown.measure).fillMaxWidth().padding(horizontal = GUTTER)) { header() } }
+                itemsIndexed(ed.items, key = { _, e -> e.id }) { i, eb ->
+                    val b = eb.blk
+                    Box(Modifier.widthIn(max = GnotesTokens.Markdown.measure).fillMaxWidth().padding(start = GUTTER, end = GUTTER, top = gapFor(ed.items.getOrNull(i - 1)?.blk?.kind, b.kind, b.level))) {
+                        EBlockView(eb, ed, p, links, due, embed, placeholder = solo && b.kind == BKind.Paragraph)
+                    }
+                }
+                if (footer != null) item(key = "footer") { Box(Modifier.widthIn(max = GnotesTokens.Markdown.measure).fillMaxWidth().padding(horizontal = GUTTER, vertical = GnotesTokens.Space.xl)) { footer() } }
+                // The room under the last block (the reading view's bottom padding): a tap here puts the caret at the end.
+                item(key = "tail") { Box(Modifier.fillMaxWidth().height(112.dp).clickable(QUIET, indication = null) { ed.tapBelow() }) }
             }
+            SelectionOverlay(ed, state, toolbar)
+            LinkPopup(ed, links)
         }
-        if (footer != null) item(key = "footer") { Box(Modifier.widthIn(max = GnotesTokens.Markdown.measure).fillMaxWidth().padding(horizontal = GUTTER, vertical = GnotesTokens.Space.xl)) { footer() } }
-        // The room under the last block (the reading view's bottom padding): a tap here puts the caret at the end.
-        item(key = "tail") { Box(Modifier.fillMaxWidth().height(112.dp).clickable(QUIET, indication = null) { ed.tapBelow() }) }
     }
     val req = ed.focusReq
     val shift = if (header != null) 1 else 0
@@ -434,6 +677,11 @@ internal fun BlockEditorView(
         val r = req ?: return@LaunchedEffect
         val i = ed.items.indexOfFirst { it.id == r.id }
         if (i >= 0 && state.layoutInfo.visibleItemsInfo.none { it.index == i + shift }) state.scrollToItem(i + shift)
+    }
+    LaunchedEffect(state.isScrollInProgress) { if (state.isScrollInProgress) ed.linkPop = null }
+    LaunchedEffect(ed.edge) {
+        // A drag held near the top or bottom edge keeps scrolling, and the selection keeps following the finger.
+        while (ed.edge != 0) { state.scrollBy(14f * ed.edge); ed.dragTo(ed.lastPt); withFrameNanos { } }
     }
 }
 
@@ -473,7 +721,9 @@ private fun BlockField(
     val field = eb.field ?: return
     val fr = focus ?: remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val output = remember(p.c, due, code, eb) { if (code) null else InlineOutput(eb, p, due) }
+    val selBg = LocalTextSelectionColors.current.backgroundColor
+    eb.density = LocalDensity.current
+    val output = remember(p.c, due, code, eb, selBg) { if (code) HighlightOutput(eb, ed, selBg) else InlineOutput(eb, ed, p, due, selBg) }
     val filter = remember(eb) { EditFilter(eb, ed) }
     val req = ed.focusReq
     LaunchedEffect(req?.serial) {
@@ -490,7 +740,9 @@ private fun BlockField(
     // The caret never sits in front of the marker; armed styles lapse when it moves.
     LaunchedEffect(field) {
         snapshotFlow { field.selection }.collect { s ->
-            if (s.min < 1 && field.text.isNotEmpty()) field.edit { selection = TextRange(maxOf(1, s.start), maxOf(1, s.end)) } else ed.selectionMoved(eb)
+            if (s.min < 1 && field.text.isNotEmpty()) field.edit { selection = TextRange(maxOf(1, s.start), maxOf(1, s.end)) }
+            else if (!s.collapsed) { if (ed.dragging) field.edit { selection = TextRange(s.max) } else ed.fromField(eb, s) }
+            else ed.selectionMoved(eb)
         }
     }
     val text = style.copy(color = color)
@@ -500,14 +752,18 @@ private fun BlockField(
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val up = waitForUpOrCancellation(PointerEventPass.Initial)
-                if (up != null && (up.position - down.position).getDistance() < viewConfiguration.touchSlop && up.uptimeMillis - down.uptimeMillis < 300) ed.tapped(eb)
+                if (up != null && (up.position - down.position).getDistance() < viewConfiguration.touchSlop && up.uptimeMillis - down.uptimeMillis < 300) {
+                    eb.coords?.let { ed.tapped(eb, it.positionInRoot() + up.position) }
+                }
             }
-        }.onFocusChanged { if (it.isFocused) ed.focusedId = eb.id }.onPreviewKeyEvent { ev ->
-            if (ev.type == KeyEventType.KeyDown && ev.key == Key.Backspace && !ev.isCtrlPressed && field.selection.collapsed && field.selection.start <= 1) { ed.backspace(eb); true } else false
+        }.onGloballyPositioned { eb.coords = it }.onFocusChanged { if (it.isFocused) ed.focusedId = eb.id }.onPreviewKeyEvent { ev ->
+            if (ed.xsel != null && ev.type == KeyEventType.KeyDown && (ev.key == Key.Backspace || ev.key == Key.Delete) && !ev.isCtrlPressed) { ed.replaceSel(""); true }
+            else if (ev.type == KeyEventType.KeyDown && ev.key == Key.Backspace && !ev.isCtrlPressed && field.selection.collapsed && field.selection.start <= 1) { ed.backspace(eb); true } else false
         },
         textStyle = text,
         cursorBrush = SolidColor(Gnotes.colors.accentBg),
         lineLimits = TextFieldLineLimits.MultiLine(),
+        onTextLayout = { eb.layoutOf = it },
         keyboardOptions = KeyboardOptions(capitalization = if (code) KeyboardCapitalization.None else KeyboardCapitalization.Sentences),
         inputTransformation = filter,
         outputTransformation = output,
@@ -523,6 +779,15 @@ private class EditFilter(val eb: EBlock, val ed: BlockEditor) : InputTransformat
         if (changes.changeCount == 0) { clamp(); return }
         val before = originalText
         var cur = asCharSequence()
+        if (ed.xsel != null) {
+            // Typing, pasting or deleting while text is selected replaces the selection, however many blocks it covers.
+            val oldV = if (before.isNotEmpty() && before[0] == SENT) before.substring(1) else before.toString()
+            val ins = if (cur.isNotEmpty() && cur[0] == SENT) Marks.locate(oldV, cur.substring(1), (originalSelection.min - 1).coerceIn(0, oldV.length), (originalSelection.max - 1).coerceIn(0, oldV.length)).ins else ""
+            revertAllChanges()
+            ed.scope.launch { ed.replaceSel(ins) }
+            return
+        }
+        ed.linkPop = null
         if (cur.isEmpty() || cur[0] != SENT) {
             val o = originalSelection
             // Backspace at the very start took the marker: join with the block above instead.
@@ -590,7 +855,7 @@ private class EditFilter(val eb: EBlock, val ed: BlockEditor) : InputTransformat
 }
 
 /** Draws a block's runs (and its wiki links, dates, tags, attachments, which stay written in the text) with the reading view's looks. */
-private class InlineOutput(val eb: EBlock, val p: MdPalette, val due: (String) -> String) : OutputTransformation {
+private class InlineOutput(val eb: EBlock, val ed: BlockEditor, val p: MdPalette, val due: (String) -> String, val selBg: Color) : OutputTransformation {
     private fun marker(c: Char) = c == '*' || c == '_' || c == '~' || c == '`'
 
     override fun TextFieldBuffer.transformOutput() {
@@ -618,6 +883,11 @@ private class InlineOutput(val eb: EBlock, val p: MdPalette, val due: (String) -
             val z = if (moved) m.toDisplay(r.end) else r.end
             if (z > a && z <= dlen) addStyle(st, a + 1, z + 1)
         }
+        ed.rangeIn(eb)?.let { r ->
+            val a = if (moved) m.toDisplay(r.first) else r.first
+            val z = if (moved) m.toDisplay(r.last + 1) else r.last + 1
+            if (z > a && z <= dlen) addStyle(SpanStyle(background = selBg), a + 1, z + 1)
+        }
     }
 
     private fun runStyle(r: Run): SpanStyle? = when (r.kind) {
@@ -634,5 +904,13 @@ private class InlineOutput(val eb: EBlock, val p: MdPalette, val due: (String) -
         RichText.Kind.Tag -> p.s.tag
         RichText.Kind.Due -> TasksLogic.writtenLabel(s.target, p.today).tone.let { p.s.due.copy(color = p.s.dueInk(it), background = p.s.dueWash(it)) }
         else -> null
+    }
+}
+
+/** The selection's colour on a block that has no inline model (code). */
+private class HighlightOutput(val eb: EBlock, val ed: BlockEditor, val selBg: Color) : OutputTransformation {
+    override fun TextFieldBuffer.transformOutput() {
+        val r = ed.rangeIn(eb) ?: return
+        if (r.last + 2 <= length) addStyle(SpanStyle(background = selBg), r.first + 1, r.last + 2)
     }
 }
