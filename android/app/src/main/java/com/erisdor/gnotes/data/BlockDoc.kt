@@ -274,6 +274,105 @@ data class BlockDoc(val blocks: List<Blk>, val tail: String = "") {
         return if (b.kind != BKind.Table) this else with(idx, b.copy(body = src))
     }
 
+    /**
+     * Where the group that moves with block [idx] ends (exclusive): the block itself and, for a list line, the lines nested deeper right under it,
+     * so a list item is dragged with its sub-items.
+     */
+    fun groupEnd(idx: Int): Int {
+        val b = blocks[idx]
+        var e = idx + 1
+        if (b.kind.isItem) while (e < blocks.size && blocks[e].kind.isItem && blocks[e].depth > b.depth) e++
+        return e
+    }
+
+    /**
+     * Moves block [idx] (with its group, see [groupEnd]) in front of the block that is at [before] now (`blocks.size` = to the very end). Every
+     * block keeps its own text byte for byte; only the blank lines at the three places that changed neighbours are repaired so the Markdown still
+     * reads as the same blocks (a list line gets a single newline to its list, anything else a blank line), a list line that lands somewhere it
+     * cannot be as deep as it was is brought up to the depth that fits, and a numbered list that was moved into or out of is counted again.
+     * Null when nothing would change.
+     */
+    fun move(idx: Int, before: Int): BlockOp? {
+        if (idx !in blocks.indices || before !in 0..blocks.size) return null
+        val end = groupEnd(idx)
+        if (before in idx..end) return null
+        val group = blocks.subList(idx, end).toMutableList()
+        val rest = (blocks.subList(0, idx) + blocks.subList(end, blocks.size)).toMutableList()
+        // The seam the group leaves: the block after it now follows the block before it.
+        val removedNumbered = group[0].kind == BKind.Number
+        if (idx < rest.size) {
+            val y = rest[idx]
+            val sep = if (idx == 0) group[0].sep else if (newlines(group[0].sep) > newlines(y.sep)) group[0].sep else y.sep
+            rest[idx] = y.copy(sep = if (idx == 0) sep else fit(sep, rest[idx - 1], y))
+        }
+        val at = if (before > idx) before - group.size else before
+        // The seam the group enters.
+        val p = rest.getOrNull(at - 1)
+        val q = rest.getOrNull(at)
+        group[0] = group[0].let { x ->
+            when {
+                at == 0 -> x.copy(sep = q?.sep ?: x.sep)
+                p!!.kind.isItem && x.kind.isItem -> x.copy(sep = "\n")
+                else -> x.copy(sep = fit(x.sep, p, x))
+            }
+        }
+        if (group[0].kind.isItem) {
+            val max = if (p != null && p.kind.isItem) p.depth + 1 else 0
+            val excess = group[0].depth - max
+            if (excess > 0) for (k in group.indices) group[k] = group[k].copy(head = shallower(group[k].head, excess * 2))
+        }
+        // The block that now follows the group: a list line that used to open its list now continues the moved line's list.
+        if (q != null) rest[at] = q.copy(sep = if (group.last().kind.isItem && q.kind.isItem && p?.kind?.isItem != true) "\n" else fit(if (at == 0) "" else q.sep, group.last(), q))
+        rest.addAll(at, group)
+        var doc = copy(blocks = rest)
+        if (removedNumbered || group[0].kind == BKind.Number) {
+            doc = doc.renumberRunAt(at)
+            doc = doc.renumberRunAt(if (at <= idx) idx + group.size else idx)
+        }
+        return if (doc.markdown() == markdown()) null else BlockOp(doc, -1, -1)
+    }
+
+    private fun newlines(s: String) = s.count { it == '\n' }
+
+    /** [old] when it already separates [prev] from [cur] safely, otherwise the separator that does. */
+    private fun fit(old: String, prev: Blk, cur: Blk): String {
+        if (newlines(old) >= 2) return old
+        val tight = (prev.kind.isItem && cur.kind.isItem) || prev.kind == BKind.Heading || cur.kind == BKind.Heading
+        return if (tight) (if (old == "\n") old else "\n") else "\n\n"
+    }
+
+    private fun shallower(head: String, by: Int): String {
+        var cut = 0; var n = 0
+        while (cut < head.length && n < by && (head[cut] == ' ' || head[cut] == '\t')) { n += if (head[cut] == '\t') 2 else 1; cut++ }
+        return head.substring(cut)
+    }
+
+    /** Numbers the run of numbered lines (same depth, nested lines allowed between) that block [at] belongs to, one after the other from its first. */
+    private fun renumberRunAt(at: Int): BlockDoc {
+        val list = blocks.toMutableList()
+        val at0 = at.coerceIn(0, list.lastIndex)
+        // Find a numbered line at or next to the position.
+        val anchor = listOf(at0, at0 - 1, at0 + 1).firstOrNull { it in list.indices && list[it].kind == BKind.Number } ?: return this
+        val depth = list[anchor].depth
+        fun inRun(i: Int) = list[i].kind.isItem && (list[i].depth > depth || (list[i].kind == BKind.Number && list[i].depth == depth))
+        var s = anchor
+        while (s - 1 >= 0 && inRun(s - 1)) s--
+        while (s < list.size && !(list[s].kind == BKind.Number && list[s].depth == depth)) s++
+        var e = s
+        while (e < list.size && inRun(e)) e++
+        var n = (s until e).filter { list[it].kind == BKind.Number && list[it].depth == depth }.mapNotNull { numberOf(list[it]) }.minOrNull() ?: return this
+        var i = s
+        while (i < list.size && inRun(i)) {
+            if (list[i].kind == BKind.Number && list[i].depth == depth) {
+                val want = list[i].head.replace(Regex("\\d+"), n.toString())
+                if (want != list[i].head) list[i] = list[i].copy(head = want)
+                n++
+            }
+            i++
+        }
+        return copy(blocks = list)
+    }
+
     /** Block [idx] removed; when it is the only block the note keeps one empty paragraph to type on. */
     fun deleteBlock(idx: Int): BlockOp {
         removeBlock(idx)?.let { return it }

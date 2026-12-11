@@ -66,6 +66,16 @@ object AttachLogic {
         return lines.joinToString("\n")
     }
 
+    /** A name for a picture the keyboard sent without one: `Image.gif`, `Image.png`, `Image.webp`... */
+    fun receivedName(mime: String): String {
+        val ext = when (mime.lowercase().substringBefore(';').trim()) {
+            "image/jpeg", "image/jpg" -> "jpg"
+            "image/svg+xml" -> "svg"
+            else -> mime.substringAfter('/', "").substringBefore(';').lowercase().takeIf { it.isNotEmpty() && it.all { c -> c.isLetterOrDigit() } && it != "octet-stream" } ?: "png"
+        }
+        return "Image.$ext"
+    }
+
     fun humanSize(bytes: Long): String = when {
         bytes >= 1L shl 20 -> "%.1f MB".format(java.util.Locale.ROOT, bytes / 1048576.0)
         bytes >= 1L shl 10 -> "${bytes shr 10} KB"

@@ -42,6 +42,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -72,6 +74,9 @@ internal class CellEd(md: String) {
     private var base: Parsed? = first
     private var baseMd = md
     val focus = FocusRequester()
+    /** Where the cell is on screen and how its text is laid out, for keeping the caret in view. */
+    var coords: androidx.compose.ui.layout.LayoutCoordinates? = null
+    var layoutOf: (() -> androidx.compose.ui.text.TextLayoutResult?)? = null
 
     fun vis(): String = field.text.toString()
 
@@ -192,6 +197,16 @@ internal class ETable(src: String, private val scope: CoroutineScope, private va
         val sel = cell.field.selection
         val st = Styled(cell.vis(), Styles.norm(cell.runs, cell.vis().length))
         return Marks.active(st, sel.min, sel.max, null)
+    }
+
+    /** The caret of the active cell in window coordinates: its bottom left and the line height; null when it is not laid out. */
+    fun caretRoot(): Pair<androidx.compose.ui.geometry.Offset, Float>? {
+        val cell = active ?: return null
+        val c = cell.coords ?: return null
+        val lay = cell.layoutOf?.invoke() ?: return null
+        if (!c.isAttached) return null
+        val r = lay.getCursorRect(cell.field.selection.end.coerceIn(0, lay.layoutInput.text.length))
+        return (c.positionInRoot() + r.bottomLeft) to r.height
     }
 
     /** The width of column [c], from its longest text. */
@@ -315,11 +330,12 @@ private fun TableCell(cell: CellEd, t: ETable, r: Int, k: Int, p: MdPalette, onF
     ) {
         BasicTextField(
             state = cell.field,
-            modifier = Modifier.fillMaxWidth().focusRequester(cell.focus).onFocusChanged { focused = it.isFocused; if (it.isFocused) { t.active = cell; onFocus() } }
+            modifier = Modifier.fillMaxWidth().focusRequester(cell.focus).onGloballyPositioned { cell.coords = it }.onFocusChanged { focused = it.isFocused; if (it.isFocused) { t.active = cell; onFocus() } }
                 .semantics { contentDescription = if (r < 0) "Column ${k + 1} heading" else "Row ${r + 1}, column ${k + 1}" },
             textStyle = base,
             cursorBrush = SolidColor(c.accentBg),
             lineLimits = TextFieldLineLimits.MultiLine(),
+            onTextLayout = { cell.layoutOf = it },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             inputTransformation = filter,
             outputTransformation = output,

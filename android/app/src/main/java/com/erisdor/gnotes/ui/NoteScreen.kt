@@ -153,6 +153,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     // The rich editor is a list of blocks, one text field each, drawn like the reading view. It lives only while a note is being edited.
     val editable = st.canEdit && !st.loading && st.error == null
     val blockEd = remember(vm.noteId, editable, mdMode) { if (editable && !mdMode) BlockEditor(st.text, if (st.text.isBlank()) 0 else -1, scope) else null }
+    blockEd?.onImage = attach::addReceived
     androidx.activity.compose.BackHandler(enabled = blockEd?.xsel != null) { blockEd?.clearSel() }
     if (blockEd != null) {
         // The editor is the truth while it is open; the rest of the screen reads the note's text and caret from `value`, which mirrors it.

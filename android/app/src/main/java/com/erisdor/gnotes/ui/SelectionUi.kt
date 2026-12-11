@@ -77,7 +77,7 @@ internal suspend fun PointerInputScope.selectionGestures(ed: BlockEditor, @Suppr
         if (outcome != null) return@awaitEachGesture
         // A long press.
         ed.linkPop = null
-        if (ed.nearHandle(down.position)) return@awaitEachGesture
+        if (ed.nearHandle(down.position) || ed.onHandle(down.position)) return@awaitEachGesture
         if (!ed.beginDrag(down.position)) return@awaitEachGesture
         while (true) {
             val ev = awaitPointerEvent(PointerEventPass.Initial)

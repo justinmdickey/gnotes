@@ -16,6 +16,31 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.content.MediaType
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.hasMediaType
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -28,6 +53,7 @@ import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -357,7 +383,7 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
     var due: (String) -> String = { it }
     /** Window position of the editor's top left, its height, and how close to an edge a drag starts to scroll. */
     var origin by mutableStateOf(Offset.Zero)
-    var viewH = 0f
+    var viewH by mutableFloatStateOf(0f)
     var edgePx = 100f
     /** -1 or 1 while a drag is held near the top or bottom edge (the page scrolls), and where the finger is. */
     var edge by mutableIntStateOf(0)
@@ -394,6 +420,84 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
         val i = items.indexOf(e)
         return e.field == null && i > a.block && i < b.block
     }
+
+    // ---- moving a block by its handle ---------------------------------------------------------------------------------------------
+
+    /**
+     * A block (and the list lines nested under it) held by its handle. [others] are the rest of the blocks in note order and [slot] how many of
+     * them come before the held group right now, so the page can show the new order while the note itself is not touched until the drop.
+     * [pointer] is the finger (editor coordinates) and [grab] how far below the group's top it took hold.
+     */
+    class DragState(val group: List<Long>, val others: List<Long>, slot: Int, val grab: Float, pointer: Float) {
+        var slot by mutableIntStateOf(slot)
+        var pointer by mutableFloatStateOf(pointer)
+        var lastShift = 0f
+        fun order() = others.take(slot) + group + others.drop(slot)
+    }
+    var drag by mutableStateOf<DragState?>(null)
+
+    /** The blocks as the page shows them: the note's order, or the order the held block would land in. */
+    fun shown(): List<EBlock> {
+        val d = drag ?: return items
+        val by = items.associateBy { it.id }
+        return d.order().mapNotNull { by[it] }
+    }
+
+    /** Handle rectangles (editor coordinates) so a long press on one is not taken for the start of a text selection. */
+    val handleZones = HashMap<Long, androidx.compose.ui.geometry.Rect>()
+    fun onHandle(p: Offset) = handleZones.values.any { it.contains(p) }
+
+    fun startDrag(id: Long, pointer: Float, itemTop: Float): Boolean {
+        val i = items.indexOfFirst { it.id == id }
+        if (i < 0 || drag != null) return false
+        val end = BlockDoc(items.map { it.blk }, tail).groupEnd(i)
+        val group = items.subList(i, end).map { it.id }
+        val others = items.map { it.id }.filter { it !in group }
+        clearSel(); linkPop = null
+        drag = DragState(group, others, i, pointer - itemTop, pointer)
+        return true
+    }
+
+    /** The hold is let go: the note takes the new order ([commit]) or keeps the old one. */
+    fun endDrag(commit: Boolean) {
+        val d = drag ?: return
+        drag = null
+        if (!commit) return
+        val i = items.indexOfFirst { it.id == d.group[0] }
+        if (i < 0) return
+        val next = d.others.getOrNull(d.slot)
+        val before = next?.let { id -> items.indexOfFirst { it.id == id } } ?: items.size
+        apply(doc().move(i, before))
+    }
+
+    /** One step up or down for the screen reader's "Move up" / "Move down" actions. */
+    fun moveStep(id: Long, dir: Int): Boolean {
+        val d = doc(); val i = d.indexOf(id)
+        if (i < 0) return false
+        val op = if (dir < 0) { if (i == 0) null else d.move(i, i - 1) } else { val e = d.groupEnd(i); if (e >= d.blocks.size) null else d.move(i, d.groupEnd(e)) }
+        apply(op ?: return false)
+        return true
+    }
+
+    // ---- keeping the caret in view -------------------------------------------------------------------------------------------------
+
+    /** Where the caret is, in editor coordinates: its bottom left and the line height. Null when no field has it or it is not on screen. */
+    fun caretPoint(): Pair<Offset, Float>? {
+        val e = focused() ?: return null
+        e.table?.let { t -> return t.caretRoot()?.let { (p, h) -> (p - origin) to h } }
+        if (e.field == null) return null
+        return pointOf(e.id, e.vsel().end)
+    }
+
+    /** Changes when the caret moves, the text under it grows, or the room above the keyboard changes: the page then checks the caret is in view. */
+    fun caretKey(): List<Any?> {
+        val e = focused()
+        val t = e?.table?.active
+        return listOf(focusedId, e?.field?.selection, e?.field?.text?.length, t?.field?.selection, t?.field?.text?.length, viewH, items.size)
+    }
+
+    /** A picture or GIF the keyboard or the clipboard handed over: the screen uploads it and puts it in the note at the caret. */
+    var onImage: ((android.net.Uri) -> Unit)? = null
 
     // ---- showing where a search found its words -----------------------------------------------------------------------------------
 
@@ -701,10 +805,18 @@ internal fun BlockEditorView(
                 state = state, contentPadding = PaddingValues(top = GnotesTokens.Space.lg), horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (header != null) item(key = "header") { Box(Modifier.widthIn(max = GnotesTokens.Markdown.measure).fillMaxWidth().padding(horizontal = GUTTER)) { header() } }
-                itemsIndexed(ed.items, key = { _, e -> e.id }) { i, eb ->
+                val shown = ed.shown()
+                itemsIndexed(shown, key = { _, e -> e.id }) { i, eb ->
                     val b = eb.blk
-                    Box(Modifier.widthIn(max = GnotesTokens.Markdown.measure).fillMaxWidth().padding(start = GUTTER, end = GUTTER, top = gapFor(ed.items.getOrNull(i - 1)?.blk?.kind, b.kind, b.level))) {
-                        EBlockView(eb, ed, p, links, due, embed, placeholder = solo && b.kind == BKind.Paragraph)
+                    val dg = ed.drag
+                    val held = dg != null && eb.id in dg.group
+                    val lift = if (held) Modifier.zIndex(1f).graphicsLayer { translationY = ed.shiftOf(state); shadowElevation = 14f; shape = LIFT; clip = false }
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.96f), LIFT) else if (dg != null) Modifier.animateItem() else Modifier
+                    Box(Modifier.widthIn(max = GnotesTokens.Markdown.measure).fillMaxWidth().then(lift).padding(top = gapFor(shown.getOrNull(i - 1)?.blk?.kind, b.kind, b.level))) {
+                        Box(Modifier.fillMaxWidth().padding(start = GUTTER, end = GUTTER)) {
+                            EBlockView(eb, ed, p, links, due, embed, placeholder = solo && b.kind == BKind.Paragraph)
+                        }
+                        if (!b.kind.text || ed.focusedId == eb.id || held) DragHandle(eb, ed, state, held, Modifier.align(Alignment.TopStart).width(GUTTER).matchParentSize())
                     }
                 }
                 if (footer != null) item(key = "footer") { Box(Modifier.widthIn(max = GnotesTokens.Markdown.measure).fillMaxWidth().padding(horizontal = GUTTER, vertical = GnotesTokens.Space.xl)) { footer() } }
@@ -730,9 +842,102 @@ internal fun BlockEditorView(
         if (ed.flash === f) ed.flash = null
     }
     LaunchedEffect(state.isScrollInProgress) { if (state.isScrollInProgress) ed.linkPop = null }
+    // The caret line always sits above the keyboard and the format bar, with a little air below it: after typing, Enter, a tap into a cell near the
+    // bottom, or the keyboard coming up and shrinking the page.
+    val margin = with(density) { 28.dp.toPx() }
+    LaunchedEffect(ed, state) {
+        snapshotFlow { ed.caretKey() }.collectLatest {
+            if (ed.dragging || ed.xsel != null || ed.drag != null) return@collectLatest
+            repeat(3) { withFrameNanos { } }
+            val (at, h) = ed.caretPoint() ?: return@collectLatest
+            val top = at.y - h
+            val dy = when {
+                ed.viewH <= 0f -> 0f
+                at.y + margin > ed.viewH -> at.y + margin - ed.viewH
+                top - margin < 0f -> top - margin
+                else -> 0f
+            }
+            if (dy != 0f) state.animateScrollBy(dy)
+        }
+    }
+    val haptic = LocalHapticFeedback.current
+    LaunchedEffect(ed.drag != null) {
+        // A held block: it takes the place of the neighbour its edge has passed, and the page scrolls while it is held near the top or bottom.
+        var last = -1
+        while (true) {
+            val dg = ed.drag ?: break
+            val infos = state.layoutInfo.visibleItemsInfo.associateBy { it.key }
+            val mine = dg.group.mapNotNull { infos[it] }
+            if (mine.isNotEmpty()) {
+                val top = dg.pointer - dg.grab
+                val height = (mine.last().offset + mine.last().size) - mine.first().offset
+                val next = dg.others.getOrNull(dg.slot)?.let { infos[it] }
+                val prev = dg.others.getOrNull(dg.slot - 1)?.let { infos[it] }
+                if (next != null && next.offset + next.size / 2f < top + height) dg.slot++
+                else if (prev != null && prev.offset + prev.size / 2f > top) dg.slot--
+            }
+            if (dg.slot != last) { if (last >= 0) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); last = dg.slot }
+            val edge = ed.edgePx
+            val speed = when {
+                dg.pointer < edge -> -(1f - dg.pointer.coerceAtLeast(0f) / edge) * 26f - 4f
+                dg.pointer > ed.viewH - edge -> (1f - (ed.viewH - dg.pointer).coerceAtLeast(0f) / edge) * 26f + 4f
+                else -> 0f
+            }
+            if (speed != 0f) state.scrollBy(speed)
+            withFrameNanos { }
+        }
+    }
     LaunchedEffect(ed.edge) {
         // A drag held near the top or bottom edge keeps scrolling, and the selection keeps following the finger.
         while (ed.edge != 0) { state.scrollBy(14f * ed.edge); ed.handleAnchor?.let { ed.moveEnd(it, ed.lastPt) } ?: ed.dragTo(ed.lastPt); withFrameNanos { } }
+    }
+}
+
+private val LIFT = RoundedCornerShape(8.dp)
+
+/** How far the held block is drawn from where it sits in the list, so it follows the finger. */
+private fun BlockEditor.shiftOf(state: LazyListState): Float {
+    val d = drag ?: return 0f
+    val first = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == d.group[0] } ?: return d.lastShift
+    return ((d.pointer - d.grab) - first.offset).also { d.lastShift = it }
+}
+
+/**
+ * The grip in the left gutter of a block (of the focused block, and always of a table, picture, board or rule): a long press lifts the block,
+ * dragging moves it between the others, letting go drops it. Only this strip reacts, so a long press on the text still selects it.
+ */
+@Composable
+private fun DragHandle(eb: EBlock, ed: BlockEditor, state: LazyListState, held: Boolean, modifier: Modifier) {
+    val haptic = LocalHapticFeedback.current
+    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val ink = if (held) Gnotes.colors.accentBg else Gnotes.colors.dimFg.copy(alpha = 0.55f)
+    DisposableEffect(eb.id) { onDispose { ed.handleZones.remove(eb.id) } }
+    Box(
+        modifier.onGloballyPositioned { c ->
+            coords = c
+            val o = c.positionInRoot() - ed.origin
+            ed.handleZones[eb.id] = androidx.compose.ui.geometry.Rect(o, androidx.compose.ui.geometry.Size(c.size.width.toFloat(), c.size.height.toFloat()))
+        }.semantics {
+            contentDescription = "Move block"
+            customActions = listOf(CustomAccessibilityAction("Move up") { ed.moveStep(eb.id, -1) }, CustomAccessibilityAction("Move down") { ed.moveStep(eb.id, 1) })
+        }.pointerInput(eb.id) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { off ->
+                    val c = coords ?: return@detectDragGesturesAfterLongPress
+                    val top = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key == eb.id }?.offset?.toFloat() ?: return@detectDragGesturesAfterLongPress
+                    if (ed.startDrag(eb.id, c.positionInRoot().y - ed.origin.y + off.y, top)) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                },
+                onDragEnd = { if (ed.drag != null) { ed.endDrag(true); haptic.performHapticFeedback(HapticFeedbackType.LongPress) } },
+                onDragCancel = { ed.endDrag(false) },
+                onDrag = { change, amount -> change.consume(); ed.drag?.let { it.pointer += amount.y } },
+            )
+        },
+        Alignment.TopCenter,
+    ) {
+        Canvas(Modifier.padding(top = 10.dp).size(width = 10.dp, height = 16.dp)) {
+            val r = 1.6.dp.toPx()
+            for (col in 0..1) for (row in 0..2) drawCircle(ink, r, androidx.compose.ui.geometry.Offset(size.width * (0.25f + 0.5f * col), size.height * (0.1f + 0.4f * row)))
+        }
     }
 }
 
@@ -768,6 +973,7 @@ private fun EBlockView(eb: EBlock, ed: BlockEditor, p: MdPalette, links: MdLinkH
 }
 
 /** One text block's field: styled like the reading view's label, marks hidden, Enter / Backspace / shortcuts handled by [EditFilter]. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun BlockField(
     eb: EBlock, ed: BlockEditor, p: MdPalette, due: (String) -> String, style: TextStyle, color: Color, modifier: Modifier = Modifier,
@@ -804,7 +1010,12 @@ private fun BlockField(
     val text = style.copy(color = color)
     BasicTextField(
         state = field,
-        modifier = modifier.focusRequester(fr).pointerInput(eb) {
+        modifier = modifier.focusRequester(fr).contentReceiver { tc ->
+            // A picture or GIF from the keyboard or the clipboard goes in the note like one picked with the photo button; anything else is for the field.
+            val take = ed.onImage
+            if (take == null || !tc.hasMediaType(MediaType.Image)) tc
+            else tc.consume { item -> val u = item.uri; if (u != null) { take(u); true } else false }
+        }.pointerInput(eb) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 val up = waitForUpOrCancellation(PointerEventPass.Initial)
