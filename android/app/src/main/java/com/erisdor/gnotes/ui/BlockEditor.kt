@@ -58,6 +58,7 @@ import com.erisdor.gnotes.data.BlockOp
 import com.erisdor.gnotes.data.Blk
 import com.erisdor.gnotes.data.Edit
 import com.erisdor.gnotes.data.MdBlock
+import com.erisdor.gnotes.data.Marks
 import com.erisdor.gnotes.data.RichEdit
 import com.erisdor.gnotes.data.RichText
 import com.erisdor.gnotes.data.TasksLogic
@@ -178,19 +179,62 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
     fun setStyle(prefix: String) { val e = focused() ?: return; val d = doc(); val i = d.indexOf(e.id); if (i >= 0) apply(d.setStyle(i, prefix)) }
     fun indent(dir: Int) { val e = focused() ?: return; val d = doc(); val i = d.indexOf(e.id); if (i >= 0) apply(d.indent(i, dir)) }
 
+    /** Styles asked for with no selection: they apply to what is typed at [at] in block [id], and lapse when the caret goes elsewhere. */
+    class Pend(val id: Long, val at: Int, val kinds: Map<RichText.Kind, Boolean>)
+
+    var pend by mutableStateOf<Pend?>(null)
+
+    private fun pendFor(e: EBlock, caret: Int) = pend?.takeIf { it.id == e.id && it.at == caret }?.kinds
+
+    /**
+     * A format-bar mark. With a selection it toggles exactly that range (one undo step). With a caret it writes nothing: it arms the style for
+     * what is typed next, or disarms it again (also inside styled text, where it ends the style at the caret).
+     */
     fun toggleInline(mark: String) {
         val e = focused() ?: return
         val f = e.field ?: return
+        if (e.blk.kind == BKind.Code) return
+        val kind = Marks.kindOf(mark)
         val sel = e.selection()
-        val r = RichEdit.toggleInline(Edit(e.body(), sel.start, sel.end), mark)
-        f.edit { replace(0, length, SENT + r.text); selection = TextRange(r.start + 1, r.end + 1) }
+        if (!sel.collapsed) {
+            val r = Marks.toggleRange(Edit(e.body(), sel.min, sel.max), kind)
+            pend = null
+            if (r.text == e.body()) return
+            structural = true
+            f.edit { replace(0, length, SENT + r.text); selection = TextRange(r.start + 1, r.end + 1) }
+            return
+        }
+        val body = e.body()
+        val c = sel.start
+        val kinds = (pendFor(e, c) ?: emptyMap()).toMutableMap()
+        val now = Marks.active(Edit(body, c), kinds)
+        val want = kind !in now
+        if (want == Marks.inside(RichText.inlineModel(body), kind, c)) kinds.remove(kind) else kinds[kind] = want
+        pend = if (kinds.isEmpty()) null else Pend(e.id, c, kinds)
     }
 
-    /** Inline styles at the caret in the focused block (for the bar's accent colours). */
+    /** Called by the field when its selection moves: a caret rests outside a run's hidden marks; armed styles lapse when it leaves its spot. */
+    fun selectionMoved(e: EBlock) {
+        val f = e.field ?: return
+        val sel = e.selection()
+        if (!sel.collapsed) { if (pend != null) pend = null; return }
+        if (e.blk.kind != BKind.Code) {
+            val c = Marks.snapCaret(e.body(), sel.start)
+            if (c != sel.start) { f.edit { selection = TextRange(c + 1) }; return }
+        }
+        val p = pend
+        if (p != null && (p.id != e.id || p.at != sel.start)) pend = null
+    }
+
+    /** Inline styles that apply to the next typed character (or to the whole selection), for the bar's accent colours. */
     fun marks(): Set<RichText.Kind> {
         val e = focused() ?: return emptySet()
         if (e.blk.kind == BKind.Code) return emptySet()
-        return RichText.inlineModel(e.body()).activeAt(e.selection().start)
+        val sel = e.selection()
+        val body = e.body()
+        val out = Marks.active(Edit(body, sel.min, sel.max), if (sel.collapsed) pendFor(e, sel.start) else null).toMutableSet()
+        if (RichText.Kind.Link in RichText.inlineModel(body).activeAt(sel.start)) out += RichText.Kind.Link
+        return out
     }
 
     /** Taps below the last block: the caret goes to the end of the note (a new line when the note ends in a picture, table or code). */
@@ -319,7 +363,9 @@ private fun BlockField(
     }
     // The caret never sits in front of the marker.
     LaunchedEffect(field) {
-        snapshotFlow { field.selection }.collect { s -> if (s.min < 1 && field.text.isNotEmpty()) field.edit { selection = TextRange(maxOf(1, s.start), maxOf(1, s.end)) } }
+        snapshotFlow { field.selection }.collect { s ->
+            if (s.min < 1 && field.text.isNotEmpty()) field.edit { selection = TextRange(maxOf(1, s.start), maxOf(1, s.end)) } else ed.selectionMoved(eb)
+        }
     }
     val text = style.copy(color = color)
     BasicTextField(
@@ -371,6 +417,19 @@ private class EditFilter(val eb: EBlock, val ed: BlockEditor) : InputTransformat
             return
         }
         if (kind != BKind.Code) {
+            val p = ed.pend
+            if (p != null) {
+                val old = Edit(before.toString(), originalSelection.start, originalSelection.end)
+                val typed = if (p.id == eb.id && p.at == originalSelection.start - 1) Marks.typed(old, Edit(cur.toString(), selection.start, selection.end), p.kinds) else null
+                if (typed != null) {
+                    replace(0, length, typed.text)
+                    selection = TextRange(typed.start.coerceIn(1, length))
+                    ed.pend = BlockEditor.Pend(eb.id, typed.start - 1, p.kinds)
+                    return
+                }
+                // Text typed that needs no marks (a blank before the next word, say): the request stays, moved along with the caret.
+                if (p.id == eb.id && p.at == originalSelection.start - 1 && selection.collapsed && cur.length > before.length) ed.pend = BlockEditor.Pend(eb.id, selection.start - 1, p.kinds)
+            }
             val r = RichEdit.afterChange(Edit(before.toString(), originalSelection.start, originalSelection.end), Edit(cur.toString(), selection.start, selection.end))
             if (r.blocked == null && r.edit.text != cur.toString()) {
                 replace(0, length, r.edit.text)

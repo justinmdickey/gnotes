@@ -65,9 +65,9 @@ class RichTextTest {
 
     @Test fun boldOnThenOffIsIdentical() {
         val s = "hello brave world"
-        val on = RichEdit.toggleInline(Edit(s, 6, 11), "**")
+        val on = Marks.toggleRange(Edit(s, 6, 11), RichText.Kind.Bold)
         assertEquals("hello **brave** world", on.text)
-        val off = RichEdit.toggleInline(Edit(on.text, on.start, on.end), "**")
+        val off = Marks.toggleRange(Edit(on.text, on.start, on.end), RichText.Kind.Bold)
         assertEquals(s, off.text)
     }
 
@@ -110,11 +110,11 @@ class RichTextTest {
 
     @Test fun strikethroughTogglesAndRoundTrips() {
         val s = "hello brave world"
-        val on = RichEdit.toggleInline(Edit(s, 6, 11), "~~")
+        val on = Marks.toggleRange(Edit(s, 6, 11), RichText.Kind.Strike)
         assertEquals("hello ~~brave~~ world", on.text)
-        assertEquals(s, RichEdit.toggleInline(Edit(on.text, on.start, on.end), "~~").text)
-        val code = RichEdit.toggleInline(Edit(s, 6, 11), "`")
-        assertEquals(s, RichEdit.toggleInline(Edit(code.text, code.start, code.end), "`").text)
+        assertEquals(s, Marks.toggleRange(Edit(on.text, on.start, on.end), RichText.Kind.Strike).text)
+        val code = Marks.toggleRange(Edit(s, 6, 11), RichText.Kind.Code)
+        assertEquals(s, Marks.toggleRange(Edit(code.text, code.start, code.end), RichText.Kind.Code).text)
     }
 
     @Test fun blockStylesApplyAndUndo() {
