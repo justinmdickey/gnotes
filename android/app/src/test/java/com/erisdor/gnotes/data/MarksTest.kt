@@ -205,6 +205,15 @@ class MarksTest {
         assertEquals("x **bold** more", e.md)
     }
 
+    @Test fun spaceTypedAtARunEdgeSurvivesOutsideTheRun() {
+        val e = Sim(); e.type("a "); e.bar(B); e.type("b")
+        assertEquals("a b", e.text); assertEquals("a **b**", e.md)
+        val f = Sim(); f.bar(B); f.type("a"); f.type(" "); f.bar(B); f.type("b")      // space typed while armed, then B off
+        assertEquals("a b", f.text); assertEquals("**a** b", f.md)
+        val g = Sim("**a**"); g.type(" "); g.bar(B); g.type(" b")
+        assertEquals("a  b", g.text); assertEquals("**a**  **b**", g.md)
+    }
+
     @Test fun armedItalicAndBoldTogether() {
         val e = Sim(); e.bar(B); e.bar(I); e.type("x")
         assertEquals("**_x_**", e.md)
