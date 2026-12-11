@@ -54,7 +54,7 @@ import com.erisdor.gnotes.data.Kanban
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun KanbanBoard(src: String, editable: Boolean, onChange: (String) -> Unit) {
+fun KanbanBoard(src: String, editable: Boolean, onChange: ((String) -> String) -> Unit) {
     val c = Gnotes.colors
     val board = remember(src) { Kanban.parse(src) }
     var editing by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -73,7 +73,7 @@ fun KanbanBoard(src: String, editable: Boolean, onChange: (String) -> Unit) {
                     Box(Modifier.weight(1f)) {
                         if (editable && renaming == ci) InlineField(
                             col.title, MdType.body.copy(fontWeight = FontWeight.Bold, color = c.fg), "Column name",
-                            onText = { onChange(Kanban.setTitle(src, ci, it)) }, onNext = { renaming = null }, onBlur = { if (renaming == ci) renaming = null },
+                            onText = { onChange { s -> Kanban.setTitle(s, ci, it) } }, onNext = { renaming = null }, onBlur = { if (renaming == ci) renaming = null },
                         ) else Text(
                             col.title.ifBlank { "Untitled" }, Modifier.fillMaxWidth().heightIn(min = 36.dp).then(if (editable) Modifier.clickable(role = Role.Button, onClickLabel = "Rename column") { renaming = ci } else Modifier).padding(vertical = 6.dp),
                             style = MdType.body.copy(fontWeight = FontWeight.Bold), color = if (col.title.isBlank()) c.dimFg else c.fg,
@@ -85,24 +85,24 @@ fun KanbanBoard(src: String, editable: Boolean, onChange: (String) -> Unit) {
                     CardView(
                         card, ci, ki, board, editable, isEditing = editing == (ci to ki),
                         onEdit = { editing = ci to ki },
-                        onText = { onChange(Kanban.setCard(src, ci, ki, it)) },
-                        onTick = { onChange(Kanban.toggle(src, ci, ki)) },
-                        onNext = { val a = Kanban.addCard(src, ci, ki); onChange(a.src); editing = ci to a.index },
+                        onText = { onChange { s -> Kanban.setCard(s, ci, ki, it) } },
+                        onTick = { onChange { s -> Kanban.toggle(s, ci, ki) } },
+                        onNext = { val a = Kanban.addCard(src, ci, ki); onChange { s -> Kanban.addCard(s, ci, ki).src }; editing = ci to a.index },
                         onBlur = { text ->
                             if (editing == (ci to ki)) editing = null
                             // A card left empty goes away (checked against the board as it is now, so a second report does nothing).
                             if (text.isBlank() && card.text.isBlank()) {
                                 editing?.let { (ec, ek) -> if (ec == ci && ek > ki) editing = ec to ek - 1 }
-                                onChange(Kanban.deleteCard(src, ci, ki))
+                                onChange { s -> Kanban.deleteCard(s, ci, ki) }
                             }
                         },
-                        onMove = { to -> onChange(Kanban.moveCard(src, ci, ki, to, board.columns[to].cards.size)) },
-                        onDelete = { onChange(Kanban.deleteCard(src, ci, ki)) },
+                        onMove = { to -> onChange { s -> Kanban.moveCard(s, ci, ki, to, (Kanban.parse(s).columns.getOrNull(to)?.cards?.size ?: 0)) } },
+                        onDelete = { onChange { s -> Kanban.deleteCard(s, ci, ki) } },
                     )
                 }
                 if (editable) Row(
                     Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(GnotesTokens.Radius.md))
-                        .clickable(role = Role.Button, onClickLabel = "Add card to ${col.title}") { val a = Kanban.addCard(src, ci); onChange(a.src); editing = ci to a.index }
+                        .clickable(role = Role.Button, onClickLabel = "Add card to ${col.title}") { val a = Kanban.addCard(src, ci); onChange { s -> Kanban.addCard(s, ci).src }; editing = ci to a.index }
                         .padding(horizontal = GnotesTokens.Space.lg),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.md),
                 ) {
@@ -113,7 +113,7 @@ fun KanbanBoard(src: String, editable: Boolean, onChange: (String) -> Unit) {
         }
         if (editable) Row(
             Modifier.width(if (board.columns.isEmpty()) colW else 160.dp).heightIn(min = 52.dp).clip(RoundedCornerShape(GnotesTokens.Radius.lg)).border(1.dp, c.hairline, RoundedCornerShape(GnotesTokens.Radius.lg))
-                .clickable(role = Role.Button, onClickLabel = "Add column") { onChange(Kanban.addColumn(src)); renaming = board.columns.size }
+                .clickable(role = Role.Button, onClickLabel = "Add column") { onChange { s -> Kanban.addColumn(s) }; renaming = board.columns.size }
                 .padding(horizontal = GnotesTokens.Space.lg),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.md),
         ) {
@@ -172,7 +172,7 @@ private fun InlineField(
     var had by remember { mutableStateOf(false) }
     val fr = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
-    LaunchedEffect(text) { if (text != value.text) value = value.copy(text = text, selection = TextRange(text.length)) }
+    LaunchedEffect(text) { if (!had && text != value.text) value = value.copy(text = text, selection = TextRange(text.length)) }
     BasicTextField(
         value = value,
         onValueChange = { v ->

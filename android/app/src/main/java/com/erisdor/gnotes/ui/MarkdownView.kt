@@ -69,8 +69,8 @@ fun MarkdownView(
     onToggle: (Int) -> Unit,
     links: MdLinkHandler,
     embed: @Composable (MdBlock.Embed) -> Unit,
-    /** A kanban board changed: the block at [start, end) of the note is now the given text. */
-    onBoard: (start: Int, end: Int, src: String) -> Unit = { _, _, _ -> },
+    /** A kanban board changed: apply [edit] to the source of the board that starts at [start], as the note stands when it is applied. */
+    onBoard: (start: Int, edit: (String) -> String) -> Unit = { _, _ -> },
     /** Drawn above the first line and below the last, in the page's column (a typed note's properties, Linked by property). */
     header: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
@@ -85,7 +85,7 @@ fun MarkdownView(
             val board = if (b is MdBlock.Code) text.substring(b.start, b.end).takeIf { Kanban.isBoard(it) } else null
             if (board != null) {
                 Box(Modifier.widthIn(max = GnotesTokens.Markdown.measure).fillMaxWidth().padding(start = GUTTER, end = GUTTER, top = gap)) {
-                    KanbanBoard(board, canEdit) { onBoard(b.start, b.end, it) }
+                    KanbanBoard(board, canEdit) { f -> onBoard(b.start, f) }
                 }
                 return@itemsIndexed
             }

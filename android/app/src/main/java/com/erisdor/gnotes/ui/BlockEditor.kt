@@ -169,8 +169,8 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
     fun enter(e: EBlock, full: String, cuts: List<Int>, caret: Int) { val d = doc(); val i = d.indexOf(e.id); if (i >= 0) apply(d.enter(i, full, cuts, caret)) }
     fun backspace(e: EBlock) { val d = doc(); val i = d.indexOf(e.id); if (i >= 0) apply(d.backspaceAtStart(i, e.body())) }
     fun shortcut(e: EBlock) { val d = doc(); val i = d.indexOf(e.id); if (i >= 0) apply(d.shortcut(i, e.body())) }
-    /** A change made on a kanban board: the block's source becomes [src]. */
-    fun editBoard(e: EBlock, src: String) { val d = doc(); val i = d.indexOf(e.id); if (i >= 0) { structural = true; e.blk = d.setBoard(i, src).blocks[i] } }
+    /** A change made on a kanban board, applied to the block's source as it stands now. */
+    fun editBoard(e: EBlock, edit: (String) -> String) { val d = doc(); val i = d.indexOf(e.id); if (i >= 0) { structural = true; e.blk = d.setBoard(i, edit(d.blocks[i].body)).blocks[i] } }
     fun toggle(e: EBlock) { val d = doc(); val i = d.indexOf(e.id); if (i >= 0) apply(d.toggleTask(i)) }
 
     // ---- the format bar --------------------------------------------------------------------------------------------------------------
@@ -289,7 +289,7 @@ private fun EBlockView(eb: EBlock, ed: BlockEditor, p: MdPalette, links: MdLinkH
             val fr = remember { FocusRequester() }
             CodeFrame(lang, p, Modifier.clickable(QUIET, indication = null) { runCatching { fr.requestFocus() } }) { m, st, col -> BlockField(eb, ed, p, due, st, col, m, code = true, focus = fr) }
         }
-        BKind.Board -> KanbanBoard(b.body, true) { ed.editBoard(eb, it) }
+        BKind.Board -> KanbanBoard(b.body, true) { f -> ed.editBoard(eb, f) }
         else -> b.md?.let { BlockView(it, p, links, true, {}, embed) }
     }
 }

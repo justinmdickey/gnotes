@@ -254,7 +254,10 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                         onToggle = { box -> MarkdownEdit.toggleCheckboxAt(st.text, box + 1)?.let { vm.editor.replace(it.text) } },
                         links = links,
                         embed = { b -> EmbedBlock(b, attach) { e, k -> openAtt = e to k } },
-                        onBoard = { from, to, src -> if (to <= st.text.length) vm.editor.replace(st.text.replaceRange(from, to, src)) },
+                        onBoard = { start, f ->
+                            val t = vm.editor.state.value.text
+                            com.erisdor.gnotes.data.MarkdownDoc.parse(t).firstOrNull { it is com.erisdor.gnotes.data.MdBlock.Code && it.start == start }?.let { b -> vm.editor.replace(t.replaceRange(b.start, b.end, f(t.substring(b.start, b.end)))) }
+                        },
                         header = head, footer = foot,
                     )
                     if (st.canEdit) FloatingActionButton(
