@@ -63,14 +63,6 @@ class RichTextTest {
         }
     }
 
-    @Test fun boldOnThenOffIsIdentical() {
-        val s = "hello brave world"
-        val on = Marks.toggleRange(Edit(s, 6, 11), RichText.Kind.Bold)
-        assertEquals("hello **brave** world", on.text)
-        val off = Marks.toggleRange(Edit(on.text, on.start, on.end), RichText.Kind.Bold)
-        assertEquals(s, off.text)
-    }
-
     @Test fun doubleCheckboxToggleIsIdentical() {
         val s = "- [ ] a\n- [x] b\n"
         val m = RichText.build(s)
@@ -106,15 +98,6 @@ class RichTextTest {
         assertTrue(RichText.build("```\ncode\n```").spans.any { it.kind == RichText.Kind.CodeBlock })
         assertTrue(RichText.build("> q").spans.any { it.kind == RichText.Kind.Quote })
         assertTrue(RichText.build(SlashMenu.insertBlock(Edit("intro", 5), SlashMenu.TABLE).text).tables.size == 1)
-    }
-
-    @Test fun strikethroughTogglesAndRoundTrips() {
-        val s = "hello brave world"
-        val on = Marks.toggleRange(Edit(s, 6, 11), RichText.Kind.Strike)
-        assertEquals("hello ~~brave~~ world", on.text)
-        assertEquals(s, Marks.toggleRange(Edit(on.text, on.start, on.end), RichText.Kind.Strike).text)
-        val code = Marks.toggleRange(Edit(s, 6, 11), RichText.Kind.Code)
-        assertEquals(s, Marks.toggleRange(Edit(code.text, code.start, code.end), RichText.Kind.Code).text)
     }
 
     @Test fun blockStylesApplyAndUndo() {

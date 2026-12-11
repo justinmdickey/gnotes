@@ -3,196 +3,196 @@ package com.erisdor.gnotes.data
 import com.erisdor.gnotes.data.RichText.Kind
 
 /**
- * Bold, italic, strike and code the way a word processor does them, on a block's Markdown text with the marks hidden. Pure functions on [Edit]
- * so the edges are tested on the JVM.
+ * Bold, italic, strike, code and links as a word processor does them, on [Styled] text (visible characters + runs; no Markdown marks).
+ * Pure functions, tested on the JVM.
  *
- * - A selection toggles exactly its range ([toggleRange]): all bold already means unbold, otherwise bold the lot (merging runs it touches).
- *   Blanks at the range's ends stay outside, so it never writes `** word**`.
- * - A bare caret never edits the text. The bar arms or disarms the style for what is typed next ([typed] applies it), so `****` cannot appear.
- * - A caret at the end of a styled run is outside it ([snapCaret]); typing there is plain unless the style is armed. The bar shows what the
- *   next typed character will be ([active]).
+ * - A selection toggles exactly its range ([toggleRange]); blanks at its ends are left out; all styled already means remove.
+ * - A bare caret edits nothing. The bar arms or disarms a style for what is typed next (the editor keeps that as a pending map), so no
+ *   empty run can exist.
+ * - Typing inherits the style at the caret: strictly inside a run it continues it, at a run's end it does not, unless armed. A delete or an
+ *   autocorrect replace keeps the style of the characters it removed ([input]).
+ * - Typed `**word**`, `_word_`, `~~word~~`, `` `word` `` convert to a run when the closing mark is typed, and the marks are gone from the text.
  */
 object Marks {
-    val KINDS = listOf(Kind.Bold, Kind.Italic, Kind.Strike, Kind.Code)
+    val KINDS = Styles.MARKS
 
     fun kindOf(mark: String): Kind = when (mark) { "**" -> Kind.Bold; "*" -> Kind.Italic; "~~" -> Kind.Strike; else -> Kind.Code }
-    fun markOf(k: Kind): String = when (k) { Kind.Bold -> "**"; Kind.Italic -> "*"; Kind.Strike -> "~~"; else -> "`" }
 
-    /** The result of a change and where the selection went. */
-    data class Out(val text: String, val s: Int, val e: Int)
-
-    private class Plan(val text: String) {
-        val cuts = ArrayList<Pair<Int, Int>>()
-        val adds = ArrayList<Pair<Int, String>>()
-        fun cut(a: Int, b: Int) { if (b > a) cuts += a to b }
-        fun add(at: Int, s: String) { adds += at to s }
-        fun result(): String {
-            val at = adds.groupBy({ it.first }, { it.second })
-            val sb = StringBuilder()
-            for (i in 0..text.length) {
-                at[i]?.forEach { sb.append(it) }
-                if (i < text.length && cuts.none { i >= it.first && i < it.second }) sb.append(text[i])
-            }
-            return sb.toString()
-        }
-        /** Where original offset [p] lands; [after] puts a caret after marks inserted at exactly [p]. */
-        fun map(p: Int, after: Boolean): Int {
-            var n = p
-            for (c in cuts) n -= (minOf(c.second, p) - c.first).coerceAtLeast(0)
-            for ((a, s) in adds) if (a < p || (after && a == p)) n += s.length
-            return n
-        }
-    }
-
-    private fun cs(t: RichText.Token) = t.os + t.open
-    private fun ce(t: RichText.Token) = t.oe - t.close
-
-    /** True when the caret is strictly inside a run of [kind]'s content (its ends count as outside). */
-    fun inside(m: RichText.Model, kind: Kind, c: Int) = m.tokens.any { it.kind == kind && cs(it) < c && c < ce(it) }
-
-    private fun hiddenAt(m: RichText.Model, i: Int) = m.segs.any { it.kind == RichText.SegKind.Hidden && i >= it.os && i < it.oe }
-
-    /** Moves a range's ends off hidden marks (start forward, end backward) so it covers what is visible. */
-    private fun snapRange(m: RichText.Model, a: Int, b: Int): Pair<Int, Int> {
+    private fun trim(t: String, a: Int, b: Int): Pair<Int, Int> {
         var s = a; var e = b
-        while (true) { val h = m.segs.firstOrNull { it.kind == RichText.SegKind.Hidden && s >= it.os && s < it.oe } ?: break; s = h.oe }
-        while (true) { val h = m.segs.firstOrNull { it.kind == RichText.SegKind.Hidden && e > it.os && e <= it.oe } ?: break; e = h.os }
+        while (s < e && t[s].isWhitespace()) s++
+        while (e > s && t[e - 1].isWhitespace()) e--
         return s to e
     }
 
-    private fun trim(text: String, a: Int, b: Int): Pair<Int, Int> {
-        var s = a; var e = b
-        while (s < e && text[s].isWhitespace()) s++
-        while (e > s && text[e - 1].isWhitespace()) e--
-        return s to e
+    /** The bar with a selection [a, b): toggles [kind] on exactly that range (all of it styled already: remove). A bare caret changes nothing. */
+    fun toggleRange(s: Styled, a0: Int, b0: Int, kind: Kind): Styled {
+        val (a, b) = trim(s.text, minOf(a0, b0).coerceIn(0, s.text.length), maxOf(a0, b0).coerceIn(0, s.text.length))
+        if (b <= a) return s
+        return if (Styles.covers(s.runs, kind, a, b)) s.copy(runs = Styles.norm(Styles.subtract(s.runs, a, b, setOf(kind)), s.text.length))
+        else s.copy(runs = Styles.norm(s.runs + Run(a, b, kind), s.text.length))
     }
 
-    /** Every visible character of [s, e) is inside a [kind] run. */
-    private fun covered(m: RichText.Model, kind: Kind, s: Int, e: Int): Boolean {
-        var seen = false
-        for (i in s until e) {
-            if (hiddenAt(m, i)) continue
-            seen = true
-            if (m.tokens.none { it.kind == kind && cs(it) <= i && i < ce(it) }) return false
-        }
-        return seen
+    /** What the bar shows: with a selection, the styles covering all of it; with a caret, what the next typed character will be ([pend] overrides). */
+    fun active(s: Styled, a0: Int, b0: Int, pend: Map<Kind, Boolean>?): Set<Kind> {
+        val a = minOf(a0, b0); val b = maxOf(a0, b0)
+        if (a != b) { val (x, y) = trim(s.text, a, b); return KINDS.filter { Styles.covers(s.runs, it, x, y) }.toSet() }
+        return KINDS.filter { pend?.get(it) ?: Styles.inside(s.runs, it, a) }.toSet()
     }
 
-    /** Skips back over blanks and hidden marks. */
-    private fun backOver(m: RichText.Model, text: String, from: Int): Int {
-        var x = from
-        while (true) {
-            if (x > 0 && text[x - 1].isWhitespace()) { x--; continue }
-            val h = m.segs.firstOrNull { it.kind == RichText.SegKind.Hidden && it.oe == x }
-            if (h != null) { x = h.os; continue }
-            return x
-        }
-    }
+    // ---- links --------------------------------------------------------------------------------------------------------------------
 
-    private fun forwardOver(m: RichText.Model, from: Int): Int {
-        var x = from
-        while (true) { val h = m.segs.firstOrNull { it.kind == RichText.SegKind.Hidden && it.os == x } ?: return x; x = h.oe }
+    /** The link run the caret is in (its ends count) or the selection starts in. */
+    fun linkAt(s: Styled, a: Int, b: Int = a): Run? =
+        s.runs.firstOrNull { it.kind == Kind.Link && it.start <= a && (if (a == b) a <= it.end else a < it.end) }
+
+    /** The range a new link goes on: the trimmed selection, else the word at the caret. Empty when there is neither. */
+    fun linkRange(s: Styled, a0: Int, b0: Int): Pair<Int, Int> {
+        val a = minOf(a0, b0); val b = maxOf(a0, b0); val t = s.text
+        if (b > a) return trim(t, a, b)
+        var x = a; var y = a
+        while (x > 0 && t[x - 1].isLetterOrDigit()) x--
+        while (y < t.length && t[y].isLetterOrDigit()) y++
+        return x to y
     }
 
     /**
-     * Makes [from, to) [kind] ([on]) or plain. Blanks at its ends stay outside the marks unless [typed] is removing a style (the typed text is
-     * kept exactly); [typed] ranges also join a run they touch. Null when there is nothing to change.
+     * Puts [url] on the selection, the word at the caret, or the link already under the caret; with neither, the address itself is inserted as
+     * the link's text. A blank [url] removes the link. Returns the new text and where the caret goes.
      */
-    private fun setRange(text: String, kind: Kind, from: Int, to: Int, on: Boolean, typed: Boolean): Out? {
-        val m = RichText.inlineModel(text)
-        var (s, e) = snapRange(m, from, to)
-        if (on || !typed) { val t = trim(text, s, e); s = t.first; e = t.second }
-        if (e <= s) return null
-        val plan = Plan(text)
-        val runs = m.tokens.filter { it.kind == kind }
-        if (!on) {
-            for (t in runs) {
-                val a = cs(t); val z = ce(t)
-                if (a >= e || z <= s) continue
-                val open = text.substring(t.os, a); val close = text.substring(z, t.oe)
-                var lp = maxOf(s, a); while (lp > a && text[lp - 1].isWhitespace()) lp--
-                if (lp > a) plan.add(lp, close) else plan.cut(t.os, a)
-                var rp = minOf(e, z); while (rp < z && text[rp].isWhitespace()) rp++
-                if (rp < z) plan.add(rp, open) else plan.cut(z, t.oe)
-            }
+    fun setLink(s: Styled, a0: Int, b0: Int, url: String): Pair<Styled, Int> {
+        val existing = linkAt(s, minOf(a0, b0), maxOf(a0, b0))
+        val (x, y) = if (existing != null && a0 == b0) existing.start to existing.end else linkRange(s, a0, b0)
+        val clean = Styles.subtract(s.runs, x, y, setOf(Kind.Link))
+        if (url.isBlank()) return s.copy(runs = Styles.norm(clean, s.text.length)) to maxOf(a0, b0)
+        if (y > x) return s.copy(runs = Styles.norm(clean + Run(x, y, Kind.Link, url), s.text.length)) to y
+        val r = Styles.replace(s, a0, a0, url, listOf(Run(0, 0, Kind.Link, url)))
+        return r to a0 + url.length
+    }
+
+    // ---- typing -------------------------------------------------------------------------------------------------------------------
+
+    /** A keyboard change located in the old text: [from, to) became [ins]. */
+    class Change(val from: Int, val to: Int, val ins: String)
+
+    /**
+     * Where the keyboard's edit happened. The caret (or selection [a, b)) before it decides between readings that look alike: text typed or
+     * pasted at the caret, a selection replaced, Backspace or Delete, and else the plain difference (an autocorrect over a word).
+     */
+    fun locate(old: String, new: String, a0: Int, b0: Int, hint: IntRange? = null): Change {
+        if (hint != null && !hint.isEmpty()) {
+            val f = hint.first.coerceIn(0, old.length); val z = (hint.last + 1).coerceIn(f, old.length)
+            val e = new.length - (old.length - z)
+            if (e >= f && new.startsWith(old.substring(0, f)) && new.endsWith(old.substring(z))) return Change(f, z, new.substring(f, e))
+        }
+        val a = minOf(a0, b0).coerceIn(0, old.length); val b = maxOf(a0, b0).coerceIn(0, old.length)
+        val tail = old.length - b
+        if (new.length >= a + tail && new.startsWith(old.substring(0, a)) && new.endsWith(old.substring(b))) return Change(a, b, new.substring(a, new.length - tail))
+        if (a == b && new.length < old.length) {
+            val k = old.length - new.length
+            if (a - k >= 0 && old.removeRange(a - k, a) == new) return Change(a - k, a, "")
+            if (a + k <= old.length && old.removeRange(a, a + k) == new) return Change(a, a + k, "")
+        }
+        var p = 0
+        while (p < old.length && p < new.length && old[p] == new[p]) p++
+        var q = 0
+        while (q < old.length - p && q < new.length - p && old[old.length - 1 - q] == new[new.length - 1 - q]) q++
+        return Change(p, old.length - q, new.substring(p, new.length - q))
+    }
+
+    /** The outcome of a keyboard change: the new text and runs, a caret to force (after a conversion; null leaves the keyboard's), the armed styles that carry on. */
+    class Input(val styled: Styled, val caret: Int?, val pend: Map<Kind, Boolean>?)
+
+    /**
+     * The keyboard replaced [from, to) of [old] with [ins] (an insert, a delete, an autocorrect, a paste). [pend] is the armed/disarmed styles
+     * when they apply to this spot. The unchanged ends of a replace are kept, so correcting a word keeps the styles of its untouched letters.
+     */
+    fun input(old: Styled, from: Int, to: Int, ins: String, pend: Map<Kind, Boolean>?): Input {
+        val t = old.text
+        var p = 0
+        while (p < ins.length && p < to - from && t[from + p] == ins[p]) p++
+        var q = 0
+        while (q < ins.length - p && q < to - from - p && t[to - 1 - q] == ins[ins.length - 1 - q]) q++
+        val f = from + p; val z = to - q; val text = ins.substring(p, ins.length - q)
+        if (f == z && text.isEmpty()) return Input(old, null, pend)
+
+        // The style the new text takes: the caret's (or the armed one) for an insert, the removed text's for a delete or replace.
+        val used: Set<Kind>
+        val inherit = ArrayList<Run>()
+        if (f == z && to == from) {
+            used = KINDS.filter { pend?.get(it) ?: Styles.inside(old.runs, it, f) }.toSet()
+            old.runs.firstOrNull { it.kind == Kind.Link && it.start < f && f < it.end }?.let { inherit += it }
         } else {
-            var ns = s; var ne = e
-            val before = if (typed) backOver(m, text, s) else -1
-            val after = if (typed) forwardOver(m, e) else -1
-            for (t in runs) {
-                val a = cs(t); val z = ce(t)
-                if ((a < e && z > s) || (typed && (z == before || a == after))) {
-                    plan.cut(t.os, a); plan.cut(z, t.oe)
-                    ns = minOf(ns, a); ne = maxOf(ne, z)
+            // A replace (the keyboard re-wrote a word) takes the style of the first character it covered, even when only its tail is new.
+            used = KINDS.filter { Styles.runAt(old.runs, it, if (f == z && to > from) from else f) != null }.toSet()
+            old.runs.firstOrNull { it.kind == Kind.Link && it.start <= f && z <= it.end }?.let { if (text.isNotEmpty()) inherit += it }
+        }
+        used.forEach { inherit += Run(0, 0, it) }
+        var s = Styles.replace(old, f, z, text, inherit)
+        var forced: Int? = null
+
+        if (text.length > 1 && text.any { it == '*' || it == '_' || it == '~' || it == '`' || it == '[' }) {
+            // Pasted Markdown becomes styles, not marks left in the text.
+            val pp = Styles.parse(text)
+            if (pp.text != text) {
+                s = Styles.replace(old, f, z, pp.text, inherit)
+                s = s.copy(runs = Styles.norm(s.runs + pp.runs.map { it.copy(start = it.start + f, end = it.end + f) }, s.text.length))
+                forced = f + pp.text.length
+            }
+        } else if (f == z && text.length == 1 && text[0] in "*_~`") {
+            shortcut(s, f + 1)?.let { (c, caret) -> return Input(c, caret, null) }
+        }
+
+        val caret = forced ?: (f + text.length)
+        val def = KINDS.filter { Styles.inside(s.runs, it, caret) }.toSet()
+        val next = HashMap<Kind, Boolean>()
+        for (k in KINDS) if ((k in used) != (k in def)) next[k] = k in used
+        return Input(s, forced, next.ifEmpty { null })
+    }
+
+    /** Typing the closing mark of `**x**`, `~~x~~`, `_x_`, `*x*` or `` `x` `` makes [x] a run and takes the marks out. */
+    fun shortcut(s: Styled, caret: Int): Pair<Styled, Int>? {
+        val t = s.text
+        for ((m, kind) in listOf("**" to Kind.Bold, "__" to Kind.Bold, "~~" to Kind.Strike, "*" to Kind.Italic, "_" to Kind.Italic, "`" to Kind.Code)) {
+            val cs = caret - m.length
+            if (cs < 0 || !t.startsWith(m, cs)) continue
+            val lineStart = t.lastIndexOf('\n', cs - 1) + 1
+            var j = if (cs - m.length - 1 >= 0) t.lastIndexOf(m, cs - m.length - 1) else -1
+            while (j >= lineStart) {
+                val inner = t.substring(j + m.length, cs)
+                if (valid(t, m, j, cs, caret, inner)) {
+                    var r = Styles.replace(s, cs, caret, "", emptyList())
+                    r = Styles.replace(r, j, j + m.length, "", emptyList())
+                    val end = j + inner.length
+                    return r.copy(runs = Styles.norm(r.runs + Run(j, end, kind), r.text.length)) to end
                 }
+                if (j == 0) break
+                j = t.lastIndexOf(m, j - 1)
             }
-            // A range that begins or ends on another run's hidden marks takes the whole run, so the new marks never cut through it.
-            for (t in m.tokens) {
-                if (t.kind == kind) continue
-                if (ns > t.os && ns <= cs(t)) ns = t.os
-                if (ne >= ce(t) && ne < t.oe) ne = t.oe
-            }
-            val mark = markOf(kind)
-            plan.add(ns, mark); plan.add(ne, mark)
         }
-        return Out(plan.result(), plan.map(s, true), plan.map(e, false))
+        return null
     }
 
-    /** The format bar with a selection: toggles [kind] on exactly that range (all styled already: remove it). A bare caret is left alone. */
-    fun toggleRange(e: Edit, kind: Kind): Edit {
-        val a = minOf(e.start, e.end); val b = maxOf(e.start, e.end)
-        if (a == b) return e
-        val m = RichText.inlineModel(e.text)
-        val (s0, e0) = snapRange(m, a, b)
-        val (s, z) = trim(e.text, s0, e0)
-        if (z <= s) return e
-        val on = !covered(m, kind, s, z)
-        return setRange(e.text, kind, a, b, on, false)?.let { Edit(it.text, it.s, it.e) } ?: e
+    private fun word(c: Char?) = c != null && (c.isLetterOrDigit() || c == '_')
+
+    private fun valid(t: String, m: String, j: Int, cs: Int, caret: Int, inner: String): Boolean {
+        if (inner.isEmpty()) return false
+        if (m == "`") return true
+        if (inner.first().isWhitespace() || inner.last().isWhitespace()) return false
+        if (m.length == 2) return true
+        val c = m[0]
+        if (inner.first() == c || inner.last() == c) return false
+        val before = t.getOrNull(j - 1); val after = t.getOrNull(caret)
+        return !(before == '*' || before == '_' || word(before)) && !(after == '*' || after == '_' || word(after))
     }
 
-    /** What the bar shows: with a selection, styles covering all of it; with a caret, what the next typed character will be ([pend] overrides). */
-    fun active(e: Edit, pend: Map<Kind, Boolean>?): Set<Kind> {
-        val m = RichText.inlineModel(e.text)
-        val a = minOf(e.start, e.end); val b = maxOf(e.start, e.end)
-        if (a != b) {
-            val (s0, e0) = snapRange(m, a, b)
-            val (s, z) = trim(e.text, s0, e0)
-            return KINDS.filter { covered(m, it, s, z) }.toSet()
-        }
-        return KINDS.filter { pend?.get(it) ?: inside(m, it, a) }.toSet()
-    }
-
-    /** A bare caret on or inside a hidden mark moves outside the run: before its opening marks, after its closing ones. */
-    fun snapCaret(text: String, c: Int): Int {
-        val m = RichText.inlineModel(text)
-        var x = c
-        repeat(4) {
-            val t = m.tokens.firstOrNull { (x > it.os && x <= cs(it)) || (x >= ce(it) && x < it.oe) } ?: return x
-            x = if (x <= cs(t)) t.os else t.oe
-        }
-        return x
-    }
-
-    /**
-     * Typing with an armed or disarmed style: [new] is [old] plus text inserted at its caret, [pend] the styles the person asked for. Returns
-     * the text with the typed characters marked (or unmarked) accordingly and the caret after them, or null when the typed text is left as is.
-     */
-    fun typed(old: Edit, new: Edit, pend: Map<Kind, Boolean>): Edit? {
-        if (old.start != old.end || pend.isEmpty()) return null
-        val a = old.start; val n = new.text.length - old.text.length
-        if (n <= 0 || a + n > new.text.length) return null
-        if (new.text.substring(0, a) != old.text.substring(0, a) || new.text.substring(a + n) != old.text.substring(a)) return null
-        val ins = new.text.substring(a, a + n)
-        if (ins.any { it == '\n' || it == '*' || it == '~' || it == '`' || it == '_' }) return null
-        val m = RichText.inlineModel(old.text)
-        var text = new.text; var s = a; var e = a + n; var changed = false
-        for (k in KINDS) {
-            val want = pend[k] ?: continue
-            if (inside(m, k, a) == want) continue
-            val r = setRange(text, k, s, e, want, true) ?: continue
-            text = r.text; s = r.s; e = r.e; changed = true
-        }
-        if (!changed) return null
-        return Edit(text, snapCaret(text, e))
+    /** [old] with the characters changed to match [text] (a keyboard-side fix such as deleting a whole date chip); the runs follow by offset. */
+    fun rediff(old: Styled, text: String): Styled {
+        if (old.text == text) return old
+        var p = 0
+        while (p < old.text.length && p < text.length && old.text[p] == text[p]) p++
+        var q = 0
+        while (q < old.text.length - p && q < text.length - p && old.text[old.text.length - 1 - q] == text[text.length - 1 - q]) q++
+        return Styles.replace(old, p, old.text.length - q, text.substring(p, text.length - q), emptyList())
     }
 }

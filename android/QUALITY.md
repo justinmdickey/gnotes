@@ -137,8 +137,15 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
   plain and joins the next word (`**ab cd**`). Typing `**word**` still converts on the closing marks. A toggle is one undo step.
   Link applies to the selection or the word at the caret. Same rules on the web would be a separate change (its toolbar inserts a
   pair at a bare caret).
-- Logic is `data/Marks.kt` (pure, `MarksTest`); the block editor only holds the armed state. Seen on the emulator (fake server):
-  "this is important text", `important` bolded by selection, caret at the end, B armed and " bold" typed, B disarmed and " more"
-  typed; the server stored `this is **important** text **bold** more`. Screenshots with the B state taken.
-- Known edge, not handled: a selection that starts or ends in the middle of an italic run, then bolded, can cross the runs; and a bold
-  run directly against an italic one is written `***`, which other Markdown readers may read differently.
+- Model (changed after Justin's backspace bug: backspacing in bold left a literal `**`): each text block's field holds only the visible
+  characters; bold, italic, strike, code and links are runs beside it (`data/StyledText.kt`, edits in `data/Marks.kt`). No marker is ever
+  in the buffer, so no edit can unbalance one. Every keyboard change (type, backspace, delete, autocorrect or suggestion over a word,
+  paste, selection delete) is located as a replaced range and the runs shift by offset; typed text takes the armed style, else the style
+  inside the run, and a delete or word replace keeps the style of what it removed, so backspacing in bold stays bold and B stays lit.
+  Empty runs vanish. Markdown is read at load and written at save; an untouched block saves its original text byte for byte, an edited
+  one is written canonically (`**`, `_`, `~~`, backticks, `**_x_**` for both), adjacent runs merged. Typed `**word**` and pasted
+  Markdown become runs at once. Tapping a link opens an edit sheet (change address, remove). Limit: the tokenizer has no escapes, so a
+  literal marker pair cannot be written as text.
+- Seen on the emulator (fake server): arm B, "hello", two backspaces, "p!" saved `**Help!**` with no asterisks and B lit (before:
+  `**Help!` unbalanced); a free-typing session with B/I, backspaces, typo fixes and a keyboard suggestion tap saved e.g.
+  `**milk and eggs**`, `_realy fast_`, `**bold _wow_**`, `**pool**`, no asterisk visible in any screenshot.
