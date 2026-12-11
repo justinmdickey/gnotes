@@ -2065,9 +2065,20 @@ async fn pdf_text_is_searchable_and_names_the_file() {
     let mut bob_ws = bob.ws().await;
     bob_ws.join_and_sync(&bobs, None).await;
     bob_ws.send_frame(0x01, &bobs, &set_text(&LoroDoc::new(), &format!("# Mine\n[manual.pdf](att:{att_id})\n"))).await;
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    let url = reqwest::Url::parse_with_params(&bob.url("/search"), &[("q", "Mine")]).unwrap();
-    let body: Value = bob.http.get(url).send().await.unwrap().json().await.unwrap();
+    // Indexing is in the background: wait for bob's note to show up rather than sleeping a fixed time.
+    let mine = async || {
+        let url = reqwest::Url::parse_with_params(&bob.url("/search"), &[("q", "Mine")]).unwrap();
+        let body: Value = bob.http.get(url).send().await.unwrap().json().await.unwrap();
+        body
+    };
+    let mut body = mine().await;
+    for _ in 0..150 {
+        if body["results"].as_array().unwrap().len() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        body = mine().await;
+    }
     assert_eq!(body["results"].as_array().unwrap().len(), 1, "bob's note is indexed: {body}");
     let url = reqwest::Url::parse_with_params(&bob.url("/search"), &[("q", "warranty")]).unwrap();
     let body: Value = bob.http.get(url).send().await.unwrap().json().await.unwrap();
