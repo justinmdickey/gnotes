@@ -67,8 +67,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     val focus = remember { FocusRequester() }
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     var pickDue by remember { mutableStateOf(false) }
-    // A note opens as a page to read; a tap on its text (or the pencil) turns it into the editor with the cursor there.
-    var editing by androidx.compose.runtime.saveable.rememberSaveable(vm.noteId) { mutableStateOf(false) }
+    // A note you can edit opens as the editor itself (no reading mode): a tap puts the caret where you tapped, and the keyboard comes up then.
     var focusAsked by remember { mutableStateOf(0) }
     val readScroll = androidx.compose.foundation.lazy.rememberLazyListState()
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
@@ -99,14 +98,13 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
         }
     }
     // A brand new note opens with the keyboard up.
-    LaunchedEffect(st.loading, st.canEdit) { if (!st.loading && st.canEdit && st.text.isBlank()) { editing = true; focusAsked++ } }
-    LaunchedEffect(focusAsked) { if (focusAsked > 0 && editing) { kotlinx.coroutines.delay(60); runCatching { focus.requestFocus(); keyboard?.show() } } }
-    fun editAt(offset: Int) {
-        value = TextFieldValue(st.text, TextRange(offset.coerceIn(0, st.text.length)))
-        editing = true; focusAsked++
+    LaunchedEffect(st.loading, st.canEdit) { if (!st.loading && st.canEdit && st.text.isBlank()) focusAsked++ }
+    LaunchedEffect(focusAsked) { if (focusAsked > 0) { kotlinx.coroutines.delay(60); runCatching { focus.requestFocus(); keyboard?.show() } } }
+    fun openTarget(t: MarkdownEdit.Target) = when (t) {
+        is MarkdownEdit.Target.Url -> runCatching { uri.openUri(t.url) }.let { }
+        is MarkdownEdit.Target.Wiki -> vm.noteIdByTitle(t.title)?.let { nav.openNote(it) } ?: toast.show("No note called “${t.title}”", null, null)
+        is MarkdownEdit.Target.Tag -> nav.go(com.erisdor.gnotes.ui.nav.Routes.tag(t.tag))
     }
-    fun doneEditing() { vm.editor.flush(); focusManager.clearFocus(); keyboard?.hide(); editing = false }
-    androidx.activity.compose.BackHandler(enabled = editing && st.canEdit && st.text.isNotBlank()) { doneEditing() }
     val links = remember(vm) {
         MdLinkHandler { kind, target ->
             when (kind) {
@@ -152,7 +150,9 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     val nc = Gnotes.colors
     val dueLabel = remember { { d: String -> "\u202F" + com.erisdor.gnotes.data.TasksLogic.writtenLabel(d, LocalDate.now()).text + "\u202F" } }
     // The rich editor is a list of blocks, one text field each, drawn like the reading view. It lives only while a note is being edited.
-    val blockEd = remember(vm.noteId, editing, mdMode, st.canEdit) { if (editing && !mdMode && st.canEdit) BlockEditor(value.text, value.selection.start, scope) else null }
+    val editable = st.canEdit && !st.loading && st.error == null
+    val blockEd = remember(vm.noteId, editable, mdMode) { if (editable && !mdMode) BlockEditor(st.text, if (st.text.isBlank()) 0 else -1, scope) else null }
+    androidx.activity.compose.BackHandler(enabled = blockEd?.xsel != null) { blockEd?.clearSel() }
     if (blockEd != null) {
         // The editor is the truth while it is open; the rest of the screen reads the note's text and caret from `value`, which mirrors it.
         LaunchedEffect(blockEd) {
@@ -169,8 +169,8 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     val style = remember(dim, accent) { MarkdownStyle(dim, accent) }
     // Markdown mode edits the note's text in a state-based field. `value` stays the screen's copy of the text and caret, as with the block editor:
     // the field's changes are mirrored into it (and saved), and writes made elsewhere on the screen are pushed back into the field.
-    val mdState = remember(vm.noteId, editing, mdMode) { TextFieldState(value.text, value.selection) }
-    if (editing && mdMode && st.canEdit) {
+    val mdState = remember(vm.noteId, editable, mdMode) { TextFieldState(value.text, value.selection) }
+    if (editable && mdMode) {
         LaunchedEffect(mdState) {
             snapshotFlow { mdState.text.toString() to mdState.selection }.collect { (t, sel) ->
                 if (t != value.text) { doc.mirror(TextFieldValue(t, sel)); vm.editor.edit(t) }
@@ -207,7 +207,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                         com.erisdor.gnotes.data.EditorStatus.quiet(st, line) -> {}
                         com.erisdor.gnotes.data.EditorStatus.isError(st, line) -> Text(status.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 2)
                         st.dirty -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Gnotes.colors.dimFg)
-                        !st.loading && st.error == null && st.canEdit && editing -> GIconView("check", tint = Gnotes.colors.dimFg, size = 16, desc = "Saved")
+                        !st.loading && st.error == null && st.canEdit -> GIconView("check", tint = Gnotes.colors.dimFg, size = 16, desc = "Saved")
                         !st.canEdit && !st.loading -> Text("View only", style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg)
                     }
                 },
@@ -277,12 +277,12 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
             when {
                 st.loading -> CircularProgressIndicator(Modifier.align(Alignment.Center).size(28.dp), strokeWidth = 3.dp)
                 st.error != null -> EmptyState("Couldn't open this note", st.error!!, GIcon["offline"], "Try again", vm::retry)
-                !editing || !st.canEdit -> {
+                !st.canEdit -> {
                     val embedIds = remember(st.text) { com.erisdor.gnotes.data.AttachLogic.find(st.text).map { it.id }.distinct() }
                     LaunchedEffect(embedIds) { if (embedIds.isNotEmpty()) { if (attach.auth == null) attach.loadAuth(); embedIds.forEach { attach.loadMeta(it) } } }
                     MarkdownView(
                         st.text, readScroll, Modifier.fillMaxSize(), canEdit = st.canEdit,
-                        onEditAt = { editAt(it) },
+                        onEditAt = {},
                         onToggle = { box -> MarkdownEdit.toggleCheckboxAt(st.text, box + 1)?.let { vm.editor.replace(it.text) } },
                         links = links,
                         embed = { b -> EmbedBlock(b, attach) { e, k -> openAtt = e to k } },
@@ -292,10 +292,6 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                         },
                         header = head, footer = foot,
                     )
-                    if (st.canEdit) FloatingActionButton(
-                        onClick = { editAt(st.text.length) }, Modifier.align(Alignment.BottomEnd).padding(16.dp).liftForToast(),
-                        containerColor = Gnotes.colors.accentBg, contentColor = Gnotes.colors.accentFg,
-                    ) { GIconView("rename", desc = "Edit") }
                 }
                 else -> Column(Modifier.fillMaxSize()) {
                     if (blockEd != null) {
@@ -339,13 +335,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                     if (mdMode) AttachmentStrip(value.text, attach) { e, k -> openAtt = e to k }
                     if (st.canEdit) {
                         val target = MarkdownEdit.targetAt(value.text, value.selection.start)
-                        if (target != null) OpenChip(target) {
-                            when (target) {
-                                is MarkdownEdit.Target.Url -> runCatching { uri.openUri(target.url) }
-                                is MarkdownEdit.Target.Wiki -> vm.noteIdByTitle(target.title)?.let { nav.openNote(it) } ?: toast.show("No note called “${target.title}”", null, null)
-                                is MarkdownEdit.Target.Tag -> nav.go(com.erisdor.gnotes.ui.nav.Routes.tag(target.tag))
-                            }
-                        }
+                        if (target != null && mdMode) OpenChip(target) { openTarget(target) }
                         val wiki = remember(value.text, value.selection) { if (value.selection.collapsed) MarkdownEdit.wikiQuery(value.text, value.selection.start) else null }
                         if (wiki != null) {
                             val q = wiki.second.trim()
