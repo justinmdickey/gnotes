@@ -22,14 +22,15 @@ class NewNoteTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        unlockAndRun {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                // The Intent overload throws on API 34+; only the PendingIntent overload is allowed.
-                startActivityAndCollapse(newNotePendingIntent(this))
-            } else {
-                @Suppress("DEPRECATION")
-                startActivityAndCollapse(newNoteIntent(this))
-            }
+        // startActivityAndCollapse asks SystemUI to launch, and SystemUI itself shows the unlock prompt on a locked phone and
+        // launches after it. Wrapping it in unlockAndRun made SystemUI ask twice and the second request was dropped: the PIN
+        // was accepted but the note never opened (checked on an API 37 emulator).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // The Intent overload throws on API 34+; only the PendingIntent overload is allowed.
+            startActivityAndCollapse(newNotePendingIntent(this))
+        } else {
+            @Suppress("DEPRECATION")
+            startActivityAndCollapse(newNoteIntent(this))
         }
     }
 }
