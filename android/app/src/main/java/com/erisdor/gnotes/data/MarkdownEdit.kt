@@ -79,6 +79,17 @@ object MarkdownEdit {
     }
 
     /**
+     * What the Markdown text field does with one change the keyboard made: [EmbedGuard] keeps collapsed attachment links whole,
+     * then a newline continues a list ([afterEnter]). [before] is the text and selection before the change, [after] as the keyboard left them.
+     */
+    fun typed(before: Edit, after: Edit): Edit {
+        val g = EmbedGuard.apply(before.text, after.text, after.start, after.end)
+        val guarded = if (g.text == after.text && g.start == after.start && g.end == after.end) after else Edit(g.text, g.start, g.end)
+        val fixed = afterEnter(Edit(before.text, before.start), Edit(guarded.text, guarded.start))
+        return if (fixed.text == guarded.text) guarded else fixed
+    }
+
+    /**
      * After the user typed a newline: if the line before it was a list item, start the next one the same way (a checkbox starts unticked,
      * a number counts up); on an empty item, remove the item instead and end the list. [before] is the text and cursor before the newline.
      */

@@ -5,9 +5,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontStyle
@@ -15,26 +14,39 @@ import androidx.compose.ui.text.style.TextDecoration
 import com.erisdor.gnotes.data.TasksLogic
 import com.erisdor.gnotes.data.CollapseMap
 
-/** Light Markdown marking while typing: headings big and bold, `code` fences monospace, list/checkbox marks dim. Text length never changes. */
-class MarkdownStyle(private val dim: Color, private val accent: Color) : VisualTransformation {
-    /** Attachment links are drawn as their labels only; the note text keeps them. */
-    override fun filter(text: AnnotatedString): TransformedText {
-        val styled = annotate(text.text)
-        val map = CollapseMap.of(text.text)
-        if (map.spans.isEmpty()) return TransformedText(styled, OffsetMapping.Identity)
-        val out = buildAnnotatedString {
-            var at = 0
-            for (c in map.spans) {
-                append(styled.subSequence(at, c.start))
-                pushStyle(SpanStyle(color = accent, fontWeight = FontWeight.Medium, textDecoration = TextDecoration.Underline)); append(c.label); pop()
-                at = c.end
-            }
-            append(styled.subSequence(at, styled.length))
+/** Light Markdown marking while typing: headings big and bold, `code` fences monospace, list/checkbox marks dim; attachment links are drawn as their labels. */
+class MarkdownStyle(private val dim: Color, private val accent: Color) {
+    /** The marking for the state-based text field: the text with attachment links shown as their labels (the note text keeps them), styled. */
+    val output: OutputTransformation = object : OutputTransformation {
+        override fun TextFieldBuffer.transformOutput() { drawn(this) }
+    }
+
+    private fun drawn(buf: TextFieldBuffer) {
+        val text = buf.asCharSequence().toString()
+        val d = display(text)
+        // Replace the collapsed links last to first, so earlier offsets stay true, then lay the styles on in display offsets.
+        for (c in CollapseMap.of(text).spans.asReversed()) buf.replace(c.start, c.end, c.label)
+        for (r in d.styles) buf.addStyle(r.item, r.start, r.end)
+    }
+
+    /** What the text looks like while typing: [Shown.text] is what is drawn, [Shown.styles] are in its offsets. Pure, so it can be tested. */
+    class Shown(val text: String, val styles: List<AnnotatedString.Range<SpanStyle>>)
+
+    fun display(text: String): Shown {
+        val styled = annotate(text)
+        val map = CollapseMap.of(text)
+        val shown = StringBuilder(text)
+        for (c in map.spans.asReversed()) shown.replace(c.start, c.end, c.label)
+        val out = ArrayList<AnnotatedString.Range<SpanStyle>>()
+        for (r in styled.spanStyles) {
+            val a = map.toDisplay(r.start); val b = map.toDisplay(r.end)
+            if (b > a) out += AnnotatedString.Range(r.item, a, b)
         }
-        return TransformedText(out, object : OffsetMapping {
-            override fun originalToTransformed(offset: Int) = map.toDisplay(offset)
-            override fun transformedToOriginal(offset: Int) = map.toOriginal(offset)
-        })
+        for (c in map.spans) {
+            val a = map.toDisplay(c.start)
+            out += AnnotatedString.Range(SpanStyle(color = accent, fontWeight = FontWeight.Medium, textDecoration = TextDecoration.Underline), a, a + c.label.length)
+        }
+        return Shown(shown.toString(), out)
     }
 
     fun annotate(text: String): AnnotatedString = buildAnnotatedString {
