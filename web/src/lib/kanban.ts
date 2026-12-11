@@ -306,6 +306,35 @@ function button(cls: string, label: string, text: string, run: () => void) {
   return b;
 }
 
+/** Boards that watch the editor's width, so they can spread past the text column (see `spread`). */
+const spreaders = new WeakMap<HTMLElement, ResizeObserver>();
+
+/**
+ * A board wider than the text column spreads sideways into the margins when the window has room, evenly on both sides,
+ * and scrolls inside itself when it still doesn't fit. Called again after every redraw and whenever the editor resizes.
+ */
+function spread(dom: HTMLElement, view: EditorView) {
+  const apply = () => {
+    const board = dom.querySelector<HTMLElement>(".cm-kanban");
+    if (!dom.isConnected || !board) {
+      spreaders.get(dom)?.disconnect();
+      spreaders.delete(dom);
+      return;
+    }
+    dom.style.marginInline = "";
+    const column = dom.clientWidth;
+    const room = view.scrollDOM.clientWidth;
+    const side = Math.min(Math.max(0, (board.scrollWidth - column) / 2), Math.max(0, (room - column) / 2 - 16));
+    if (side > 0) dom.style.marginInline = `${-Math.floor(side)}px`;
+  };
+  if (!spreaders.has(dom)) {
+    const ro = new ResizeObserver(apply);
+    ro.observe(view.scrollDOM);
+    spreaders.set(dom, ro);
+  }
+  requestAnimationFrame(apply);
+}
+
 class BoardWidget extends WidgetType {
   constructor(
     readonly src: string,
@@ -338,6 +367,7 @@ class BoardWidget extends WidgetType {
     // A finger dragging a card mustn't scroll the page; this has to be listening before the touch starts.
     dom.addEventListener("touchmove", (e) => dom.classList.contains("dragging") && e.preventDefault(), { passive: false });
     this.render(dom, view);
+    spread(dom, view);
     return dom;
   }
 
@@ -355,6 +385,7 @@ class BoardWidget extends WidgetType {
         redrawing = false;
       }
       this.render(dom, view);
+      spread(dom, view);
       if (active?.title) {
         const t = dom.querySelector<HTMLElement>(`.cm-kanban-title[data-col="${active.col}"]`);
         if (t) placeCaret(t, false, active.offset);
