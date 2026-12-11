@@ -1,6 +1,11 @@
 package com.erisdor.gnotes.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -59,6 +64,10 @@ import com.erisdor.gnotes.data.Blk
 import com.erisdor.gnotes.data.Edit
 import com.erisdor.gnotes.data.MdBlock
 import com.erisdor.gnotes.data.Marks
+import com.erisdor.gnotes.data.Parsed
+import com.erisdor.gnotes.data.Run
+import com.erisdor.gnotes.data.Styled
+import com.erisdor.gnotes.data.Styles
 import com.erisdor.gnotes.data.RichEdit
 import com.erisdor.gnotes.data.RichText
 import com.erisdor.gnotes.data.TasksLogic
@@ -73,27 +82,70 @@ import kotlinx.coroutines.yield
  */
 internal const val SENT = '​'
 
-/** One block on the page: its parsed form and, for text, the field you type in. */
+/**
+ * One block on the page: its parsed form and, for text, the field you type in. The field holds only the visible characters; bold, italic,
+ * strike, code and links live in [runs] beside it. Markdown is made from them in [body] and read back into them in [setBody].
+ */
 @Stable
 internal class EBlock(blk: Blk) {
     var blk by mutableStateOf(blk)
-    val field: TextFieldState? = if (blk.kind.text) TextFieldState(SENT + blk.body, TextRange(blk.body.length + 1)) else null
+    private val first: Parsed? = if (blk.kind.text && blk.kind != BKind.Code) Styles.parse(blk.body) else null
+    val field: TextFieldState? = if (blk.kind.text) (first?.text ?: blk.body).let { TextFieldState(SENT + it, TextRange(it.length + 1)) } else null
+    var runs by mutableStateOf(first?.runs ?: emptyList())
+    /** What the block was when it was read: while text and runs still equal it, [body] gives back [baseMd] byte for byte. */
+    private var base: Parsed? = first
+    private var baseMd: String = blk.body
     val id get() = blk.id
+    val styled get() = field != null && blk.kind != BKind.Code
 
-    fun body(): String {
+    /** The visible text (no marker). */
+    fun vis(): String {
         val t = field?.text ?: return blk.body
         return if (t.isNotEmpty() && t[0] == SENT) t.substring(1) else t.toString()
     }
 
-    fun current(): Blk = if (field != null) blk.copy(body = body()) else blk
-    fun setBody(s: String) { field?.setTextAndPlaceCursorAtEnd(SENT + s) }
+    private fun unchanged(v: String): Parsed? = base?.takeIf { it.text == v && it.runs == Styles.norm(runs, v.length) }
 
-    /** The selection in body offsets. */
-    fun selection(): TextRange {
+    /** The block's Markdown: the original when nothing changed, otherwise written fresh with canonical marks. */
+    fun body(): String {
+        if (field == null) return blk.body
+        val v = vis()
+        if (!styled) return v
+        return if (unchanged(v) != null) baseMd else Styles.serialise(Styled(v, runs)).md
+    }
+
+    /** For each visible offset (and the end), where it is in [body]. */
+    private fun map(): IntArray {
+        val v = vis()
+        if (!styled) return IntArray(v.length + 1) { it }
+        return unchanged(v)?.map ?: Styles.serialise(Styled(v, runs)).map
+    }
+
+    fun current(): Blk = if (field != null) blk.copy(body = body()) else blk
+    fun setBody(s: String) {
+        val f = field ?: return
+        if (!styled) { f.setTextAndPlaceCursorAtEnd(SENT + s); return }
+        val p = Styles.parse(s)
+        base = p; baseMd = s
+        f.setTextAndPlaceCursorAtEnd(SENT + p.text)
+        runs = p.runs
+    }
+
+    /** The selection in visible offsets. */
+    fun vsel(): TextRange {
         val f = field ?: return TextRange.Zero
-        val n = body().length
+        val n = vis().length
         return TextRange((f.selection.start - 1).coerceIn(0, n), (f.selection.end - 1).coerceIn(0, n))
     }
+
+    /** The selection in [body] (Markdown) offsets: what the rest of the note works in. */
+    fun selection(): TextRange {
+        val v = vsel(); val m = map()
+        return TextRange(m[v.start.coerceIn(0, m.size - 1)], m[v.end.coerceIn(0, m.size - 1)])
+    }
+
+    /** A [body] offset as a visible offset. */
+    fun mdToVis(o: Int): Int = Styles.mdToVis(map(), o)
 }
 
 internal data class FocusReq(val id: Long, val caret: Int, val serial: Int)
@@ -179,10 +231,22 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
     fun setStyle(prefix: String) { val e = focused() ?: return; val d = doc(); val i = d.indexOf(e.id); if (i >= 0) apply(d.setStyle(i, prefix)) }
     fun indent(dir: Int) { val e = focused() ?: return; val d = doc(); val i = d.indexOf(e.id); if (i >= 0) apply(d.indent(i, dir)) }
 
-    /** Styles asked for with no selection: they apply to what is typed at [at] in block [id], and lapse when the caret goes elsewhere. */
+    /** Styles asked for with no selection: they apply to what is typed at visible offset [at] in block [id], and lapse when the caret goes elsewhere. */
     class Pend(val id: Long, val at: Int, val kinds: Map<RichText.Kind, Boolean>)
 
     var pend by mutableStateOf<Pend?>(null)
+
+    /** Set when a tap lands on a link: the screen then shows the link sheet. */
+    var linkRequest by mutableStateOf(false)
+
+    /** A tap on [e]: when the caret ends up in a link, ask for its sheet. */
+    fun tapped(e: EBlock) {
+        scope.launch {
+            yield(); yield()
+            val v = e.vsel()
+            if (e.styled && v.collapsed && Marks.linkAt(Styled(e.vis(), e.runs), v.start) != null) { focusedId = e.id; linkRequest = true }
+        }
+    }
 
     private fun pendFor(e: EBlock, caret: Int) = pend?.takeIf { it.id == e.id && it.at == caret }?.kinds
 
@@ -192,49 +256,60 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
      */
     fun toggleInline(mark: String) {
         val e = focused() ?: return
-        val f = e.field ?: return
-        if (e.blk.kind == BKind.Code) return
+        if (!e.styled) return
         val kind = Marks.kindOf(mark)
-        val sel = e.selection()
-        if (!sel.collapsed) {
-            val r = Marks.toggleRange(Edit(e.body(), sel.min, sel.max), kind)
+        val v = e.vsel()
+        val st = Styled(e.vis(), e.runs)
+        if (!v.collapsed) {
+            val r = Marks.toggleRange(st, v.min, v.max, kind)
             pend = null
-            if (r.text == e.body()) return
-            structural = true
-            f.edit { replace(0, length, SENT + r.text); selection = TextRange(r.start + 1, r.end + 1) }
+            if (r.runs != Styles.norm(e.runs, st.text.length)) { structural = true; e.runs = r.runs }
             return
         }
-        val body = e.body()
-        val c = sel.start
+        val c = v.start
         val kinds = (pendFor(e, c) ?: emptyMap()).toMutableMap()
-        val now = Marks.active(Edit(body, c), kinds)
-        val want = kind !in now
-        if (want == Marks.inside(RichText.inlineModel(body), kind, c)) kinds.remove(kind) else kinds[kind] = want
+        val want = kind !in Marks.active(st, c, c, kinds)
+        if (want == Styles.inside(st.runs, kind, c)) kinds.remove(kind) else kinds[kind] = want
         pend = if (kinds.isEmpty()) null else Pend(e.id, c, kinds)
     }
 
-    /** Called by the field when its selection moves: a caret rests outside a run's hidden marks; armed styles lapse when it leaves its spot. */
+    /** Called by the field when its selection moves: armed styles lapse when the caret leaves their spot. */
     fun selectionMoved(e: EBlock) {
-        val f = e.field ?: return
-        val sel = e.selection()
-        if (!sel.collapsed) { if (pend != null) pend = null; return }
-        if (e.blk.kind != BKind.Code) {
-            val c = Marks.snapCaret(e.body(), sel.start)
-            if (c != sel.start) { f.edit { selection = TextRange(c + 1) }; return }
-        }
-        val p = pend
-        if (p != null && (p.id != e.id || p.at != sel.start)) pend = null
+        val sel = e.vsel()
+        val p = pend ?: return
+        if (!sel.collapsed || p.id != e.id || p.at != sel.start) pend = null
     }
 
     /** Inline styles that apply to the next typed character (or to the whole selection), for the bar's accent colours. */
     fun marks(): Set<RichText.Kind> {
         val e = focused() ?: return emptySet()
-        if (e.blk.kind == BKind.Code) return emptySet()
-        val sel = e.selection()
-        val body = e.body()
-        val out = Marks.active(Edit(body, sel.min, sel.max), if (sel.collapsed) pendFor(e, sel.start) else null).toMutableSet()
-        if (RichText.Kind.Link in RichText.inlineModel(body).activeAt(sel.start)) out += RichText.Kind.Link
+        if (!e.styled) return emptySet()
+        val v = e.vsel()
+        val st = Styled(e.vis(), e.runs)
+        val out = Marks.active(st, v.min, v.max, if (v.collapsed) pendFor(e, v.start) else null).toMutableSet()
+        if (Marks.linkAt(st, v.min, v.max) != null) out += RichText.Kind.Link
         return out
+    }
+
+    /** The address of the link under the caret (or at the selection's start), for the link sheet. */
+    fun linkUrl(): String? {
+        val e = focused() ?: return null
+        if (!e.styled) return null
+        val v = e.vsel()
+        return Marks.linkAt(Styled(e.vis(), e.runs), v.min, v.max)?.url
+    }
+
+    /** Puts [url] on the selection, the word at the caret or the link under it (blank removes it). One undo step. */
+    fun setLink(url: String) {
+        val e = focused() ?: return
+        val f = e.field ?: return
+        if (!e.styled) return
+        val v = e.vsel()
+        val (r, caret) = Marks.setLink(Styled(e.vis(), e.runs), v.min, v.max, url.trim())
+        structural = true
+        if (r.text != e.vis()) f.edit { replace(0, length, SENT + r.text); selection = TextRange(caret + 1) }
+        e.runs = r.runs
+        pend = null
     }
 
     /** Taps below the last block: the caret goes to the end of the note (a new line when the note ends in a picture, table or code). */
@@ -347,7 +422,7 @@ private fun BlockField(
     val field = eb.field ?: return
     val fr = focus ?: remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val output = remember(p.c, due, code) { if (code) null else InlineOutput(p, due) }
+    val output = remember(p.c, due, code, eb) { if (code) null else InlineOutput(eb, p, due) }
     val filter = remember(eb) { EditFilter(eb, ed) }
     val req = ed.focusReq
     LaunchedEffect(req?.serial) {
@@ -355,13 +430,13 @@ private fun BlockField(
             yield()
             runCatching { fr.requestFocus() }
             if (req.caret >= 0) {
-                field.edit { selection = TextRange(1 + req.caret.coerceIn(0, eb.body().length)) }
+                field.edit { selection = TextRange(1 + eb.mdToVis(req.caret.coerceIn(0, eb.body().length)).coerceIn(0, eb.vis().length)) }
                 keyboard?.show()
             }
             ed.consume(req)
         }
     }
-    // The caret never sits in front of the marker.
+    // The caret never sits in front of the marker; armed styles lapse when it moves.
     LaunchedEffect(field) {
         snapshotFlow { field.selection }.collect { s ->
             if (s.min < 1 && field.text.isNotEmpty()) field.edit { selection = TextRange(maxOf(1, s.start), maxOf(1, s.end)) } else ed.selectionMoved(eb)
@@ -370,7 +445,13 @@ private fun BlockField(
     val text = style.copy(color = color)
     BasicTextField(
         state = field,
-        modifier = modifier.focusRequester(fr).onFocusChanged { if (it.isFocused) ed.focusedId = eb.id }.onPreviewKeyEvent { ev ->
+        modifier = modifier.focusRequester(fr).pointerInput(eb) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val up = waitForUpOrCancellation(PointerEventPass.Initial)
+                if (up != null && (up.position - down.position).getDistance() < viewConfiguration.touchSlop && up.uptimeMillis - down.uptimeMillis < 300) ed.tapped(eb)
+            }
+        }.onFocusChanged { if (it.isFocused) ed.focusedId = eb.id }.onPreviewKeyEvent { ev ->
             if (ev.type == KeyEventType.KeyDown && ev.key == Key.Backspace && !ev.isCtrlPressed && field.selection.collapsed && field.selection.start <= 1) { ed.backspace(eb); true } else false
         },
         textStyle = text,
@@ -385,7 +466,7 @@ private fun BlockField(
     )
 }
 
-/** Keeps the marker, turns Enter into a split, a typed `- ` into a list line, and hidden marks into one-step deletes. */
+/** Keeps the marker, turns Enter into a split, a typed `- ` into a list line, and keeps the style runs in step with every edit. */
 private class EditFilter(val eb: EBlock, val ed: BlockEditor) : InputTransformation {
     override fun TextFieldBuffer.transformInput() {
         if (changes.changeCount == 0) { clamp(); return }
@@ -399,43 +480,57 @@ private class EditFilter(val eb: EBlock, val ed: BlockEditor) : InputTransformat
         }
         clamp()
         val kind = eb.blk.kind
-        val cuts = ArrayList<Int>()
-        for (i in 0 until changes.changeCount) { val r = changes.getRange(i); for (k in r.min until minOf(r.max, cur.length)) if (cur[k] == '\n') cuts += k }
-        if (cuts.isNotEmpty()) {
-            val full = cur.substring(1)
+        val oldVis = if (before.isNotEmpty() && before[0] == SENT) before.substring(1) else before.toString()
+        val newVis = cur.substring(1)
+        val oSel = originalSelection
+        val oa = (minOf(oSel.start, oSel.end) - 1).coerceIn(0, oldVis.length); val ob = (maxOf(oSel.start, oSel.end) - 1).coerceIn(0, oldVis.length)
+        val rep = changes.takeIf { it.changeCount == 1 }?.getOriginalRange(0)?.let { (it.min - 1)..(it.max - 2) }
+        val ch = Marks.locate(oldVis, newVis, oa, ob, rep)
+
+        // The style runs after this edit (Code blocks and plain blocks hold none).
+        val old = Styled(oldVis, Styles.norm(eb.runs, oldVis.length))
+        val p = ed.pend
+        val pendMap = if (p != null && p.id == eb.id && ch.from <= p.at && p.at <= ch.to) p.kinds else null
+        val res = if (eb.styled) Marks.input(old, ch.from, ch.to, ch.ins, pendMap) else null
+        val styled = res?.styled ?: Styled(newVis, emptyList())
+
+        // Enter splits the block: the note's Markdown (marks written) goes to the document, the keyboard's change is undone.
+        val cutsVis = ArrayList<Int>()
+        if (styled.text == newVis) for (k in ch.ins.indices) if (ch.ins[k] == '\n') cutsVis += ch.from + k
+        if (cutsVis.isNotEmpty()) {
+            val full: String; val cuts: List<Int>; val caret: Int
+            val c = (selection.start - 1).coerceIn(0, styled.text.length)
+            if (eb.styled) { val sr = Styles.serialise(styled); full = sr.md; cuts = cutsVis.map { sr.map[it] }; caret = sr.map[c] }
+            else { full = newVis; cuts = cutsVis; caret = c }
             val leave = (kind == BKind.Quote || kind == BKind.Code) &&
-                !(cuts.size == 1 && cuts[0] == cur.length - 1 && full.length >= 2 && full[full.length - 2] == '\n')
+                !(cuts.size == 1 && cuts[0] == full.length - 1 && full.length >= 2 && full[full.length - 2] == '\n')
             if (!leave) {
-                val caret = maxOf(0, selection.start - 1)
                 revertAllChanges()
-                ed.scope.launch { ed.enter(eb, full, cuts.map { it - 1 }, caret) }
+                ed.scope.launch { ed.enter(eb, full, cuts, caret) }
                 return
             }
         }
-        if (kind == BKind.Paragraph && BlockDoc.hasMark(cur.substring(1)) && !BlockDoc.hasMark(if (before.isEmpty()) "" else before.substring(1))) {
+
+        // Take the edit: runs, and the text itself when a typed or pasted Markdown mark was turned into a style.
+        if (styled.text != newVis) replace(0, length, SENT + styled.text)
+        res?.caret?.let { selection = TextRange(it + 1) }
+        if (eb.styled) eb.runs = styled.runs
+
+        if (kind == BKind.Paragraph && BlockDoc.hasMark(styled.text) && !BlockDoc.hasMark(oldVis)) {
             ed.scope.launch { ed.shortcut(eb) }
             return
         }
-        if (kind != BKind.Code) {
-            val p = ed.pend
-            if (p != null) {
-                val old = Edit(before.toString(), originalSelection.start, originalSelection.end)
-                val typed = if (p.id == eb.id && p.at == originalSelection.start - 1) Marks.typed(old, Edit(cur.toString(), selection.start, selection.end), p.kinds) else null
-                if (typed != null) {
-                    replace(0, length, typed.text)
-                    selection = TextRange(typed.start.coerceIn(1, length))
-                    ed.pend = BlockEditor.Pend(eb.id, typed.start - 1, p.kinds)
-                    return
-                }
-                // Text typed that needs no marks (a blank before the next word, say): the request stays, moved along with the caret.
-                if (p.id == eb.id && p.at == originalSelection.start - 1 && selection.collapsed && cur.length > before.length) ed.pend = BlockEditor.Pend(eb.id, selection.start - 1, p.kinds)
-            }
+        if (kind != BKind.Code && res?.caret == null && styled.text == newVis) {
             val r = RichEdit.afterChange(Edit(before.toString(), originalSelection.start, originalSelection.end), Edit(cur.toString(), selection.start, selection.end))
             if (r.blocked == null && r.edit.text != cur.toString()) {
+                val fixed = Marks.rediff(styled, r.edit.text.substring(1))
                 replace(0, length, r.edit.text)
                 selection = TextRange(r.edit.start.coerceIn(1, length), r.edit.end.coerceIn(1, length))
+                eb.runs = fixed.runs
             }
         }
+        // Armed or disarmed styles carry on with the caret.
+        ed.pend = res?.pend?.takeIf { selection.collapsed }?.let { BlockEditor.Pend(eb.id, selection.start - 1, it) }
     }
 
     private fun TextFieldBuffer.clamp() {
@@ -443,26 +538,47 @@ private class EditFilter(val eb: EBlock, val ed: BlockEditor) : InputTransformat
     }
 }
 
-/** Hides a block's marks (`**`, links' brackets) and styles what they enclosed, with the same looks the reading view uses. */
-private class InlineOutput(val p: MdPalette, val due: (String) -> String) : OutputTransformation {
+/** Draws a block's runs (and its wiki links, dates, tags, attachments, which stay written in the text) with the reading view's looks. */
+private class InlineOutput(val eb: EBlock, val p: MdPalette, val due: (String) -> String) : OutputTransformation {
+    private fun marker(c: Char) = c == '*' || c == '_' || c == '~' || c == '`'
+
     override fun TextFieldBuffer.transformOutput() {
         val full = asCharSequence().toString()
         if (full.length <= 1) return
-        val m = RichText.inlineModel(full.substring(1), due)
-        if (m.segs.isEmpty()) return
+        val vis = full.substring(1)
+        // Literal marker characters are text here, never marks: hide them from the model so only the other constructs are found.
+        val m = RichText.inlineModel(vis.map { if (marker(it)) 'a' else it }.joinToString(""), due)
+        val moved = m.segs.any { it.kind != RichText.SegKind.Copy }
         for (s in m.segs.asReversed()) when (s.kind) {
             RichText.SegKind.Hidden -> replace(s.os + 1, s.oe + 1, "")
-            RichText.SegKind.Replaced -> replace(s.os + 1, s.oe + 1, m.display.substring(s.ds, s.de))
+            RichText.SegKind.Replaced -> {
+                val shown = m.display.substring(s.ds, s.de)
+                val real = vis.substring(s.os, s.oe)
+                val label = if (real.any(::marker)) Regex("^!?\\[([^\\]\\n]*)]").find(real)?.groupValues?.get(1)?.ifBlank { null } else null
+                replace(s.os + 1, s.oe + 1, label ?: shown)
+            }
             else -> {}
         }
         for (sp in m.spans) styleOf(sp)?.let { addStyle(it, sp.start + 1, sp.end + 1) }
+        val dlen = if (moved) m.display.length else vis.length
+        for (r in eb.runs) {
+            val st = runStyle(r) ?: continue
+            val a = if (moved) m.toDisplay(r.start) else r.start
+            val z = if (moved) m.toDisplay(r.end) else r.end
+            if (z > a && z <= dlen) addStyle(st, a + 1, z + 1)
+        }
     }
 
-    private fun styleOf(s: RichText.Span): SpanStyle? = when (s.kind) {
+    private fun runStyle(r: Run): SpanStyle? = when (r.kind) {
         RichText.Kind.Bold -> p.s.bold
         RichText.Kind.Italic -> p.s.italic
         RichText.Kind.Strike -> p.s.strike
         RichText.Kind.Code -> p.s.code
+        RichText.Kind.Link -> p.s.link
+        else -> null
+    }
+
+    private fun styleOf(s: RichText.Span): SpanStyle? = when (s.kind) {
         RichText.Kind.Link, RichText.Kind.Wiki -> p.s.link
         RichText.Kind.Tag -> p.s.tag
         RichText.Kind.Due -> TasksLogic.writtenLabel(s.target, p.today).tone.let { p.s.due.copy(color = p.s.dueInk(it), background = p.s.dueWash(it)) }

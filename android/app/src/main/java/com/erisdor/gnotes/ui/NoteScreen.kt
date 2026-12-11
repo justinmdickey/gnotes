@@ -405,13 +405,28 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
           }
         }
     }
-    if (linkDialog) {
-        var url by remember { mutableStateOf("https://") }
+    if (linkDialog || blockEd?.linkRequest == true) {
+        val existing = remember { blockEd?.linkUrl() }
+        var url by remember { mutableStateOf(existing ?: "https://") }
+        val close = { linkDialog = false; blockEd?.linkRequest = false }
         AlertDialog(
-            onDismissRequest = { linkDialog = false }, title = { Text("Add a link") },
+            onDismissRequest = close, title = { Text(if (existing != null) "Edit link" else "Add a link") },
             text = { OutlinedTextField(url, { url = it }, singleLine = true, label = { Text("Address") }) },
-            confirmButton = { TextButton(onClick = { if (url.isNotBlank() && url != "https://") { value = value.apply(com.erisdor.gnotes.data.RichEdit.link(value.edit(), url.trim())); vm.editor.edit(value.text) }; linkDialog = false }) { Text("Add") } },
-            dismissButton = { TextButton(onClick = { linkDialog = false }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (url.isNotBlank() && url != "https://") {
+                        if (blockEd != null) blockEd.setLink(url)
+                        else { value = value.apply(com.erisdor.gnotes.data.RichEdit.link(value.edit(), url.trim())); vm.editor.edit(value.text) }
+                    }
+                    close()
+                }) { Text(if (existing != null) "Save" else "Add") }
+            },
+            dismissButton = {
+                Row {
+                    if (existing != null && blockEd != null) TextButton(onClick = { blockEd.setLink(""); close() }) { Text("Remove link") }
+                    TextButton(onClick = close) { Text("Cancel") }
+                }
+            },
         )
     }
     if (pickDue) {
