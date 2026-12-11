@@ -69,4 +69,37 @@ class SlashMenuTest {
         assertEquals("```\n\n```", r.text); assertEquals(4, r.start)
         assertTrue(SlashMenu.apply(Edit("", 0), Item.Table)!!.text.startsWith("| Column 1 |"))
     }
+
+    /** What the web's `insertBlock(view, text)` writes: `before + text + "\n"` after the cursor's line (or on its blank line). */
+    private fun web(doc: String, caret: Int, block: String): String {
+        val ls = doc.lastIndexOf('\n', caret - 1) + 1
+        val le = doc.indexOf('\n', caret).let { if (it < 0) doc.length else it }
+        val lineNo = doc.substring(0, ls).count { it == '\n' } + 1
+        val blank = le == ls && lineNo > 1
+        val at = if (blank) ls else le
+        val before = if (blank) (if (doc.substring(0, ls).split('\n').let { it[it.size - 2] }.isNotEmpty()) "\n" else "") else "\n\n"
+        return doc.substring(0, at) + before + block + "\n" + doc.substring(at)
+    }
+
+    @Test fun kanbanBoardIsInTheMenuAndWritesWhatTheWebWrites() {
+        assertEquals(Item.Kanban, labels("kanban").first()); assertEquals(Item.Kanban, labels("board").first())
+        assertEquals("```kanban\n## To do\n- \n\n## Doing\n\n## Done\n```", SlashMenu.BOARD)
+        for ((doc, caret) in listOf("intro" to 5, "intro\n\n" to 7, "intro\n" to 6, "a\n\nb\n\nc" to 4, "first line\nsecond" to 3)) {
+            assertEquals("kanban in <$doc>", web(doc, caret, SlashMenu.BOARD), SlashMenu.apply(Edit(doc, caret), Item.Kanban)!!.text)
+            assertEquals("table in <$doc>", web(doc, caret, SlashMenu.TABLE), SlashMenu.apply(Edit(doc, caret), Item.Table)!!.text)
+        }
+    }
+
+    @Test fun anInsertedBoardAndTableAreBlocksOfThatKind() {
+        val b = BlockDoc.parse(SlashMenu.insertBlock(Edit("intro", 5), SlashMenu.BOARD).text)
+        assertEquals(listOf(BKind.Paragraph, BKind.Board), b.blocks.map { it.kind })
+        assertEquals(SlashMenu.BOARD, b.blocks[1].body)
+        val k = Kanban.parse(b.blocks[1].body)
+        assertEquals(listOf("To do", "Doing", "Done"), k.columns.map { it.title })
+        assertEquals(listOf(1, 0, 0), k.columns.map { it.cards.size })
+        val t = BlockDoc.parse(SlashMenu.insertBlock(Edit("intro", 5), SlashMenu.TABLE).text)
+        assertEquals(listOf(BKind.Paragraph, BKind.Table), t.blocks.map { it.kind })
+        assertEquals(3, Tables.parse(t.blocks[1].body)!!.cols)
+        assertEquals(2, Tables.parse(t.blocks[1].body)!!.rows.size)
+    }
 }

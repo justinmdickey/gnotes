@@ -2,8 +2,7 @@ package com.erisdor.gnotes.data
 
 /**
  * The "/" menu, the same list as the web editor's (web/src/lib/slash.ts): type a slash at the start of a line or after a space, then pick a
- * style or something to add. Pure functions on text, tested on the JVM. Kanban boards and the emoji picker are left out: Android has no
- * fenced-board renderer and the keyboard has emoji.
+ * style or something to add. Pure functions on text, tested on the JVM. The emoji picker is left out: the keyboard has emoji.
  */
 object SlashMenu {
     enum class Section(val title: String) { Text("Text"), Add("Add"), Ai("AI") }
@@ -20,6 +19,7 @@ object SlashMenu {
         Quote("Quote", "quote", Section.Text, "> ", listOf("blockquote")),
         Code("Code Block", "code", Section.Add, null, listOf("fence")),
         Table("Table", "table", Section.Add, null, listOf("grid")),
+        Kanban("Kanban Board", "board", Section.Add, null, listOf("board", "kanban", "columns", "trello")),
         Photo("Photo", "camera", Section.Add, null, listOf("image", "picture")),
         File("File", "file", Section.Add, null, listOf("attach", "attachment")),
         Voice("Voice Memo", "mic", Section.Add, null, listOf("record", "audio")),
@@ -84,10 +84,15 @@ object SlashMenu {
         item.prefix != null -> MarkdownEdit.setBlock(e, item.prefix)
         item == Item.Code -> codeBlock(e)
         item == Item.Table -> insertBlock(e, TABLE)
+        item == Item.Kanban -> insertBlock(e, BOARD)
         else -> null
     }
 
-    const val TABLE = "| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n|  |  |  |\n|  |  |  |"
+    /** What the web's Table item inserts: a header row and two empty rows, three columns. */
+    const val TABLE = Tables.STARTER
+
+    /** What the web's Kanban Board item inserts (kanban.ts `template`): To do with one empty card, Doing and Done. */
+    const val BOARD = "```kanban\n## To do\n- \n\n## Doing\n\n## Done\n```"
 
     /** An empty fenced block with the caret inside; on a line with text it goes under that line. */
     fun codeBlock(e: Edit): Edit {

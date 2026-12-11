@@ -363,6 +363,14 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                             val canAI = features.summaries && st.canEdit
                             SlashPopup(com.erisdor.gnotes.data.SlashMenu.filter(slash.typed, canAI)) { item ->
                                 val removed = com.erisdor.gnotes.data.SlashMenu.remove(value.edit(), slash)
+                                val SM = com.erisdor.gnotes.data.SlashMenu
+                                val Table = com.erisdor.gnotes.data.SlashMenu.Item.Table; val Kan = com.erisdor.gnotes.data.SlashMenu.Item.Kanban
+                                if (blockEd != null && (item == Table || item == Kan)) {
+                                    // The block editor takes a table or board itself, so the new block gets the caret (the screen's copy follows the editor).
+                                    blockEd.insertBlock(removed.text, removed.start, if (item == Table) SM.TABLE else SM.BOARD)
+                                    slashDismissed = -1
+                                    return@SlashPopup
+                                }
                                 val done = com.erisdor.gnotes.data.SlashMenu.apply(removed, item) ?: removed
                                 value = value.apply(done); vm.editor.edit(value.text)
                                 slashDismissed = -1
@@ -394,6 +402,8 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                                 marks = blockEd.marks(),
                                 onBlock = blockEd::setStyle, onInline = blockEd::toggleInline, onIndent = blockEd::indent,
                                 onLink = { linkDialog = true },
+                                onTable = { val c = blockEd.caret(); blockEd.insertBlock(blockEd.markdown(), c.second, com.erisdor.gnotes.data.SlashMenu.TABLE) },
+                                onBoard = { val c = blockEd.caret(); blockEd.insertBlock(blockEd.markdown(), c.second, com.erisdor.gnotes.data.SlashMenu.BOARD) },
                                 onUndo = if (blockEd.canUndo) blockEd::undo else null, onRedo = if (blockEd.canRedo) blockEd::redo else null,
                             )
                         }
@@ -558,7 +568,7 @@ private fun SlashPopup(matches: List<com.erisdor.gnotes.data.SlashMenu.Match>, o
 private fun RichBar(
     inList: Boolean, heading: Int, block: String?, marks: Set<com.erisdor.gnotes.data.RichText.Kind>,
     onBlock: (String) -> Unit, onInline: (String) -> Unit, onIndent: (Int) -> Unit, onLink: () -> Unit,
-    onUndo: (() -> Unit)? = null, onRedo: (() -> Unit)? = null,
+    onTable: () -> Unit, onBoard: () -> Unit, onUndo: (() -> Unit)? = null, onRedo: (() -> Unit)? = null,
 ) {
     val on = Gnotes.colors.accent
     val off = Gnotes.colors.fg
@@ -595,6 +605,8 @@ private fun RichBar(
                 tog("quote", "Quote", block == "> ") { onBlock("> ") }
                 tog("code", "Code", com.erisdor.gnotes.data.RichText.Kind.Code in marks) { onInline("`") }
                 tog("link", "Link", com.erisdor.gnotes.data.RichText.Kind.Link in marks) { onLink() }
+                tog("table", "Insert table", false) { onTable() }
+                tog("board", "Insert kanban board", false) { onBoard() }
                 TextButton(onClick = { onUndo?.invoke() }, enabled = onUndo != null, modifier = Modifier.semantics { contentDescription = "Undo" }) { Text("↶", color = off) }
                 TextButton(onClick = { onRedo?.invoke() }, enabled = onRedo != null, modifier = Modifier.semantics { contentDescription = "Redo" }) { Text("↷", color = off) }
                 if (inList) {

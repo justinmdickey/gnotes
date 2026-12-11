@@ -26,12 +26,13 @@ if [ "$MODE" = ci ]; then
   SEQ="./gradlew --stacktrace clean && ./gradlew --stacktrace testDebugUnitTest && ./gradlew --stacktrace assembleDebug && ./gradlew --stacktrace assembleRelease"
 else
   LIMITS="--memory=8g --cpus=8"
-  SEQ="./gradlew -Dorg.gradle.jvmargs='-Xmx4g -XX:MaxMetaspaceSize=768m' -Dorg.gradle.workers.max=6 -Dorg.gradle.parallel=true -Dorg.gradle.caching=true --stacktrace ${*:-testDebugUnitTest}"
+  SEQ="./gradlew -Dorg.gradle.jvmargs='-Xmx4g -XX:MaxMetaspaceSize=768m' -Dorg.gradle.workers.max=4 --max-workers=4 -Dorg.gradle.parallel=true -Dorg.gradle.caching=true --stacktrace ${*:-testDebugUnitTest}"
 fi
 
 set +e
 { printf 'IMAGE=%q VOLUME=%q RD="$HOME/"%q LIMITS=%q SEQ=%q\n' "$IMAGE" "$VOLUME" "$REMOTE_DIR" "$LIMITS" "$SEQ"
   cat <<'REMOTE'
+exec 8>"$HOME/.android-build.lock"; flock -w 3600 8 || { echo "could not get ~/.android-build.lock"; exit 99; }   # one Gradle container on the host, across all repos
 exec 9>"$RD/.lock"; flock -w 3600 9 || { echo "could not get the build lock (another build is running)"; exit 99; }   # ONE build at a time
 docker image inspect "$IMAGE" >/dev/null 2>&1 || docker build -q -t "$IMAGE" "$RD/ci-ctx" || exit 98
 if ! docker volume inspect "$VOLUME" >/dev/null 2>&1; then

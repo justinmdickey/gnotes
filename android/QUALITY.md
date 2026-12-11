@@ -149,3 +149,20 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
 - Seen on the emulator (fake server): arm B, "hello", two backspaces, "p!" saved `**Help!**` with no asterisks and B lit (before:
   `**Help!` unbalanced); a free-typing session with B/I, backspaces, typo fixes and a keyboard suggestion tap saved e.g.
   `**milk and eggs**`, `_realy fast_`, `**bold _wow_**`, `**pool**`, no asterisk visible in any screenshot.
+## Tables and Kanban boards in the block editor (0.18.0)
+
+Justin: "Can't edit tables. Don't see kanban boards as an option." Both are now native in the rich editor.
+
+- **Kanban Board** is in the "/" menu (after Table; "board", "kanban", "columns" find it) and the format bar has Insert table and Insert
+  kanban board buttons. It writes the web's starter (`SlashMenu.BOARD`, kanban.ts `template`) at the web's position
+  (`SlashMenu.insertBlock`, same as blockWidget.ts `insertBlock`), shows as a live board at once and opens its first card for typing.
+  `SlashMenuTest` compares the bytes with the web's rule for five note shapes.
+- **Tables are editable.** A GFM table is a native grid (`ui/TableEditor.kt`, `data/Tables.kt`): tap a cell and type, inline bold /
+  italic / strike / code / links use the same span model as text blocks (the bar's marks work on a selection in a cell), Enter or Next
+  goes to the next cell (then the next row, then a new row), the grid scrolls sideways, every cell is at least 48 dp tall. A + below
+  adds a row, a + at the right adds a column; a strip under the table (when a cell has focus) has Row above / below, Column left /
+  right, Delete row, Delete column, Delete table. Alignment markers (`:---:`) survive every edit.
+- **Bytes.** Written as the web writes (`| a | b |`, empty cell `|  |`, `| --- |`), `|` in a cell escaped as `\|`. A line whose cells
+  did not change is written exactly as it was, so a table nobody changed, or changed and changed back, is byte for byte the same
+  (`TablesTest`). Not done: pipes are not padded into aligned columns (the web does not either); armed bold with no selection inside
+  a cell; moving rows or columns; drag to resize.

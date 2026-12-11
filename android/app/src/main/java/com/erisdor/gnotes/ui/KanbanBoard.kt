@@ -54,10 +54,10 @@ import com.erisdor.gnotes.data.Kanban
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun KanbanBoard(src: String, editable: Boolean, onChange: ((String) -> String) -> Unit) {
+fun KanbanBoard(src: String, editable: Boolean, startEditing: Pair<Int, Int>? = null, onChange: ((String) -> String) -> Unit) {
     val c = Gnotes.colors
     val board = remember(src) { Kanban.parse(src) }
-    var editing by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var editing by remember { mutableStateOf(startEditing) }
     var renaming by remember { mutableStateOf<Int?>(null) }
     val colW: Dp = minOf((LocalConfiguration.current.screenWidthDp * 0.8f).dp, 340.dp)
     Row(
