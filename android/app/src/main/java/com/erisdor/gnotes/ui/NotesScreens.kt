@@ -89,6 +89,20 @@ fun NoteListScreen(
         Place.SharedWithYou -> "Shared"
     }
     var sheet by remember { mutableStateOf<Pair<String, List<SheetAction>>?>(null) }
+    // Tree view: one scrolling tree of notebooks (the default); the drill-down below stays one menu tap away.
+    val ui = container.ui
+    var treeView by remember { mutableStateOf(ui.treeView) }
+    var expanded by remember { mutableStateOf(ui.treeExpanded) }
+    var treeSort by remember { mutableStateOf(ui.treeSort) }
+    var focus by remember { mutableStateOf(ui.treeFocus) }
+    val treeMode = isRoot && !recent && treeView
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val focusId = focus?.takeIf { f -> tree.notebooks.any { it.id == f } }
+    val treeRows = remember(tree.notebooks, tree.notes, expanded, treeSort, treeMode) {
+        if (treeMode) com.erisdor.gnotes.data.NotebookTree.flatten(tree.notebooks, tree.notes, expanded, treeSort) else emptyList()
+    }
+    fun setExpanded(v: Set<String>) { expanded = v; ui.treeExpanded = v }
+    fun focusOn(id: String?) { focus = id; ui.treeFocus = id }
     val scribeTab = container.ui.scribe
     val here = crumbs.lastOrNull()
 
@@ -97,6 +111,10 @@ fun NoteListScreen(
             if (!scribeTab) HeaderIcon("search", "Search") { nav.go(Routes.SEARCH) }
             AccountMenu(displayName, baseUrl, updates, onSettings = { nav.go(Routes.SETTINGS) }, onSignOut = onSignOut) { close ->
                 if (place is Place.Folder) DropdownMenuItem(text = { Text("New notebook…") }, onClick = { close(); nav.showDialog(DialogSpec.NewNotebook(folder)) })
+                if (isRoot && !recent) DropdownMenuItem(
+                    text = { Text(if (treeView) "Show as list" else "Show as tree") },
+                    onClick = { close(); treeView = !treeView; ui.treeView = treeView },
+                )
                 if (isRoot) {
                     DropdownMenuItem(text = { Text("Tags") }, onClick = { close(); nav.go(Routes.TAGS) })
                     DropdownMenuItem(text = { Text("Trash") }, onClick = { close(); nav.go(Routes.TRASH) })
@@ -127,14 +145,32 @@ fun NoteListScreen(
                         if (isRoot && !recent) {
                             item { ListRow("Today", leadingIcon = "calendar", trailing = remember { today.format(java.time.format.DateTimeFormatter.ofPattern("EEE d")) }) { ops.openToday(nav.openNote) } }
                         }
-                        items(shownFolders, key = { "f" + it.id }) { nb ->
+                        if (treeMode) notebookTreeItems(
+                            treeRows, com.erisdor.gnotes.data.NotebookTree.footer(tree.notebooks, tree.notes), focusId, selectedNote,
+                            onFolder = { nb ->
+                                val open = nb.id !in expanded
+                                setExpanded(if (open) expanded + nb.id else expanded - nb.id)
+                                focusOn(nb.id)
+                                if (open) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            },
+                            onFolderMenu = { nb ->
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                sheet = nb.name to (treeFolderActions(nb, nav, ops) { focusOn(nb.id); setExpanded(expanded + nb.id) } + notebookActions(nb, nav, ops))
+                            },
+                            onNote = { nav.openNote(it.id) },
+                            onNoteMenu = { n ->
+                                haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                                sheet = TreeLogic.displayTitle(n.title) to noteActions(n, ops, nav)
+                            },
+                        )
+                        if (!treeMode) items(shownFolders, key = { "f" + it.id }) { nb ->
                             ListRow(
                                 nb.name, leadingIcon = if (isRoot) "folder" else null, trailing = "${TreeLogic.noteCount(tree.notes, tree.notebooks, nb.id)}",
                                 trailingIcon = if (nb.shared || nb.owner != displayName) "person" else null,
                                 onLongClick = { sheet = nb.name to notebookActions(nb, nav, ops) }, onClick = { nav.openFolder(nb.id) },
                             )
                         }
-                        if (isRoot && !recent) items(notes, key = { "n" + it.id }) { n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, false) { sheet = it } }
+                        if (isRoot && !recent && !treeMode) items(notes, key = { "n" + it.id }) { n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, false) { sheet = it } }
                         if (isRoot && !recent) viewsGroup(views.list, allTypes.any { it.mine && !it.deleted }, viewsOffline, onNew = { nav.go(Routes.NEW_VIEW) }) { v -> container.views.keepDraft(v.id, null); nav.go(Routes.view(v.id)) }
                         if (showRecent) {
                             NoteGroups.group(notes, today).forEach { (label, group) ->
@@ -148,6 +184,13 @@ fun NoteListScreen(
                 }
             }
         }
+        if (treeMode) TreeStrip(
+            treeSort,
+            onNewNote = { ops.newNote(focusId) { nav.openNote(it) } },
+            onNewNotebook = { nav.showDialog(DialogSpec.NewNotebook(focusId)); focusId?.let { setExpanded(expanded + it) } },
+            onSort = { treeSort = it; ui.treeSort = it },
+            onCollapseAll = { setExpanded(emptySet()) },
+        )
     }
     sheet?.let { (t, actions) -> ActionsSheet(t, actions, onDismiss = { sheet = null }) }
 }
@@ -216,14 +259,23 @@ private fun NoteRowSwipe(
             trailingIcon = if (n.pinned) "pin" else if (shared) "person" else null,
             selected = selected,
             onLongClick = {
-                openSheet(TreeLogic.displayTitle(n.title) to buildList {
-                    add(SheetAction(GIcon["pin"], if (n.pinned) "Unpin" else "Pin") { ops.pin(n) })
-                    if (n.canEdit) add(SheetAction(GIcon["move"], "Move to…") { nav.showDialog(DialogSpec.Move("note", n.id, n.title)) })
-                    if (n.canEdit) add(SheetAction(GIcon["share"], "Share…") { nav.showDialog(DialogSpec.Share("note", n.id, n.title)) })
-                    if (n.role == "owner") add(SheetAction(GIcon["trash"], "Move to trash", destructive = true) { ops.trash(n) })
-                })
+                openSheet(TreeLogic.displayTitle(n.title) to noteActions(n, ops, nav))
             },
             onClick = { nav.openNote(n.id) },
         )
     }
+}
+
+private fun noteActions(n: NoteSummary, ops: Ops, nav: Navigator): List<SheetAction> = buildList {
+    add(SheetAction(GIcon["pin"], if (n.pinned) "Unpin" else "Pin") { ops.pin(n) })
+    if (n.canEdit) add(SheetAction(GIcon["move"], "Move to…") { nav.showDialog(DialogSpec.Move("note", n.id, n.title)) })
+    if (n.canEdit) add(SheetAction(GIcon["share"], "Share…") { nav.showDialog(DialogSpec.Share("note", n.id, n.title)) })
+    if (n.role == "owner") add(SheetAction(GIcon["trash"], "Move to trash", destructive = true) { ops.trash(n) })
+}
+
+/** What a tree notebook's long-press adds on top of [notebookActions]: make something inside it, or open it as a page. */
+private fun treeFolderActions(nb: Notebook, nav: Navigator, ops: Ops, reveal: () -> Unit): List<SheetAction> = buildList {
+    add(SheetAction(GIcon["compose"], "New note") { reveal(); ops.newNote(nb.id) { nav.openNote(it) } })
+    add(SheetAction(GIcon["newfolder"], "New notebook…") { reveal(); nav.showDialog(DialogSpec.NewNotebook(nb.id)) })
+    add(SheetAction(GIcon["folder"], "Open as page") { nav.openFolder(nb.id) })
 }

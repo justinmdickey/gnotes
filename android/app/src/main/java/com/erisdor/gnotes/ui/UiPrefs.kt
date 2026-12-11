@@ -42,7 +42,31 @@ class UiPrefs(context: Context) {
         get() = prefs.getBoolean("props_open", false)
         set(v) { prefs.edit().putBoolean("props_open", v).apply() }
 
+    /** Notebooks open in the Notes tree; kept across restarts. */
+    var treeExpanded: Set<String>
+        get() = prefs.getStringSet(TREE_OPEN, emptySet())?.toSet() ?: emptySet()
+        set(v) { prefs.edit().putStringSet(TREE_OPEN, v.toSet()).apply() }
+
+    /** `Name` or `Modified`. */
+    var treeSort: com.erisdor.gnotes.data.TreeSort
+        get() = com.erisdor.gnotes.data.TreeSort.of(prefs.getString(TREE_SORT, null))
+        set(v) { prefs.edit().putString(TREE_SORT, v.name).apply() }
+
+    /** Notes opens as one tree of notebooks (on) or drills into one notebook at a time (off). */
+    var treeView: Boolean
+        get() = prefs.getBoolean(TREE_VIEW, true)
+        set(v) { prefs.edit().putBoolean(TREE_VIEW, v).apply() }
+
+    /** The notebook last tapped in the tree: the strip's New note goes there. Null is the top level. */
+    var treeFocus: String?
+        get() = prefs.getString(TREE_FOCUS, null)
+        set(v) { prefs.edit().putString(TREE_FOCUS, v).apply() }
+
     companion object {
+        private const val TREE_OPEN = "tree_open"
+        private const val TREE_SORT = "tree_sort"
+        private const val TREE_VIEW = "tree_view"
+        private const val TREE_FOCUS = "tree_focus"
         private const val TASKS_SCOPE = "tasks_scope"
         private const val THEME = "theme"
         private const val MARKDOWN = "open_in_markdown"

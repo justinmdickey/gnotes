@@ -26,4 +26,15 @@ class UiPrefsTest {
         p.setOpenInMarkdown(true)
         assertTrue(UiPrefs(RuntimeEnvironment.getApplication()).openInMarkdown.value)
     }
+
+    @Test fun treeStateSurvivesARestart() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val p = UiPrefs(ctx)
+        assertTrue(p.treeView); assertTrue(p.treeExpanded.isEmpty()); assertEquals(com.erisdor.gnotes.data.TreeSort.Name, p.treeSort)
+        p.treeExpanded = setOf("a", "b"); p.treeSort = com.erisdor.gnotes.data.TreeSort.Modified; p.treeView = false; p.treeFocus = "b"
+        val q = UiPrefs(ctx)
+        assertEquals(setOf("a", "b"), q.treeExpanded); assertEquals(com.erisdor.gnotes.data.TreeSort.Modified, q.treeSort)
+        assertFalse(q.treeView); assertEquals("b", q.treeFocus)
+        q.treeExpanded = emptySet(); assertTrue(UiPrefs(ctx).treeExpanded.isEmpty())
+    }
 }

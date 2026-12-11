@@ -149,3 +149,19 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
 - Seen on the emulator (fake server): arm B, "hello", two backspaces, "p!" saved `**Help!**` with no asterisks and B lit (before:
   `**Help!` unbalanced); a free-typing session with B/I, backspaces, typo fixes and a keyboard suggestion tap saved e.g.
   `**milk and eggs**`, `_realy fast_`, `**bold _wow_**`, `**pool**`, no asterisk visible in any screenshot.
+## Notes as a notebook tree
+- Notes opens as one scrolling tree (default; "Show as list" in the account menu returns to the one-notebook-at-a-time drill-down, "Open as page"
+  in a notebook's long-press opens that notebook there). Notebooks nest to any depth with a chevron that turns (`Motion` fast tween), 22 dp per
+  level and a faint guide line under each parent's chevron; your loose top-level notes sit after the notebooks. Rows are at least 48 dp; a tap on a
+  notebook toggles it, remembers it as "last tapped" (tinted) and ticks a haptic on open; a tap on a note opens it.
+- No lazy loading: `GET /api/tree` already returns every notebook and note, so children are in memory and there is no spinner row to cache.
+- Open notebooks, sort (Name or Modified) and the list/tree choice persist in `UiPrefs`. Name sort is case-blind with notebooks before notes;
+  Modified is newest first (a notebook by its newest note) with pinned notes first. Footer reads "N files, M folders".
+- Bottom strip: New note and New notebook (both inside the last-tapped notebook, else top level), Sort, Collapse all. Long-press a notebook:
+  New note, New notebook, Open as page, Export, Move, Rename, Share, Trash; a note keeps its Pin/Move/Share/Trash sheet. Pull to refresh, the
+  offline line, the Search entry, Today and the Views group are unchanged. Notebooks have no emoji icon in the API, so none is drawn.
+- Logic is `data/NotebookTree.kt` (flatten, sort, footer), unit-tested in `NotebookTreeTest` and `UiPrefsTest`; `scripts/mock-gnotes.py` now
+  serves 3-level nested notebooks, loose notes and 50 notes.
+- NOT VERIFIED: the build host (Ghost) was unreachable during this work (ssh timed out), so this was neither compiled, unit-tested nor
+  looked at on an emulator. Run `scripts/remote-gradle.sh testDebugUnitTest assembleDebug assembleRelease` and the emulator pass
+  (OLED, light, font scale 1.3, long-press menu) before release.
