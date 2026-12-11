@@ -123,3 +123,22 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
   side with the drag sentence below. There is no drag on Android: Move to is the only way to move a card.
 - A board asks for 500 rows (a table 200). Moving a card writes the property over REST and refetches; a failed write puts the card
   back with a toast. Offline, the menus say "Needs a connection". Viewers get no card menu (role from the notes tree).
+
+## Inline marks in the block editor (bold, italic, strike, code)
+
+- Before: with no selection, B wrapped the whole word at the caret (and a second B stripped the whole word again, including what you
+  had just typed), so there was no way to stop bolding or to bold only what you typed next. A selection wrapped its raw range, blanks
+  included. The caret at the end of bold text sat on either side of the hidden `**`, so where typing went was a guess. Seen on the
+  emulator before the change.
+- Now (like Docs and Notes): a selection toggles exactly that range (all bold already: remove it; partly bold: bold all of it, merging
+  runs; blanks at the ends stay outside so no `** word**`). A bare caret writes nothing: B arms the style for the next typed text and
+  shows active, B again disarms it (also inside bold, where it ends the run at the caret). The caret at the end or start of a run rests
+  outside it, so typing there is plain unless armed; the button shows what the next character will be. A blank typed while armed stays
+  plain and joins the next word (`**ab cd**`). Typing `**word**` still converts on the closing marks. A toggle is one undo step.
+  Link applies to the selection or the word at the caret. Same rules on the web would be a separate change (its toolbar inserts a
+  pair at a bare caret).
+- Logic is `data/Marks.kt` (pure, `MarksTest`); the block editor only holds the armed state. Seen on the emulator (fake server):
+  "this is important text", `important` bolded by selection, caret at the end, B armed and " bold" typed, B disarmed and " more"
+  typed; the server stored `this is **important** text **bold** more`. Screenshots with the B state taken.
+- Known edge, not handled: a selection that starts or ends in the middle of an italic run, then bolded, can cross the runs; and a bold
+  run directly against an italic one is written `***`, which other Markdown readers may read differently.

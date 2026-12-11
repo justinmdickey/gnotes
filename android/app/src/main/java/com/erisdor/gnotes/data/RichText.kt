@@ -383,38 +383,20 @@ object RichEdit {
         return Edit(t.removeRange(at, at + 1), at)
     }
 
-    /** Wraps or unwraps with [mark] like the format bar's buttons; a bare caret in a styled word unstyles that run, in a plain word styles the word. */
-    fun toggleInline(e: Edit, mark: String): Edit {
-        val kind = when (mark) { "**" -> RichText.Kind.Bold; "*" -> RichText.Kind.Italic; "~~" -> RichText.Kind.Strike; else -> RichText.Kind.Code }
-        val m = RichText.build(e.text)
-        val a = minOf(e.start, e.end); val b = maxOf(e.start, e.end)
-        // Inside an existing run of this style (caret, or a selection within it): take its marks off.
-        val tok = m.tokenAt(kind, a)?.takeIf { b <= it.oe }
-        if (tok != null) {
-            val text = e.text.removeRange(tok.oe - tok.close, tok.oe).removeRange(tok.os, tok.os + tok.open)
-            fun adj(x: Int) = (x - tok.open * (if (x >= tok.os + tok.open) 1 else 0) - tok.close * (if (x >= tok.oe) 1 else 0)).coerceIn(0, text.length)
-            return Edit(text, adj(e.start), adj(e.end))
-        }
-        if (a == b) {
-            // A bare caret in a plain word styles the word.
-            val t = e.text
-            var s = a; var z = a
-            while (s > 0 && t[s - 1].isLetterOrDigit()) s--
-            while (z < t.length && t[z].isLetterOrDigit()) z++
-            if (z > s && model0(m, s, z)) return Edit(t.substring(0, s) + mark + t.substring(s, z) + mark + t.substring(z), a + mark.length)
-        }
-        return MarkdownEdit.toggleInline(e, mark)
-    }
-
-    /** A word may be styled when none of it is hidden mark (the caret is not inside a link target, say). */
-    private fun model0(m: RichText.Model, s: Int, z: Int) = m.segs.none { it.kind != RichText.SegKind.Copy && it.os < z && it.oe > s }
-
-    /** Turns the selection (or the word, or [url] itself) into a `[text](url)` link. */
+    /** Turns the selection, or the word at the caret, into a `[text](url)` link; with neither, [url] itself is the text. Blanks at the selection's ends stay outside. */
     fun link(e: Edit, url: String): Edit {
-        val a = minOf(e.start, e.end); val b = maxOf(e.start, e.end)
-        val label = if (b > a) e.text.substring(a, b) else url
+        var a = minOf(e.start, e.end); var b = maxOf(e.start, e.end)
+        val t = e.text
+        if (b > a) {
+            while (a < b && t[a].isWhitespace()) a++
+            while (b > a && t[b - 1].isWhitespace()) b--
+        } else {
+            while (a > 0 && t[a - 1].isLetterOrDigit()) a--
+            while (b < t.length && t[b].isLetterOrDigit()) b++
+        }
+        val label = if (b > a) t.substring(a, b) else url
         val md = "[$label]($url)"
-        return Edit(e.text.substring(0, a) + md + e.text.substring(b), a + md.length)
+        return Edit(t.substring(0, a) + md + t.substring(b), a + md.length)
     }
 
     /** True when the caret's line is a list item (the bar then offers indent and outdent). */
