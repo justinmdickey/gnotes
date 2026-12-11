@@ -326,4 +326,20 @@ class NoteEditorDraftTest {
         assertFalse(e.state.value.saveFailed); assertEquals("real-id", e.state.value.id)
         assertEquals("kept", saves.last().second)
     }
+
+    @Test fun titleBarStaysQuietWhileTheOfflineLineSpeaks() {
+        val failing = EditorState(loading = false, dirty = true, saveFailed = true)
+        assertEquals("Couldn't save, trying again…", EditorStatus.text(failing, offlineLine = false))
+        assertTrue(EditorStatus.isError(failing, false))
+        assertNull(EditorStatus.text(failing, offlineLine = true))
+        assertFalse(EditorStatus.isError(failing, true))
+        assertTrue(EditorStatus.quiet(failing, true))
+        // real refusals still show, line or not
+        for (b in SaveBlock.values()) {
+            val blocked = failing.copy(saveFailed = false, saveBlocked = b)
+            assertNotNull(EditorStatus.text(blocked, true)); assertTrue(EditorStatus.isError(blocked, true)); assertFalse(EditorStatus.quiet(blocked, true))
+        }
+        // an ordinary save in flight is unchanged
+        assertEquals("Saving…", EditorStatus.text(EditorState(loading = false, dirty = true), true))
+    }
 }

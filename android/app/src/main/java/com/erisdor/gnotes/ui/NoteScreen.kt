@@ -201,9 +201,11 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                 navigationIcon = { if (showBack) IconButton(onClick = { vm.editor.flush(); onBack() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
                 title = {
                     // Saving is automatic: a quiet ring while it saves, a tick when saved, the reason when it can't.
-                    val status = com.erisdor.gnotes.data.EditorStatus.text(st)
+                    val line = LocalSync.current.text != null
+                    val status = com.erisdor.gnotes.data.EditorStatus.text(st, line)
                     when {
-                        com.erisdor.gnotes.data.EditorStatus.isError(st) -> Text(status.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 2)
+                        com.erisdor.gnotes.data.EditorStatus.quiet(st, line) -> {}
+                        com.erisdor.gnotes.data.EditorStatus.isError(st, line) -> Text(status.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 2)
                         st.dirty -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Gnotes.colors.dimFg)
                         !st.loading && st.error == null && st.canEdit && editing -> GIconView("check", tint = Gnotes.colors.dimFg, size = 16, desc = "Saved")
                         !st.canEdit && !st.loading -> Text("View only", style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg)
