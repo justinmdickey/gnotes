@@ -422,6 +422,18 @@ impl NoteView {
         (room - 2 * margin).max(100)
     }
 
+    /// The width a board of `natural` width gets, and how far left of the text column it starts:
+    /// as wide as it wants where the window has room, centered on the column, and the window's
+    /// width less its margins otherwise.
+    pub fn board_span(&self, natural: i32) -> (i32, i32) {
+        let room = self.parent().map_or_else(|| self.width(), |p| p.width());
+        let column = self.fit_width();
+        let width = natural.min(room - 2 * MIN_MARGIN).max(column);
+        let margin = ((room - COLUMN) / 2).max(MIN_MARGIN);
+        let spread = ((width - column) / 2).min(margin - MIN_MARGIN).max(0);
+        (width, spread)
+    }
+
     pub fn column_width(&self) -> i32 {
         (self.width() - self.left_margin() - self.right_margin()).max(100)
     }

@@ -230,6 +230,20 @@ fn widgets<T: IsA<gtk::Widget>>(w: &gtk::Widget) -> Vec<T> {
     out
 }
 
+/// A table's or board's fields in order: its cell and title entries, and a board's card texts.
+fn fields(w: &gtk::Widget) -> Vec<gtk::Widget> {
+    let mut out = Vec::new();
+    if w.is::<gtk::Entry>() || w.is::<gtk::TextView>() {
+        out.push(w.clone());
+    }
+    let mut child = w.first_child();
+    while let Some(c) = child {
+        out.extend(fields(&c));
+        child = c.next_sibling();
+    }
+    out
+}
+
 /// The text in the dialog showing: its labels and text views.
 fn dialog_text(main: &Main) -> String {
     fn walk(w: &gtk::Widget, out: &mut String) {
@@ -449,10 +463,10 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
         }
         "block-focus" => {
             let (n, a) = arg.split_once('|').unwrap_or((arg, "0"));
-            let entry = editor().and_then(|e| e.block_widget_at(n.parse().unwrap_or(0))).and_then(|w| widgets::<gtk::Entry>(&w).into_iter().nth(a.parse().unwrap_or(0)));
-            match entry {
-                Some(entry) => {
-                    entry.grab_focus();
+            let field = editor().and_then(|e| e.block_widget_at(n.parse().unwrap_or(0))).and_then(|w| fields(&w).into_iter().nth(a.parse().unwrap_or(0)));
+            match field {
+                Some(field) => {
+                    field.grab_focus();
                 }
                 None => eprintln!("drive: no field {arg}"),
             }
@@ -473,11 +487,16 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
                 return;
             };
             if cmd == "block-entry" {
-                let entries = widgets::<gtk::Entry>(&w);
-                match entries.get(a.parse::<usize>().unwrap_or(0)) {
-                    Some(entry) => {
-                        entry.set_text(b);
-                        entry.emit_activate();
+                match fields(&w).get(a.parse::<usize>().unwrap_or(0)) {
+                    Some(field) => {
+                        if let Some(entry) = field.downcast_ref::<gtk::Entry>() {
+                            entry.set_text(b);
+                            entry.emit_activate();
+                        } else if let Some(card) = field.downcast_ref::<gtk::TextView>() {
+                            // A board card: its text, then Enter.
+                            card.buffer().set_text(b);
+                            let _ = card.activate_action("card.commit", None);
+                        }
                     }
                     None => eprintln!("drive: no field {a}"),
                 }

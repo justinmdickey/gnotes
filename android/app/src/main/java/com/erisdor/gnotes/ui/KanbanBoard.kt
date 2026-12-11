@@ -59,7 +59,7 @@ fun KanbanBoard(src: String, editable: Boolean, startEditing: Pair<Int, Int>? = 
     val board = remember(src) { Kanban.parse(src) }
     var editing by remember { mutableStateOf(startEditing) }
     var renaming by remember { mutableStateOf<Int?>(null) }
-    val colW: Dp = minOf((LocalConfiguration.current.screenWidthDp * 0.8f).dp, 340.dp)
+    val colW: Dp = minOf((LocalConfiguration.current.screenWidthDp * 0.8f).dp, 280.dp)
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).semantics { contentDescription = "Kanban board" },
         horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.lg), verticalAlignment = Alignment.Top,

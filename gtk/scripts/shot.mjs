@@ -94,6 +94,41 @@ await demo.ann.call("PATCH", `/notes/${service}/props`, { type: "Car service", p
 
 await demo.ann.call("PUT", `/notes/${car}/pin`, { pinned: true });
 
+// A board with long cards in four columns, only for `note:Board` (it would change the other screens' lists).
+if (targets.includes("note:Board")) {
+  const board = await demo.ann.note(demo.ids.home);
+  await demo.write(demo.ann, board, [
+    "# Board",
+    "",
+    "A status board, like a team keeps.",
+    "",
+    "```kanban",
+    "## Working on",
+    "- Move the printer queue to the new server and check that scans still arrive by email",
+    "- [ ] Write the release notes for the Android client",
+    "",
+    "## Up next",
+    "- Look into why the speech server restarts overnight when the backup runs",
+    "- Replace the **hallway** light switch and test the new `dimmer` module",
+    "- [ ] Order a spare power supply for the media server",
+    "- Plan the winter garden beds",
+    "",
+    "## Waiting on you",
+    "- Decide whether the old laptop gets Linux or goes to recycling",
+    "- Pick a date for the router firmware update",
+    "",
+    "## Done this week",
+    "- [x] Fixed the garage door sensor",
+    "- [x] Updated the photo archive mirror",
+    "- ~~Cancelled~~ the second phone line",
+    "```",
+    "",
+    "## After the board",
+    "",
+    "Some more text below it.",
+  ].join("\n"));
+}
+
 mkdirSync(out, { recursive: true });
 const saved = [];
 for (const target of targets) {

@@ -136,29 +136,83 @@
   background-color: alpha(var(--accent-bg-color), 0.12);
 }
 
-.board-column {
-  padding: 6px;
+/* A board in a note: columns of wrapping cards, quiet until a card is hovered or focused. */
+.nb-lane {
+  padding: 8px;
+  border-radius: 12px;
+  background-color: alpha(currentColor, 0.06);
 }
 
-.board-column entry {
+.nb-lane.drop-over {
+  box-shadow: 0 0 0 2px @accent_bg_color;
+}
+
+.nb-head {
+  padding: 0 2px 0 0;
+}
+
+.nb-lane entry.nb-title {
+  min-height: 28px;
+  padding: 0 4px;
   background: none;
   box-shadow: none;
-}
-
-.board-title {
+  outline: none;
   font-weight: 700;
 }
 
-.board-card {
-  padding: 2px 4px;
-  border-radius: 8px;
-  background-color: alpha(currentColor, 0.05);
+.nb-lane entry.nb-title:focus-within {
+  background-color: alpha(currentColor, 0.08);
+  border-radius: 6px;
 }
 
-.card-remove {
-  min-width: 24px;
-  min-height: 24px;
-  opacity: 0.5;
+.nb-count {
+  font-size: 0.85em;
+  font-weight: 700;
+  font-feature-settings: "tnum";
+  opacity: 0.55;
+}
+
+.nb-card {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background-color: @card_bg_color;
+  box-shadow: 0 0 0 1px alpha(currentColor, 0.12), 0 1px 2px alpha(black, 0.12);
+}
+
+.nb-card:hover {
+  box-shadow: 0 0 0 1px alpha(currentColor, 0.28), 0 1px 3px alpha(black, 0.16);
+}
+
+.nb-card:focus-within {
+  box-shadow: 0 0 0 2px @accent_bg_color;
+}
+
+.nb-card textview,
+.nb-card textview text {
+  background: none;
+  color: inherit;
+}
+
+.nb-card textview {
+  min-height: 20px;
+  line-height: 1.35;
+}
+
+.nb-card .card-remove {
+  min-width: 22px;
+  min-height: 22px;
+  margin: 4px;
+  padding: 0;
+  background-color: @card_bg_color;
+  box-shadow: 0 0 0 1px alpha(currentColor, 0.15);
+}
+
+.nb-add {
+  opacity: 0.7;
+}
+
+.nb-add:hover {
+  opacity: 1;
 }
 
 /* The paragraph styles, each shown in its own look, laid out like menu items. */

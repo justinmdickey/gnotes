@@ -2786,6 +2786,12 @@ impl Editor {
                 Some(b) => fresh(b.slot),
                 None => fresh(self.free_slot()),
             };
+            // A board may be wider than the text column when the window has room, and scrolls
+            // sideways inside otherwise; everything else is the column's width.
+            let (width, spread) = match kind {
+                BlockKind::Board => self.view.board_span(super::tables::board_width(super::tables::parse_board(&block_text).len())),
+                BlockKind::Table => (width, 0),
+            };
             slot.set_size_request(width, -1);
             // The Markdown shrinks away; its first line makes room for the widget.
             self.buffer.apply_tag_by_name("hidden", &at(s), &at(e));
@@ -2798,7 +2804,7 @@ impl Editor {
             }
             self.buffer.apply_tag(&self.photo_tag(h + 12), &at(s), &line_end);
             let loc = self.view.iter_location(&at(s));
-            self.view.move_overlay(&slot, loc.x(), loc.y() + 4);
+            self.view.move_overlay(&slot, loc.x() - spread, loc.y() + 4);
             kept.push(BlockView { id, kind, start: s, end: e, text: block_text, slot });
         }
         for b in old.into_iter().flatten() {

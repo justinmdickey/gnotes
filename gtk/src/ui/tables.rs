@@ -118,11 +118,6 @@ impl RichEntry {
         rich
     }
 
-    /// The Markdown, as written.
-    fn text(&self) -> String {
-        if self.editing.get() { self.entry.text().to_string() } else { self.raw.borrow().clone() }
-    }
-
     /// A change the user made, not a swap.
     fn typed(&self) -> bool {
         !self.quiet.get()
@@ -509,6 +504,109 @@ fn card_at(cols: &mut [Column], col: usize, k: usize) -> Option<&mut Card> {
     cols.get_mut(col)?.cards.get_mut(k)
 }
 
+/// How wide a column is, and the gap between columns (like web's .cm-kanban-col).
+const LANE_WIDTH: i32 = 260;
+const LANE_GAP: i32 = 10;
+
+/// The width a board with `columns` columns wants, with room for its ⋮ menu: the editor gives it
+/// that, or all the window has when that is less (the board scrolls sideways then).
+pub fn board_width(columns: usize) -> i32 {
+    let n = columns.max(1) as i32;
+    n * LANE_WIDTH + (n - 1) * LANE_GAP + 40
+}
+
+/// A card's text: a view that wraps over as many lines as it needs, showing its Markdown formatted
+/// and, while it has focus to edit, as written.
+#[derive(Clone)]
+struct RichText {
+    view: gtk::TextView,
+    raw: Rc<RefCell<String>>,
+    editing: Rc<Flag<bool>>,
+    quiet: Rc<Flag<bool>>,
+}
+
+impl RichText {
+    fn new(raw: &str, editable: bool) -> RichText {
+        let view = gtk::TextView::builder()
+            .wrap_mode(gtk::WrapMode::WordChar)
+            .hexpand(true)
+            .editable(editable)
+            .cursor_visible(editable)
+            .accepts_tab(false)
+            .css_classes(["nb-text"])
+            .build();
+        let buffer = view.buffer();
+        buffer.create_tag(Some("b"), &[("weight", &700i32)]);
+        buffer.create_tag(Some("i"), &[("style", &gtk::pango::Style::Italic)]);
+        buffer.create_tag(Some("s"), &[("strikethrough", &true)]);
+        buffer.create_tag(Some("c"), &[("family", &super::styling::monospace())]);
+        buffer.create_tag(Some("l"), &[("foreground-rgba", &super::styling::accent()), ("underline", &gtk::pango::Underline::Single)]);
+        let rich = RichText { view, raw: Rc::new(RefCell::new(raw.to_owned())), editing: Default::default(), quiet: Default::default() };
+        rich.show_formatted();
+        let focus = gtk::EventControllerFocus::new();
+        let r = rich.clone();
+        focus.connect_enter(move |_| {
+            r.editing.set(true);
+            r.swap(&r.raw.borrow().clone(), &[]);
+            // A card is for typing in: the cursor goes to the end, as in an entry.
+            let b = r.view.buffer();
+            b.place_cursor(&b.end_iter());
+        });
+        let r = rich.clone();
+        focus.connect_leave(move |_| {
+            r.raw.replace(r.current());
+            r.editing.set(false);
+            r.show_formatted();
+        });
+        rich.view.add_controller(focus);
+        rich
+    }
+
+    fn current(&self) -> String {
+        let b = self.view.buffer();
+        b.text(&b.start_iter(), &b.end_iter(), false).replace('\n', " ")
+    }
+
+    /// The Markdown, as written.
+    fn text(&self) -> String {
+        if self.editing.get() { self.current() } else { self.raw.borrow().clone() }
+    }
+
+    fn show_formatted(&self) {
+        let (shown, looks) = render(&self.raw.borrow());
+        self.swap(&shown, &looks);
+    }
+
+    fn swap(&self, text: &str, looks: &[(usize, usize, Look)]) {
+        self.quiet.set(true);
+        let b = self.view.buffer();
+        b.set_text(text);
+        let at = |i: usize| b.iter_at_offset(text[..i].chars().count() as i32);
+        for (s, e, look) in looks {
+            let tag = match look {
+                Look::Bold => "b",
+                Look::Italic => "i",
+                Look::Strike => "s",
+                Look::Code => "c",
+                Look::Link(_) => "l",
+            };
+            b.apply_tag_by_name(tag, &at(*s), &at(*e));
+        }
+        self.quiet.set(false);
+    }
+}
+
+/// Moves a card from (column, place) to the place before the `before`th card of another column, or
+/// of its own: `before` counts the cards drawn above the drop, the moved card among them.
+fn move_card(cols: &mut [Column], (from, k): (usize, usize), (to, before): (usize, usize)) {
+    if to < cols.len() && card_at(cols, from, k).is_some() {
+        let card = cols[from].cards.remove(k);
+        let at = if from == to && k < before { before - 1 } else { before };
+        let at = at.min(cols[to].cards.len());
+        cols[to].cards.insert(at, card);
+    }
+}
+
 pub fn board_widget(columns: &[Column], editable: bool, on_change: OnChange) -> gtk::Widget {
     // Each change is made to the board as it is when it's made, not as it was drawn: an earlier
     // card's edit, or someone else's, stays.
@@ -524,10 +622,11 @@ pub fn board_widget(columns: &[Column], editable: bool, on_change: OnChange) -> 
             on(if reshape { Change::Reshape(edit) } else { Change::Rewrite(edit) })
         })
     };
-    let row = gtk::Box::builder().spacing(10).homogeneous(true).css_classes(["note-board"]).build();
+    let row = gtk::Box::builder().spacing(LANE_GAP).css_classes(["note-board"]).build();
     for (ci, col) in columns.iter().enumerate() {
-        let lane = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(6).width_request(170).css_classes(["board-column", "card"]).build();
-        let title = gtk::Entry::builder().text(&col.title).has_frame(false).editable(editable).css_classes(["board-title", "heading"]).build();
+        let lane = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).width_request(LANE_WIDTH).hexpand(false).css_classes(["nb-lane"]).build();
+        let head = gtk::Box::builder().spacing(6).css_classes(["nb-head"]).build();
+        let title = gtk::Entry::builder().text(&col.title).has_frame(false).editable(editable).hexpand(true).css_classes(["nb-title"]).build();
         let rw = rewrite.clone();
         title.connect_activate(move |e| {
             let t = e.text().to_string();
@@ -549,11 +648,16 @@ pub fn board_widget(columns: &[Column], editable: bool, on_change: OnChange) -> 
             }));
         });
         title.add_controller(focus);
-        lane.append(&title);
+        head.append(&title);
+        head.append(&gtk::Label::builder().label(col.cards.len().to_string()).css_classes(["nb-count"]).build());
+        lane.append(&head);
+        let lines: Rc<RefCell<Vec<gtk::Widget>>> = Default::default();
         for (k, card) in col.cards.iter().enumerate() {
-            let line = gtk::Box::builder().spacing(6).css_classes(["board-card"]).build();
+            let line = gtk::Overlay::builder().css_classes(["nb-card"]).build();
+            let body = gtk::Box::builder().spacing(8).build();
+            line.set_child(Some(&body));
             if let Some(done) = card.done {
-                let check = gtk::CheckButton::builder().active(done).sensitive(editable).build();
+                let check = gtk::CheckButton::builder().active(done).sensitive(editable).valign(gtk::Align::Start).build();
                 let rw = rewrite.clone();
                 check.connect_toggled(move |c| {
                     let on = c.is_active();
@@ -563,38 +667,68 @@ pub fn board_widget(columns: &[Column], editable: bool, on_change: OnChange) -> 
                         }
                     }));
                 });
-                line.append(&check);
+                body.append(&check);
             }
-            let entry = gtk::Entry::builder().has_frame(false).editable(editable).hexpand(true).build();
-            let rich = RichEntry::new(entry.clone(), &card.text);
-            let rw = rewrite.clone();
-            let r = rich.clone();
-            entry.connect_activate(move |_| {
-                let t = r.text();
-                rw(false, Box::new(move |cols| {
-                    if let Some(card) = card_at(cols, ci, k) {
-                        card.text = t.clone();
-                    }
-                }));
+            let rich = RichText::new(&card.text, editable);
+            let text = rich.view.clone();
+            // Enter finishes a card (a card is one line of Markdown); the same path as leaving it.
+            let commit = {
+                let rw = rewrite.clone();
+                let r = rich.clone();
+                move || {
+                    let t = r.text();
+                    rw(false, Box::new(move |cols| {
+                        if let Some(card) = card_at(cols, ci, k) {
+                            card.text = t.clone();
+                        }
+                    }));
+                }
+            };
+            let group = gtk::gio::SimpleActionGroup::new();
+            let a = gtk::gio::SimpleAction::new("commit", None);
+            let c2 = commit.clone();
+            a.connect_activate(move |_, _| c2());
+            group.add_action(&a);
+            text.insert_action_group("card", Some(&group));
+            let keys = gtk::EventControllerKey::new();
+            keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+            let t2 = text.clone();
+            keys.connect_key_pressed(move |_, key, _, state| {
+                if matches!(key, gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter) && !state.contains(gtk::gdk::ModifierType::SHIFT_MASK) {
+                    let _ = t2.activate_action("card.commit", None);
+                    return gtk::glib::Propagation::Stop;
+                }
+                gtk::glib::Propagation::Proceed
             });
-            let rw = rewrite.clone();
+            text.add_controller(keys);
             let focus = gtk::EventControllerFocus::new();
-            let e2 = entry.clone();
+            let t2 = text.clone();
             focus.connect_leave(move |_| {
                 if editable {
-                    e2.set_can_target(false);
+                    t2.set_can_target(false);
                 }
-                let t = rich.text();
-                rw(false, Box::new(move |cols| {
-                    if let Some(card) = card_at(cols, ci, k) {
-                        card.text = t.clone();
-                    }
-                }));
+                commit();
             });
-            entry.add_controller(focus);
-            line.append(&entry);
+            text.add_controller(focus);
+            body.append(&text);
             if editable {
-                let remove = gtk::Button::builder().icon_name("window-close-symbolic").css_classes(["flat", "circular", "card-remove"]).tooltip_text("Remove Card").build();
+                // Remove shows while the pointer is over the card or its text has focus; like Trello's
+                // edit pencil, it sits in the card's corner and takes no room from the text.
+                let remove = gtk::Button::builder()
+                    .icon_name("window-close-symbolic")
+                    .css_classes(["flat", "circular", "card-remove"])
+                    .tooltip_text("Remove Card")
+                    .halign(gtk::Align::End)
+                    .valign(gtk::Align::Start)
+                    .build();
+                let reveal = {
+                    let remove = remove.clone();
+                    move |on: bool| {
+                        remove.set_opacity(if on { 1.0 } else { 0.0 });
+                        remove.set_can_target(on);
+                    }
+                };
+                reveal(false);
                 let rw = rewrite.clone();
                 remove.connect_clicked(move |_| {
                     rw(true, Box::new(move |cols| {
@@ -603,18 +737,29 @@ pub fn board_widget(columns: &[Column], editable: bool, on_change: OnChange) -> 
                         }
                     }))
                 });
-                line.append(&remove);
+                line.add_overlay(&remove);
+                let motion = gtk::EventControllerMotion::new();
+                let rv = reveal.clone();
+                motion.connect_enter(move |_, _, _| rv(true));
+                let (rv, t2) = (reveal.clone(), text.clone());
+                motion.connect_leave(move |_| rv(t2.has_focus()));
+                line.add_controller(motion);
+                let focus = gtk::EventControllerFocus::new();
+                let rv = reveal.clone();
+                focus.connect_enter(move |_| rv(true));
+                let (rv, l2) = (reveal, line.clone());
+                focus.connect_leave(move |_| rv(l2.state_flags().contains(gtk::StateFlags::PRELIGHT)));
+                text.add_controller(focus);
                 // Like the web app, a card drags as a whole, and a click (not a drag) edits its text:
                 // until then the text doesn't take the pointer, or a drag would select it instead.
-                entry.set_can_target(false);
+                text.set_can_target(false);
                 let click = gtk::GestureClick::new();
-                let (e2, l2) = (entry.clone(), line.clone());
+                let (t2, l2, b2) = (text.clone(), line.clone(), body.clone());
                 click.connect_released(move |_, _, x, y| {
-                    let on_text = l2.pick(x, y, gtk::PickFlags::DEFAULT).is_none_or(|w| w == l2 || w == e2 || w.is_ancestor(&e2));
-                    if on_text && !e2.has_focus() {
-                        e2.set_can_target(true);
-                        e2.grab_focus();
-                        e2.set_position(-1);
+                    let on_text = l2.pick(x, y, gtk::PickFlags::DEFAULT).is_none_or(|w| w == l2 || w == b2 || w == t2 || w.is_ancestor(&t2));
+                    if on_text && !t2.has_focus() {
+                        t2.set_can_target(true);
+                        t2.grab_focus();
                     }
                 });
                 line.add_controller(click);
@@ -624,10 +769,15 @@ pub fn board_widget(columns: &[Column], editable: bool, on_change: OnChange) -> 
                 src.connect_drag_begin(move |src, _| src.set_icon(Some(&gtk::WidgetPaintable::new(Some(&l2))), 0, 0));
                 line.add_controller(src);
             }
+            lines.borrow_mut().push(line.clone().upcast());
             lane.append(&line);
         }
         if editable {
-            let add = gtk::Button::builder().child(&adw::ButtonContent::builder().icon_name("list-add-symbolic").label("Add Card").build()).css_classes(["flat"]).build();
+            let add = gtk::Button::builder()
+                .child(&adw::ButtonContent::builder().icon_name("list-add-symbolic").label("Add Card").build())
+                .halign(gtk::Align::Start)
+                .css_classes(["flat", "nb-add"])
+                .build();
             let rw = rewrite.clone();
             add.connect_clicked(move |_| {
                 rw(true, Box::new(move |cols| {
@@ -637,20 +787,33 @@ pub fn board_widget(columns: &[Column], editable: bool, on_change: OnChange) -> 
                 }))
             });
             lane.append(&add);
+            // Dropped between cards it lands there, and below the last one otherwise (or in an
+            // empty column).
             let drop = gtk::DropTarget::new(String::static_type(), gtk::gdk::DragAction::MOVE);
             let rw = rewrite.clone();
-            drop.connect_drop(move |_, value, _, _| {
+            let (l2, cards) = (lane.clone(), lines.clone());
+            drop.connect_drop(move |_, value, _, y| {
+                l2.remove_css_class("drop-over");
                 let Ok(v) = value.get::<String>() else { return false };
                 let mut parts = v.strip_prefix("card:").unwrap_or_default().split(':').filter_map(|p| p.parse::<usize>().ok());
                 let (Some(from), Some(k)) = (parts.next(), parts.next()) else { return false };
+                let before = cards
+                    .borrow()
+                    .iter()
+                    .filter(|c| c.compute_bounds(&l2).is_some_and(|b| (b.y() + b.height() / 2.0) as f64 <= y))
+                    .count();
                 rw(true, Box::new(move |cols| {
-                    if ci < cols.len() && card_at(cols, from, k).is_some() {
-                        let card = cols[from].cards.remove(k);
-                        cols[ci].cards.push(card);
-                    }
+                    move_card(cols, (from, k), (ci, before));
                 }));
                 true
             });
+            let l2 = lane.clone();
+            drop.connect_enter(move |_, _, _| {
+                l2.add_css_class("drop-over");
+                gtk::gdk::DragAction::MOVE
+            });
+            let l2 = lane.clone();
+            drop.connect_leave(move |_| l2.remove_css_class("drop-over"));
             lane.add_controller(drop);
         }
         row.append(&lane);
@@ -677,6 +840,8 @@ pub fn board_widget(columns: &[Column], editable: bool, on_change: OnChange) -> 
         .build();
     more.insert_action_group("board", Some(&group));
     let scroll = gtk::ScrolledWindow::builder().vscrollbar_policy(gtk::PolicyType::Never).hexpand(true).propagate_natural_height(true).child(&row).build();
+    // Starts at the first column, whatever focus did while it was drawn.
+    scroll.hadjustment().set_value(0.0);
     let wrap = gtk::Box::builder().spacing(4).css_classes(["note-block"]).build();
     wrap.append(&scroll);
     wrap.append(&more);
@@ -713,6 +878,24 @@ mod tests {
         assert_eq!(chars[c.from..c.to].iter().collect::<String>(), "2");
         let md = table_markdown(&["A".into(), "B".into()], &["---".into()], &[vec!["x".into()]]);
         assert_eq!(md, "| A | B |\n| --- | --- |\n| x |  |");
+    }
+
+    #[test]
+    fn cards_move_between_and_within_columns() {
+        let text = "```kanban\n## A\n- one\n- two\n- three\n\n## B\n- four\n```";
+        let moved = |from, to| {
+            let mut cols = parse_board(text);
+            move_card(&mut cols, from, to);
+            board_markdown(&cols)
+        };
+        // Into the middle of another column, to its end, and into an empty position.
+        assert_eq!(moved((0, 0), (1, 0)), "```kanban\n## A\n- two\n- three\n\n## B\n- one\n- four\n```");
+        assert_eq!(moved((0, 1), (1, 9)), "```kanban\n## A\n- one\n- three\n\n## B\n- four\n- two\n```");
+        // Within a column: down past the next card, up above the first, and onto itself.
+        assert_eq!(moved((0, 0), (0, 2)), "```kanban\n## A\n- two\n- one\n- three\n\n## B\n- four\n```");
+        assert_eq!(moved((0, 2), (0, 0)), "```kanban\n## A\n- three\n- one\n- two\n\n## B\n- four\n```");
+        assert_eq!(moved((0, 1), (0, 1)), text);
+        assert_eq!(moved((0, 1), (0, 2)), text);
     }
 
     #[test]
