@@ -70,6 +70,8 @@ import com.erisdor.gnotes.data.Styled
 import com.erisdor.gnotes.data.Styles
 import com.erisdor.gnotes.data.RichEdit
 import com.erisdor.gnotes.data.RichText
+import com.erisdor.gnotes.data.SlashMenu
+import com.erisdor.gnotes.data.Tables
 import com.erisdor.gnotes.data.TasksLogic
 import com.erisdor.gnotes.data.UndoStack
 import kotlinx.coroutines.CoroutineScope
@@ -92,6 +94,8 @@ internal class EBlock(blk: Blk) {
     private val first: Parsed? = if (blk.kind.text && blk.kind != BKind.Code) Styles.parse(blk.body) else null
     val field: TextFieldState? = if (blk.kind.text) (first?.text ?: blk.body).let { TextFieldState(SENT + it, TextRange(it.length + 1)) } else null
     var runs by mutableStateOf(first?.runs ?: emptyList())
+    /** A table block's cells; null for every other block (and for a table that could not be taken apart, which stays as it is in reading view). */
+    var table: ETable? = null
     /** What the block was when it was read: while text and runs still equal it, [body] gives back [baseMd] byte for byte. */
     private var base: Parsed? = first
     private var baseMd: String = blk.body
@@ -172,7 +176,7 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
     init {
         val d = BlockDoc.parse(initial)
         tail = d.tail
-        items.addAll(d.blocks.map(::EBlock))
+        items.addAll(d.blocks.map { EBlock(it).also(::attachTable) })
         val (i, pos) = d.locate(focusOffset.coerceIn(0, initial.length))
         textNear(d, i, pos)?.let { (id, p) -> focus(id, p) }
     }
@@ -182,6 +186,10 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
         (i + 1 until d.blocks.size).firstOrNull { d.blocks[it].kind.text }?.let { return d.blocks[it].id to 0 }
         (i - 1 downTo 0).firstOrNull { d.blocks[it].kind.text }?.let { return d.blocks[it].id to d.blocks[it].body.length }
         return null
+    }
+
+    private fun attachTable(e: EBlock) {
+        if (e.blk.kind == BKind.Table && Tables.parse(e.blk.body) != null) e.table = ETable(e.blk.body, scope) { src, structural -> editTable(e, src, structural) }
     }
 
     fun doc() = BlockDoc(items.map { it.current() }, tail)
@@ -204,7 +212,12 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
         val byId = items.associateBy { it.id }
         val next = d.blocks.map { b ->
             val e = byId[b.id]
-            if (e == null) EBlock(b) else { e.blk = b; if (e.field != null && e.body() != b.body) e.setBody(b.body); e }
+            if (e == null) EBlock(b).also { attachTable(it) } else {
+                e.blk = b
+                if (e.field != null && e.body() != b.body) e.setBody(b.body)
+                e.table?.let { if (it.source() != b.body) it.reset(b.body) }
+                e
+            }
         }
         tail = d.tail
         items.clear(); items.addAll(next)
@@ -224,6 +237,37 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
     fun shortcut(e: EBlock) { val d = doc(); val i = d.indexOf(e.id); if (i >= 0) apply(d.shortcut(i, e.body())) }
     /** A change made on a kanban board, applied to the block's source as it stands now. */
     fun editBoard(e: EBlock, edit: (String) -> String) { val d = doc(); val i = d.indexOf(e.id); if (i >= 0) { structural = true; e.blk = d.setBoard(i, edit(d.blocks[i].body)).blocks[i] } }
+    /** A change made in a table's cells: [src] is the table's Markdown as it now stands. */
+    fun editTable(e: EBlock, src: String, structural: Boolean) {
+        val d = doc(); val i = d.indexOf(e.id)
+        if (i < 0 || d.blocks[i].body == src) return
+        if (structural) this.structural = true
+        e.blk = d.setTable(i, src).blocks[i]
+    }
+
+    fun deleteBlock(e: EBlock) { val d = doc(); val i = d.indexOf(e.id); if (i >= 0) apply(d.deleteBlock(i)) }
+
+    /** Set by [insertBlock] for a new board, which then opens its first card for typing. */
+    var freshBoard by mutableLongStateOf(-1L)
+
+    /**
+     * Puts the web's starter [src] (a table or a kanban board) in the note after the line at [caret] in [text], the same text edit the web makes
+     * ([SlashMenu.insertBlock]), reads it into blocks and hands the caret to the new block: a table's first heading cell, a board's first card.
+     */
+    fun insertBlock(text: String, caret: Int, src: String) {
+        structural = true
+        val e = SlashMenu.insertBlock(Edit(text, caret), src)
+        reload(e.text, null)
+        val d = doc()
+        val at = e.start - src.length - 1
+        val i = d.starts().indexOfFirst { it == at }
+        if (i < 0) return
+        val b = items[i]
+        focusedId = b.id
+        if (b.blk.kind == BKind.Board) freshBoard = b.id
+        else b.table?.request(-1, 0, true)
+    }
+
     fun toggle(e: EBlock) { val d = doc(); val i = d.indexOf(e.id); if (i >= 0) apply(d.toggleTask(i)) }
 
     // ---- the format bar --------------------------------------------------------------------------------------------------------------
@@ -256,6 +300,7 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
      */
     fun toggleInline(mark: String) {
         val e = focused() ?: return
+        e.table?.let { it.toggle(Marks.kindOf(mark)); return }
         if (!e.styled) return
         val kind = Marks.kindOf(mark)
         val v = e.vsel()
@@ -283,6 +328,7 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
     /** Inline styles that apply to the next typed character (or to the whole selection), for the bar's accent colours. */
     fun marks(): Set<RichText.Kind> {
         val e = focused() ?: return emptySet()
+        e.table?.let { return it.marks() }
         if (!e.styled) return emptySet()
         val v = e.vsel()
         val st = Styled(e.vis(), e.runs)
@@ -408,7 +454,12 @@ private fun EBlockView(eb: EBlock, ed: BlockEditor, p: MdPalette, links: MdLinkH
             val fr = remember { FocusRequester() }
             CodeFrame(lang, p, Modifier.clickable(QUIET, indication = null) { runCatching { fr.requestFocus() } }) { m, st, col -> BlockField(eb, ed, p, due, st, col, m, code = true, focus = fr) }
         }
-        BKind.Board -> KanbanBoard(b.body, true) { f -> ed.editBoard(eb, f) }
+        BKind.Board -> { LaunchedEffect(b.id) { if (ed.freshBoard == b.id) ed.freshBoard = -1L }; KanbanBoard(b.body, true, startEditing = if (ed.freshBoard == b.id) 0 to 0 else null) { f -> ed.editBoard(eb, f) } }
+        BKind.Table -> {
+            val t = eb.table
+            if (t == null) b.md?.let { BlockView(it, p, links, true, {}, embed) }
+            else TableBlock(t, ed.focusedId == eb.id, p, onFocus = { ed.focusedId = eb.id }, onDelete = { ed.deleteBlock(eb) })
+        }
         else -> b.md?.let { BlockView(it, p, links, true, {}, embed) }
     }
 }
