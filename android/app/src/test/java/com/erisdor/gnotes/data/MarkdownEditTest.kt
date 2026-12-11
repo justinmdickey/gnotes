@@ -68,4 +68,32 @@ class MarkdownEditTest {
         assertNull(MarkdownEdit.targetAt("nothing here", 3))
         assertNull(MarkdownEdit.targetAt("issue#12", 7))
     }
+
+    private val att = "![pic](att:11111111-2222-3333-4444-555555555555)"
+
+    @Test fun typedPlainTextIsTakenAsTyped() {
+        assertEquals(Edit("hello!", 6), MarkdownEdit.typed(Edit("hello", 5), Edit("hello!", 6)))
+    }
+
+    @Test fun typedEnterContinuesAList() {
+        assertEquals(Edit("- one\n- ", 8), MarkdownEdit.typed(Edit("- one", 5), Edit("- one\n", 6)))
+    }
+
+    @Test fun typedInsideAnAttachmentLinkLandsAfterIt() {
+        val before = "a$att b"
+        val r = MarkdownEdit.typed(Edit(before, 5), Edit(before.substring(0, 5) + "X" + before.substring(5), 6))
+        assertEquals("a${att}X b", r.text)
+        assertEquals(1 + att.length + 1, r.start)
+    }
+
+    @Test fun typedBackspaceInsideALinkRemovesAllOfIt() {
+        val before = "a$att b"
+        val r = MarkdownEdit.typed(Edit(before, 1 + att.length), Edit(before.removeRange(att.length, att.length + 1), att.length))
+        assertEquals("a b", r.text)
+    }
+
+    @Test fun typedSelectionInsideALinkSnapsToItsEnds() {
+        val t = "a$att b"
+        assertEquals(1 + att.length, MarkdownEdit.typed(Edit(t, 0), Edit(t, 1 + att.length - 2)).start)
+    }
 }

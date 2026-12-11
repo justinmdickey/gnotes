@@ -61,13 +61,30 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
     a column, "Edit as Markdown" for one board (the Markdown mode of the whole note still shows it as text), inline Markdown in cards
     (the web shows plain text too). The web has no kanban unit tests, so `KanbanTest` was written from its parser and edits.
 
+17. **An offline line under the header.** A 24 dp strip under the header of the Notes, Tasks, Scribe, Search and Shared screens and
+    under the note's top bar, in the web's words: "Offline · 2 changes waiting" (or "Offline · changes sync when you reconnect"), and
+    a quieter "Can't reach the server" when the network is up but the server is not. It is hidden when everything is fine; Settings
+    has none; tapping it refreshes the lists. Three inputs, none of them polling: the system's default-network callback
+    (`data/NetworkWatcher.kt`), the outcome of the calls the app makes anyway (`TreeRepository` tells `SyncMonitor` after each one; only
+    a failed connection or a 502-504 counts as "unreachable", a 404 or 500 means the server answered), and `NoteEditor`'s own state
+    (a note whose save failed and still holds typing counts as one change waiting; it stops counting when the save lands or the
+    server refuses it for good). Android keeps no offline queue, so "changes waiting" is notes whose typing is still only on the
+    phone and is retried every few seconds while the app lives; a note is not cached for opening offline. Coming back online
+    clears a stale "can't reach" at once and the next call decides again. `SyncMonitorTest` covers online, offline, server down
+    and the count going up and down.
+18. **"Edit as Markdown" uses the state-based text field**, as the block editor does: `TextFieldState`, an `InputTransformation`
+    (`MarkdownEdit.typed`: attachment links stay whole, Enter continues a list, exactly the old rules) and an
+    `OutputTransformation` (`MarkdownStyle.output`: the same marks and the attachment links shown as their labels). `NoteScreen`'s
+    `value` is still the screen's copy of text and caret, mirrored from the field and pushed back into it for writes from the format
+    bar, the "/" menu, attachments, the AI sheets and server merges. Saving goes through the same `vm.editor.edit`. Undo is the
+    field's own (Ctrl+Z); the old value-based field had no undo of its own either. `MarkdownEditTest` and `MarkdownStyleTest` cover the
+    rules and the display offsets; checked on an emulator (list continuation, bold from the bar, Ctrl+Z, save to the server).
+
 ## Still rough
 
-- There is no offline line under the header.
+- The Markdown mode is on the state-based field; the search box, the property fields and the sign-in/settings password fields still use the value-based `BasicTextField` or `OutlinedTextField`, which Compose also marks deprecated (they take no part in the note text).
 - Invite links create an account (as the web does); accepting an invite into an existing account is not offered.
 - The rating stars are spaced 48 dp apart for touch (34 dp in the side panel, where five 48 dp stars do not fit), so the row looks looser than the web's. An unrated row shows five outline stars and no "Not rated yet" line, as on the web.
-- The rich editor uses the state-based text field. "Edit as Markdown" still uses the value-based one with a visual
-  transformation, which the current Compose release marks deprecated.
 
 ## 0.8.0 notes (typed notes)
 

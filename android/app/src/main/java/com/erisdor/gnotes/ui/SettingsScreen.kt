@@ -97,7 +97,7 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background, contentWindowInsets = WindowInsets(0),
         topBar = {
-            AppHeader("Settings", onBack = nav.back)
+            AppHeader("Settings", onBack = nav.back, sync = false)
         },
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), state = listState, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 32.dp)) {

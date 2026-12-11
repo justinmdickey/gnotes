@@ -9,6 +9,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.foundation.text.input.TextFieldDecorator
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -162,6 +167,23 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
         LaunchedEffect(doc.writes) { if (doc.writes > 0) blockEd.reload(value.text, value.selection.start) }
     }
     val style = remember(dim, accent) { MarkdownStyle(dim, accent) }
+    // Markdown mode edits the note's text in a state-based field. `value` stays the screen's copy of the text and caret, as with the block editor:
+    // the field's changes are mirrored into it (and saved), and writes made elsewhere on the screen are pushed back into the field.
+    val mdState = remember(vm.noteId, editing, mdMode) { TextFieldState(value.text, value.selection) }
+    if (editing && mdMode && st.canEdit) {
+        LaunchedEffect(mdState) {
+            snapshotFlow { mdState.text.toString() to mdState.selection }.collect { (t, sel) ->
+                if (t != value.text) { doc.mirror(TextFieldValue(t, sel)); vm.editor.edit(t) }
+                else if (sel != value.selection) doc.mirror(TextFieldValue(t, sel))
+            }
+        }
+        LaunchedEffect(doc.writes) {
+            if (doc.writes > 0 && (mdState.text.toString() != value.text || mdState.selection != value.selection)) mdState.edit {
+                replace(0, length, value.text)
+                selection = TextRange(value.selection.start.coerceIn(0, length), value.selection.end.coerceIn(0, length))
+            }
+        }
+    }
     var linkDialog by remember { mutableStateOf(false) }
     // The "/" menu: closed by tapping the text or an item; reopens for the next slash.
     var slashDismissed by remember { mutableStateOf(-1) }
@@ -172,6 +194,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
         contentWindowInsets = WindowInsets(0),
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
+          Column {
             TopAppBar(
                 windowInsets = WindowInsets(0),
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Gnotes.colors.headerbarBg),
@@ -232,6 +255,8 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                 },
             )
             HorizontalDivider(color = Gnotes.colors.border)
+            SyncLine()
+          }
         },
     ) { pad ->
         BoxWithConstraints(Modifier.padding(pad).fillMaxSize()) {
@@ -281,26 +306,14 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                     } else Box(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Column(Modifier.fillMaxWidth()) {
                     Box(Modifier.padding(horizontal = GUTTER)) { head() }
                     BasicTextField(
-                    value = value,
-                    onValueChange = { nv ->
-                        // The keyboard's Enter continues a list; everything else is taken as typed.
-                        val g = com.erisdor.gnotes.data.EmbedGuard.apply(value.text, nv.text, nv.selection.start, nv.selection.end)
-                        val guarded = if (g.text == nv.text && g.start == nv.selection.start && g.end == nv.selection.end) nv else TextFieldValue(g.text, TextRange(g.start, g.end))
-                        val prior = Edit(value.text, value.selection.start, value.selection.end)
-                        val r = if (mdMode) null else com.erisdor.gnotes.data.RichEdit.afterChange(prior, Edit(guarded.text, guarded.selection.start, guarded.selection.end))
-                        if (r?.blocked != null) { toast.show(r.blocked!!, null, null); return@BasicTextField }
-                        if (r != null && r.edit.text != guarded.text) value = value.apply(r.edit)
-                        else {
-                            val fixed = MarkdownEdit.afterEnter(Edit(value.text, value.selection.start), Edit(guarded.text, guarded.selection.start))
-                            value = if (fixed.text == guarded.text) guarded else TextFieldValue(fixed.text, TextRange(fixed.start, fixed.end))
-                        }
-                        vm.editor.edit(value.text)
-                    },
-                    onTextLayout = { layout = it },
+                    state = mdState,
+                    inputTransformation = MdInput,
+                    outputTransformation = style.output,
+                    lineLimits = TextFieldLineLimits.MultiLine(),
+                    onTextLayout = { result -> layout = result() },
                     readOnly = !st.canEdit,
                     textStyle = MdType.body.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(Gnotes.colors.accentBg),
-                    visualTransformation = style,
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 240.dp).padding(horizontal = GUTTER, vertical = 12.dp).then(Modifier).focusRequester(focus)
                         .pointerInput(st.canEdit, mdMode) {
                             // A tap on a checkbox ticks it. Watched without consuming, so the cursor and the keyboard behave as usual.
@@ -317,7 +330,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                                 up.consume()
                             }
                         },
-                    decorationBox = { inner -> Box { if (value.text.isEmpty()) Text("Title", style = MdType.heading(1), color = Gnotes.colors.dimFg); inner() } },
+                    decorator = TextFieldDecorator { inner -> Box { if (mdState.text.isEmpty()) Text("Title", style = MdType.heading(1), color = Gnotes.colors.dimFg); inner() } },
                 )
                     Box(Modifier.padding(horizontal = GUTTER)) { foot() }
                 } }
@@ -428,6 +441,17 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     }
     openAtt?.let { (e, k) -> AttachmentSheet(e, k, attach, st.canEdit, features.photoText, features.transcription, onDismiss = { openAtt = null }) }
     if (recording) RecorderSheet(onDone = { f -> recording = false; attach.addRecording(f, features.transcription) }, onDismiss = { recording = false })
+}
+
+/** What Markdown mode does with a change the keyboard made: attachment links stay whole and Enter continues a list ([MarkdownEdit.typed]). */
+private object MdInput : InputTransformation {
+    override fun TextFieldBuffer.transformInput() {
+        val now = asCharSequence().toString()
+        val r = MarkdownEdit.typed(Edit(originalText.toString(), originalSelection.start, originalSelection.end), Edit(now, selection.start, selection.end))
+        if (r.text != now) replace(0, length, r.text)
+        val sel = TextRange(r.start.coerceIn(0, length), r.end.coerceIn(0, length))
+        if (sel != selection) selection = sel
+    }
 }
 
 /** The note's text and caret as the rest of the screen sees them. Writes from the screen bump [writes]; the block editor mirrors itself in with [mirror], which does not. */

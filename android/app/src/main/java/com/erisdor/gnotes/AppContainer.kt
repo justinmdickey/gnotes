@@ -45,7 +45,10 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
     val foregroundRefresh = com.erisdor.gnotes.data.RefreshGate()
     /** Notes being made: the editor opens on a local id at once and calls the function to make the real one in the background. */
     val drafts = java.util.concurrent.ConcurrentHashMap<String, suspend () -> com.erisdor.gnotes.model.Note>()
-    val tree by lazy { TreeRepository(api, appApi, ::currentSession, ::signedOut) }
+    /** Network, server reachability and unsynced typing, for the line under the header. */
+    val sync = SyncMonitor()
+    val network by lazy { NetworkWatcher(context, sync) }
+    val tree by lazy { TreeRepository(api, appApi, ::currentSession, ::signedOut, onReach = sync::server) }
     val types by lazy { TypesRepository({ tree.read { a, s -> a.types(s) } }, { tree.read { a, s -> a.starterTypes(s) } },
         { t, n, k, m -> tree.change { a, s -> a.addProperty(s, t, n, k, m) } }) }
     val views by lazy {

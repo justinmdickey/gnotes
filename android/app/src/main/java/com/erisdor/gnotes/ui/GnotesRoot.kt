@@ -132,7 +132,9 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
     val toastShowing = remember { derivedStateOf { snackbar.currentSnackbarData != null } }
     // One tap, a new note in the notebook you are in; it opens at once.
     fun newNote() = ops.newNote(Routes.folderId(top)) { set(stack.openNote(it)) }
-    CompositionLocalProvider(LocalNavigator provides nav, LocalToast provides toaster, LocalOps provides ops, LocalToastShowing provides toastShowing) {
+    val syncState by container.sync.state.collectAsState()
+    val sync = remember(syncState) { SyncUi(com.erisdor.gnotes.data.SyncLine.text(syncState)) { scope.launch { runCatching { container.tree.refresh() } } } }
+    CompositionLocalProvider(LocalNavigator provides nav, LocalToast provides toaster, LocalOps provides ops, LocalToastShowing provides toastShowing, LocalSync provides sync) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val wide = maxWidth >= 840.dp
             // The bar stays for a place and the lists under it; a note, Settings and Search are full screens of their own.
