@@ -46,7 +46,8 @@ import java.time.ZoneOffset
 fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, showBack: Boolean = true) {
     val st by vm.state.collectAsState()
     val trashError by vm.trashError.collectAsState()
-    var value by remember { mutableStateOf(TextFieldValue("")) }
+    val doc = remember { DocValue() }
+    var value by doc.state
     var menu by remember { mutableStateOf(false) }
     val ops = LocalOps.current
     val tree by vm.container.tree.state.collectAsState()
@@ -140,8 +141,21 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     var mdMode by remember(vm.noteId) { mutableStateOf(vm.container.ui.openInMarkdown.value) }
     val nc = Gnotes.colors
     val dueLabel = remember { { d: String -> "\u202F" + com.erisdor.gnotes.data.TasksLogic.writtenLabel(d, LocalDate.now()).text + "\u202F" } }
-    val rich = remember(nc) { RichStyle(nc, dueLabel) }
-    val richModel = remember(value.text) { com.erisdor.gnotes.data.RichText.build(value.text, dueLabel) }
+    // The rich editor is a list of blocks, one text field each, drawn like the reading view. It lives only while a note is being edited.
+    val blockEd = remember(vm.noteId, editing, mdMode, st.canEdit) { if (editing && !mdMode && st.canEdit) BlockEditor(value.text, value.selection.start, scope) else null }
+    if (blockEd != null) {
+        // The editor is the truth while it is open; the rest of the screen reads the note's text and caret from `value`, which mirrors it.
+        LaunchedEffect(blockEd) {
+            snapshotFlow { blockEd.markdown() to blockEd.caret() }.collect { (md, c) ->
+                blockEd.noteChange(md)
+                val sel = TextRange(c.first, c.second)
+                if (md != value.text) { doc.mirror(TextFieldValue(md, sel)); vm.editor.edit(md) }
+                else if (sel != value.selection) doc.mirror(TextFieldValue(md, sel))
+            }
+        }
+        // Text put into `value` from elsewhere (an attachment, the "/" menu, a date, the AI, the server) is read back into the blocks.
+        LaunchedEffect(doc.writes) { if (doc.writes > 0) blockEd.reload(value.text, value.selection.start) }
+    }
     val style = remember(dim, accent) { MarkdownStyle(dim, accent) }
     var linkDialog by remember { mutableStateOf(false) }
     // The "/" menu: closed by tapping the text or an item; reopens for the next slash.
@@ -247,7 +261,15 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                         containerColor = Gnotes.colors.accentBg, contentColor = Gnotes.colors.accentFg,
                     ) { GIconView("rename", desc = "Edit") }
                 }
-                else -> Column(Modifier.fillMaxSize()) { Box(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Column(Modifier.fillMaxWidth()) {
+                else -> Column(Modifier.fillMaxSize()) {
+                    if (blockEd != null) {
+                        val embedIds = remember(value.text) { com.erisdor.gnotes.data.AttachLogic.find(value.text).map { it.id }.distinct() }
+                        LaunchedEffect(embedIds) { if (embedIds.isNotEmpty()) { if (attach.auth == null) attach.loadAuth(); embedIds.forEach { attach.loadMeta(it) } } }
+                        BlockEditorView(
+                            blockEd, readScroll, Modifier.weight(1f).fillMaxWidth(), links, dueLabel,
+                            embed = { b -> EmbedBlock(b, attach) { e, k -> openAtt = e to k } }, header = head, footer = foot,
+                        )
+                    } else Box(Modifier.weight(1f).verticalScroll(rememberScrollState())) { Column(Modifier.fillMaxWidth()) {
                     Box(Modifier.padding(horizontal = GUTTER)) { head() }
                     BasicTextField(
                     value = value,
@@ -269,8 +291,8 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                     readOnly = !st.canEdit,
                     textStyle = MdType.body.copy(color = MaterialTheme.colorScheme.onSurface),
                     cursorBrush = SolidColor(Gnotes.colors.accentBg),
-                    visualTransformation = if (mdMode) style else rich,
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 240.dp).padding(horizontal = GUTTER, vertical = 12.dp).then(if (mdMode) Modifier else Modifier.noteMarks({ layout }, richModel, nc)).focusRequester(focus)
+                    visualTransformation = style,
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 240.dp).padding(horizontal = GUTTER, vertical = 12.dp).then(Modifier).focusRequester(focus)
                         .pointerInput(st.canEdit, mdMode) {
                             // A tap on a checkbox ticks it. Watched without consuming, so the cursor and the keyboard behave as usual.
                             awaitEachGesture {
@@ -279,8 +301,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                                 if (!st.canEdit || (up.position - down.position).getDistance() > 12f) return@awaitEachGesture
                                 slashDismissed = com.erisdor.gnotes.data.SlashMenu.query(value.text, value.selection.start)?.from ?: -1
                                 val at = layout?.getOffsetForPosition(up.position) ?: return@awaitEachGesture
-                                val off = if (mdMode) com.erisdor.gnotes.data.CollapseMap.of(value.text).toOriginal(at)
-                                    else com.erisdor.gnotes.data.RichText.build(value.text, dueLabel).let { m -> m.boxAt(at)?.let { it.box + 1 } ?: m.toOriginal(at) }
+                                val off = com.erisdor.gnotes.data.CollapseMap.of(value.text).toOriginal(at)
                                 val e = MarkdownEdit.toggleCheckboxAt(value.text, off) ?: return@awaitEachGesture
                                 value = TextFieldValue(e.text, value.selection)
                                 vm.editor.edit(e.text)
@@ -291,7 +312,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                 )
                     Box(Modifier.padding(horizontal = GUTTER)) { foot() }
                 } }
-                    AttachmentStrip(value.text, attach) { e, k -> openAtt = e to k }
+                    if (mdMode) AttachmentStrip(value.text, attach) { e, k -> openAtt = e to k }
                     if (st.canEdit) {
                         val target = MarkdownEdit.targetAt(value.text, value.selection.start)
                         if (target != null) OpenChip(target) {
@@ -336,18 +357,20 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                             onBlock = { p -> value = value.apply(MarkdownEdit.setBlock(value.edit(), p)); vm.editor.edit(value.text) },
                             onIndent = { d -> value = value.apply(MarkdownEdit.indent(value.edit(), d)); vm.editor.edit(value.text) },
                             onDue = { pickDue = true },
-                        ) else {
-                            val rm = remember(value.text) { com.erisdor.gnotes.data.RichText.build(value.text) }
-                            val caret = value.selection.start
+                        ) else if (blockEd != null) {
+                            val fe = blockEd.focused()
+                            val fb = fe?.blk
                             RichBar(
-                                inList = com.erisdor.gnotes.data.RichEdit.inList(value.text, caret),
-                                heading = com.erisdor.gnotes.data.RichEdit.headingAt(value.text, caret),
-                                block = com.erisdor.gnotes.data.RichEdit.blockAt(value.text, caret),
-                                marks = remember(rm, caret) { rm.activeAt(caret) },
-                                onBlock = { p -> value = value.apply(MarkdownEdit.setBlock(value.edit(), p)); vm.editor.edit(value.text) },
-                                onInline = { m -> value = value.apply(com.erisdor.gnotes.data.RichEdit.toggleInline(value.edit(), m)); vm.editor.edit(value.text) },
-                                onIndent = { d -> value = value.apply(MarkdownEdit.indent(value.edit(), d)); vm.editor.edit(value.text) },
+                                inList = fb?.kind?.isItem == true,
+                                heading = if (fb?.kind == com.erisdor.gnotes.data.BKind.Heading) fb.level else 0,
+                                block = when (fb?.kind) {
+                                    com.erisdor.gnotes.data.BKind.Task -> "- [ ] "; com.erisdor.gnotes.data.BKind.Bullet -> "- "
+                                    com.erisdor.gnotes.data.BKind.Number -> "1. "; com.erisdor.gnotes.data.BKind.Quote -> "> "; else -> null
+                                },
+                                marks = blockEd.marks(),
+                                onBlock = blockEd::setStyle, onInline = blockEd::toggleInline, onIndent = blockEd::indent,
                                 onLink = { linkDialog = true },
+                                onUndo = if (blockEd.canUndo) blockEd::undo else null, onRedo = if (blockEd.canRedo) blockEd::redo else null,
                             )
                         }
                     }
@@ -396,6 +419,21 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     }
     openAtt?.let { (e, k) -> AttachmentSheet(e, k, attach, st.canEdit, features.photoText, features.transcription, onDismiss = { openAtt = null }) }
     if (recording) RecorderSheet(onDone = { f -> recording = false; attach.addRecording(f, features.transcription) }, onDismiss = { recording = false })
+}
+
+/** The note's text and caret as the rest of the screen sees them. Writes from the screen bump [writes]; the block editor mirrors itself in with [mirror], which does not. */
+private class DocValue {
+    private val inner = mutableStateOf(TextFieldValue(""))
+    var writes by mutableIntStateOf(0)
+        private set
+    val state = object : MutableState<TextFieldValue> {
+        override var value: TextFieldValue
+            get() = inner.value
+            set(v) { inner.value = v; writes++ }
+        override fun component1() = value
+        override fun component2(): (TextFieldValue) -> Unit = { value = it }
+    }
+    fun mirror(v: TextFieldValue) { inner.value = v }
 }
 
 private fun TextFieldValue.edit() = Edit(text, selection.min, selection.max)
@@ -470,6 +508,7 @@ private fun SlashPopup(matches: List<com.erisdor.gnotes.data.SlashMenu.Match>, o
 private fun RichBar(
     inList: Boolean, heading: Int, block: String?, marks: Set<com.erisdor.gnotes.data.RichText.Kind>,
     onBlock: (String) -> Unit, onInline: (String) -> Unit, onIndent: (Int) -> Unit, onLink: () -> Unit,
+    onUndo: (() -> Unit)? = null, onRedo: (() -> Unit)? = null,
 ) {
     val on = Gnotes.colors.accent
     val off = Gnotes.colors.fg
@@ -503,6 +542,8 @@ private fun RichBar(
                 tog("quote", "Quote", block == "> ") { onBlock("> ") }
                 tog("code", "Code", com.erisdor.gnotes.data.RichText.Kind.Code in marks) { onInline("`") }
                 tog("link", "Link", com.erisdor.gnotes.data.RichText.Kind.Link in marks) { onLink() }
+                TextButton(onClick = { onUndo?.invoke() }, enabled = onUndo != null, modifier = Modifier.semantics { contentDescription = "Undo" }) { Text("↶", color = off) }
+                TextButton(onClick = { onRedo?.invoke() }, enabled = onRedo != null, modifier = Modifier.semantics { contentDescription = "Redo" }) { Text("↷", color = off) }
                 if (inList) {
                     TextButton(onClick = { onIndent(-1) }, modifier = Modifier.semantics { contentDescription = "Outdent" }) { Text("←", color = off) }
                     TextButton(onClick = { onIndent(1) }, modifier = Modifier.semantics { contentDescription = "Indent" }) { Text("→", color = off) }

@@ -5,7 +5,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MarkdownDocTest {
-    private val note = """
+    internal val note = """
         # Title
 
         First line

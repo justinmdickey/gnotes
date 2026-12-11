@@ -43,15 +43,23 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
     reading view. `NoteStyleTest` guards the values. Still different in the editor: a blank line is a full text line (the
     reading view puts a 12 dp gap there), bullets are a small dim dot glyph rather than a drawn circle, code fences stay
     visible as dim lines, the code card has less inner padding, and due labels have no per-tone colour.
+15. **The rich editor is now a block editor.** Editing looks exactly like reading: the note is a list of blocks drawn with
+    the reading view's own composables, gaps and gutters, and each text block (paragraph, heading, list item, quote, code)
+    is its own state-based text field. Pictures, files, rules and tables show as they do in reading. Enter splits a block,
+    a list item continues the list, an empty item turns back into a paragraph, Backspace at the start joins the block above.
+    A block nobody touched writes back its original text, so opening and closing a note changes nothing (`BlockDocTest`
+    checks every fixture plus a fuzz run). On the emulator the editor and reading view lined up to within 1 dp. Limits:
+    a selection cannot span blocks; tables and pictures are changed through Markdown mode or the attachment sheet; marks
+    are always hidden in the rich editor (Markdown mode shows them); due dates are rectangular chips, not rounded pills;
+    undo is per note, in steps (`UndoStack`), on the bar and with Ctrl+Z.
 
 ## Still rough
 
 - Kanban notes are not drawn as boards; there is no offline line under the header.
 - Invite links create an account (as the web does); accepting an invite into an existing account is not offered.
 - The rating stars are spaced 48 dp apart for touch (34 dp in the side panel, where five 48 dp stars do not fit), so the row looks looser than the web's. An unrated row shows five outline stars and no "Not rated yet" line, as on the web.
-- The editor still uses the value-based text field with a visual transformation, which the current Compose release marks
-  deprecated (about 25 warnings). Moving to the state-based field is its own piece of work; long notes scroll and type
-  smoothly on the emulator as they are.
+- The rich editor uses the state-based text field. "Edit as Markdown" still uses the value-based one with a visual
+  transformation, which the current Compose release marks deprecated.
 
 ## 0.8.0 notes (typed notes)
 
