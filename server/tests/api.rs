@@ -4477,6 +4477,64 @@ async fn a_full_text_save_over_rest_keeps_a_typed_notes_properties() {
     drop(ws);
 }
 
+/// The phone retries a save whose reply it never saw: the same text against the same old version,
+/// after the server already applied it. The edit must land once, not twice.
+#[tokio::test]
+async fn a_retried_full_text_save_does_not_apply_twice() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let agent = Agent::new(&alice, "write").await;
+
+    let note = agent.ok(M::POST, "/notes", Some(json!({ "text": "# Plan\n\nOne.\n\nTwo.\n" }))).await;
+    let id = idv(&note);
+    let v0 = note["version"].as_str().unwrap().to_owned();
+    let edited = "# Plan\n\nOne.\n\nInserted paragraph.\n\nTwo.\n";
+    let body = json!({ "text": edited, "version": v0 });
+    let first = agent.ok(M::PATCH, &format!("/notes/{id}"), Some(body.clone())).await;
+    assert_eq!(first["text"], edited);
+    for _ in 0..2 {
+        let retry = agent.ok(M::PATCH, &format!("/notes/{id}"), Some(body.clone())).await;
+        assert_eq!(retry["text"], edited, "the retry duplicated the edit");
+    }
+    let got = agent.ok(M::GET, &format!("/notes/{id}"), None).await;
+    assert_eq!(got["text"].as_str().unwrap().matches("Inserted paragraph.").count(), 1);
+}
+
+/// Same retry, but someone else edited in between: their edit stays, ours is not doubled.
+#[tokio::test]
+async fn a_retried_save_after_a_third_partys_edit_keeps_both_once() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let agent = Agent::new(&alice, "write").await;
+
+    let note = agent.ok(M::POST, "/notes", Some(json!({ "text": "# Plan\n\nOne.\n\nTwo.\n" }))).await;
+    let id = idv(&note);
+    let v0 = note["version"].as_str().unwrap().to_owned();
+    let edited = "# Plan\n\nOne.\n\nInserted paragraph.\n\nTwo.\n";
+    let body = json!({ "text": edited, "version": v0 });
+    agent.ok(M::PATCH, &format!("/notes/{id}"), Some(body.clone())).await;
+
+    // Alice types in the open note at the end.
+    let mut ws = alice.ws().await;
+    let doc = LoroDoc::new();
+    let (_, _, data) = ws.join_and_sync(&id, None).await;
+    doc.import(&data).unwrap();
+    let len = doc.get_text("body").len_unicode();
+    ws.send_frame(0x01, &id, &edit(&doc, len, "Alice was here.\n")).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    let retry = agent.ok(M::PATCH, &format!("/notes/{id}"), Some(body.clone())).await;
+    let text = retry["text"].as_str().unwrap();
+    assert_eq!(text.matches("Inserted paragraph.").count(), 1, "{text}");
+    assert_eq!(text.matches("Alice was here.").count(), 1, "{text}");
+    assert_eq!(text, format!("{edited}Alice was here.\n"));
+    drop(ws);
+}
+
 #[tokio::test]
 async fn links_are_checked_listed_in_reverse_and_hidden_when_unavailable() {
     use reqwest::Method as M;

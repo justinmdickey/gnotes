@@ -740,6 +740,46 @@ pub async fn write_text_by(
     write_doc_by(state, note, user_id, by, base, |text, _| Ok(Some(change(text)))).await
 }
 
+/// How long a write against an explicit base is remembered, for `write_doc_by`'s retry check.
+const REPLAY_TTL: Duration = Duration::from_secs(15 * 60);
+const REPLAY_MAX: usize = 4096;
+
+/// Identifies a write of `text` against `base` by `user` to `note`, by hash.
+fn replay_key(note: Uuid, user: &str, base: &Frontiers, text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (note, user, base.encode(), text).hash(&mut h);
+    h.finish()
+}
+
+/// The writes `write_doc_by` applied lately against an explicit base. In memory only: a retry
+/// comes seconds after the first try, and a server restart in between just loses the guard.
+#[derive(Default)]
+struct RecentWrites(std::sync::Mutex<std::collections::HashMap<u64, std::time::Instant>>);
+
+impl RecentWrites {
+    fn seen(&self, key: &u64) -> bool {
+        let map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        map.get(key).is_some_and(|at| at.elapsed() < REPLAY_TTL)
+    }
+
+    fn remember(&self, key: u64) {
+        let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if map.len() >= REPLAY_MAX {
+            map.retain(|_, at| at.elapsed() < REPLAY_TTL);
+            if map.len() >= REPLAY_MAX {
+                map.clear();
+            }
+        }
+        map.insert(key, std::time::Instant::now());
+    }
+}
+
+fn recent_writes() -> &'static RecentWrites {
+    static RECENT: std::sync::OnceLock<RecentWrites> = std::sync::OnceLock::new();
+    RECENT.get_or_init(RecentWrites::default)
+}
+
 /// `write_text_by` that may also change the note's `props` map. `change` gets the text as of
 /// `base` and the map of the fork the change is made on; it returns the new text (`None` leaves it
 /// alone) and sets or deletes keys on the map itself. Both land in one update and one history
@@ -786,7 +826,20 @@ pub async fn write_doc_by(
         // Merging a keyed value needs no base; only touching the map creates it, so a text-only
         // change leaves a doc without one alone.
         let props = fork.get_map("props");
-        let new = change.take().expect("runs once")(&body.to_string(), &props)?;
+        let mut new = change.take().expect("runs once")(&body.to_string(), &props)?;
+        // A client retrying a save whose reply it lost sends the same text against the same old
+        // version. Diffing it onto that version again would insert the edit a second time next to
+        // the first, so a write already applied is left alone (map keys are last-writer-wins, so
+        // running `change` again was harmless).
+        let replay = match (&base, &new) {
+            (Some(base), Some(text)) => Some(replay_key(note, user_id, base, text)),
+            _ => None,
+        };
+        if let Some(key) = &replay
+            && recent_writes().seen(key)
+        {
+            new = None;
+        }
         if let Some(new) = &new
             && by.is_some_and(|b| b.add_only)
         {
@@ -804,6 +857,11 @@ pub async fn write_doc_by(
             let before = st.doc.oplog_vv();
             st.doc.import(&data)?;
             room.record(state, &mut st, SERVER, &data, user_id, by.map(|b| b.name), &before).await;
+        }
+        if let Some(key) = replay
+            && new.is_some()
+        {
+            recent_writes().remember(key);
         }
         let written = NoteText { text: st.doc.get_text("body").to_string(), version: version_of(&st.doc) };
         // Nobody has it open: the room snapshots and closes like one a client left.
