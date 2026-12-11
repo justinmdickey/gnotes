@@ -10,8 +10,11 @@ based on and is merged with whatever was written since, character by character, 
   curl -s -X POST localhost:18491/_mock/status -d '{"code":404}'                                    # every note save now answers 404 (0 = ok)
   curl -s -X POST localhost:18491/_mock/delay  -d '{"ms":3000}'                                     # hold each save this long (typing during a save)
   curl -s localhost:18491/_mock/note                                                                # the note as the server has it
+  curl -s -X POST localhost:18491/_mock/set -d '{"text":"# Title\\nbody"}'                           # replace the editable note's text (a new version)
+  curl -s 'localhost:18491/_mock/note?id=<id>'                                                      # any note's text (extras, and notes the app made)
+Every other note is editable too (last write wins) and POST /api/v1/notes makes new ones, so Today and New note work.
 """
-import difflib, json, sys, threading, time
+import difflib, json, sys, threading, time, urllib.parse, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LOCK = threading.Lock()
@@ -80,13 +83,25 @@ for k in range(5, 50):
     EXTRA_NOTES.append((f"44444444-0000-0000-0000-{k:012d}", place, f"Note {k:02d} {['ideas', 'plan', 'draft', 'list', 'recipe'][k % 5]}", f"# Note {k:02d}\nSome words for note {k}.\n"))
 
 
+TEXTS = {i: x for i, b, t, x in EXTRA_NOTES}      # every extra note's current text (editable, last write wins)
+CREATED = []                                     # notes the app made: (id, notebook_id)
+MADE_BOOKS = []                                  # notebooks the app made: (id, parent, name)
+
+
+def title_of(text):
+    return text.splitlines()[0].lstrip("# ") if text else ""
+
+
 def tree_json():
     text = HISTORY[-1]
     books = [{"id": i, "parent_id": None, "name": n, "owner": "demo", "role": "owner", "updated_at": 1} for i, n in EXTRA_BOOKS]
     books += [{"id": i, "parent_id": p, "name": n, "owner": "demo", "role": "owner", "updated_at": 1} for i, p, n in NESTED]
-    notes = [{"id": i, "notebook_id": b, "title": t, "preview": x.splitlines()[1] if len(x.splitlines()) > 1 else "", "owner": "demo", "role": "owner",
+    books += [{"id": i, "parent_id": p, "name": n, "owner": "demo", "role": "owner", "updated_at": 1} for i, p, n in MADE_BOOKS]
+    notes = [{"id": i, "notebook_id": b, "title": title_of(TEXTS[i]) or t, "preview": TEXTS[i].splitlines()[1] if len(TEXTS[i].splitlines()) > 1 else "", "owner": "demo", "role": "owner",
               "updated_at": int(time.time() * 1000) - k * 3600000, "shared": False, "shared_with": [], "hide_tasks": False, "pinned": k == 0}
              for k, (i, b, t, x) in enumerate(EXTRA_NOTES)]
+    notes += [{"id": i, "notebook_id": b, "title": title_of(TEXTS[i]), "preview": "", "owner": "demo", "role": "owner", "updated_at": int(time.time() * 1000),
+               "shared": False, "shared_with": [], "hide_tasks": False, "pinned": False} for i, b in CREATED]
     return {"notebooks": [{"id": BOOK_ID, "parent_id": None, "name": "Lists", "owner": "demo", "role": "owner", "updated_at": 1}] + books,
             "notes": notes + [{"id": NOTE_ID, "notebook_id": BOOK_ID, "title": note_json()["title"], "preview": "milk", "owner": "demo", "role": "owner",
                        "updated_at": int(time.time() * 1000), "shared": False, "shared_with": [], "hide_tasks": False, "pinned": False}],
@@ -98,6 +113,11 @@ def snip(text, q):
     k = body.lower().find(q)
     if k < 0: return [{"text": body[:80], "hit": False}]
     return [{"text": body[:k], "hit": False}, {"text": body[k:k + len(q)], "hit": True}, {"text": body[k + len(q):][:60], "hit": False}]
+
+
+def extra_json(i, b):
+    return {"id": i, "notebook_id": b, "title": title_of(TEXTS[i]), "owner": "demo", "role": "owner", "updated_at": "2026-12-10T00:00:00Z", "pinned": False,
+            "version": f"e{len(TEXTS[i])}", "text": TEXTS[i], "type": None, "properties": []}
 
 
 class H(BaseHTTPRequestHandler):
@@ -119,14 +139,21 @@ class H(BaseHTTPRequestHandler):
         with LOCK:
             if p.startswith("/api/search"):
                 q = self.path.split("q=")[-1].replace("%20", " ").lower()
-                hits = [(i, t, x) for i, b, t, x in EXTRA_NOTES if q and (q in t.lower() or q in x.lower())]
+                q = urllib.parse.unquote_plus(q)
+                pool = [(i, title_of(TEXTS[i]) or t, TEXTS[i]) for i, b, t, x in EXTRA_NOTES] + [(i, title_of(TEXTS[i]), TEXTS[i]) for i, b in CREATED] + [(NOTE_ID, note_json()["title"], HISTORY[-1])]
+                hits = [(i, t, x) for i, t, x in pool if q and (q in t.lower() or q in x.lower())]
                 kind = "meaning" if "meaning" in p else "text"
                 return self.send(200, {"results": [{"note": i, "title": t, "snippet": snip(x, q), "source": kind} for i, t, x in hits]})
             if p == "/api/health": return self.send(200, {"ok": True})
-            if p == "/_mock/note": return self.send(200, {"text": HISTORY[-1], "version": f"v{len(HISTORY) - 1}"})
+            if p == "/_mock/note":
+                nid = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("id", [None])[0]
+                if nid: return self.send(200, {"text": TEXTS.get(nid)})
+                return self.send(200, {"text": HISTORY[-1], "version": f"v{len(HISTORY) - 1}"})
             if p == "/api/tree": return self.send(200, tree_json())
             for i, b, t, x in EXTRA_NOTES:
-                if p == f"/api/v1/notes/{i}": return self.send(200, {"id": i, "notebook_id": b, "title": t, "owner": "demo", "role": "owner", "updated_at": "2026-12-10T00:00:00Z", "pinned": False, "version": "v0", "text": x, "type": None, "properties": []})
+                if p == f"/api/v1/notes/{i}": return self.send(200, extra_json(i, b))
+            for i, b in CREATED:
+                if p == f"/api/v1/notes/{i}": return self.send(200, extra_json(i, b))
             if p == f"/api/v1/notes/{NOTE_ID}": return self.send(200, note_json())
             if p == "/api/me": return self.send(200, {"id": "u1", "username": "demo", "display_name": "demo"})
             if p == "/api/features": return self.send(200, {"version": "mock", "semantic_search": True})
@@ -145,6 +172,13 @@ class H(BaseHTTPRequestHandler):
             if p == "/_mock/remote":
                 t = HISTORY[-1]; at = t.find(b["find"]) + len(b["find"])
                 HISTORY.append(t[:at] + b["insert"] + t[at:]); return self.send(200, {"version": f"v{len(HISTORY) - 1}"})
+            if p == "/_mock/set":
+                HISTORY.append(b["text"]); return self.send(200, {"version": f"v{len(HISTORY) - 1}"})
+            if p == "/api/v1/notes":
+                i = str(uuid.uuid4()); CREATED.append((i, b.get("notebook_id"))); TEXTS[i] = b.get("text", "")
+                return self.send(200, extra_json(i, b.get("notebook_id")))
+            if p.startswith("/api/notebooks") or p == "/api/v1/notebooks":
+                i = str(uuid.uuid4()); MADE_BOOKS.append((i, b.get("parent_id"), b.get("name", "Notebook"))); return self.send(200, {"id": i, "name": b.get("name")})
             if p == "/_mock/status": STATE["status"] = int(b["code"]); return self.send(200, STATE)
             if p == "/_mock/delay": STATE["delay_ms"] = int(b["ms"]); return self.send(200, STATE)
             if p == "/api/types/starter": return self.send(200, {"types": []})
@@ -162,6 +196,10 @@ class H(BaseHTTPRequestHandler):
                     merged = merge(base, b["text"], HISTORY[-1])
                     if merged != HISTORY[-1]: HISTORY.append(merged)
                 return self.send(200, note_json())
+            m = self.path.split("?")[0].rsplit("/", 1)[-1]
+            if m in TEXTS:
+                if "text" in b: TEXTS[m] = b["text"]
+                return self.send(200, extra_json(m, next((bb for i, bb, _, _ in EXTRA_NOTES if i == m), next((bb for i, bb in CREATED if i == m), None))))
             return self.send(200, {})
 
 

@@ -37,6 +37,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -231,14 +232,15 @@ private class CellOutput(val cell: CellEd, val p: MdPalette) : OutputTransformat
 
 /** A table in the block editor: tap a cell and type, Next moves on, + adds a row or column, and the strip under the table has the rest. */
 @Composable
-internal fun TableBlock(t: ETable, focusedHere: Boolean, p: MdPalette, onFocus: () -> Unit, onDelete: () -> Unit) {
+internal fun TableBlock(t: ETable, focusedHere: Boolean, p: MdPalette, onFocus: () -> Unit, onDelete: () -> Unit, selected: Boolean = false, selectionColor: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Transparent) {
     val c = Gnotes.colors
     val shape = RoundedCornerShape(GnotesTokens.Radius.md)
     val ar = t.rowOf(t.active); val ac = t.colOf(t.active)
     Column(Modifier.fillMaxWidth().semantics { contentDescription = "Table" }) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.Top) {
             Column(Modifier.width(IntrinsicSize.Max)) {
-                Column(Modifier.clip(shape).border(1.dp, c.border, shape)) {
+                // A table inside a selection across blocks is lit all over, cells included, like the text around it.
+                Column(Modifier.clip(shape).border(1.dp, c.border, shape).drawWithContent { drawContent(); if (selected) drawRect(selectionColor) }) {
                     (listOf(t.header) + t.rows).forEachIndexed { ri, row ->
                         val r = ri - 1
                         Row(Modifier.height(IntrinsicSize.Min).background(if (r < 0) c.hover else androidx.compose.ui.graphics.Color.Transparent)) {

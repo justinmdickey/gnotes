@@ -45,6 +45,12 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
     val foregroundRefresh = com.erisdor.gnotes.data.RefreshGate()
     /** Notes being made: the editor opens on a local id at once and calls the function to make the real one in the background. */
     val drafts = java.util.concurrent.ConcurrentHashMap<String, suspend () -> com.erisdor.gnotes.model.Note>()
+    /** Notes opened to be written in (Today's): the editor puts the caret in the body, with the keyboard up, the first time it shows one of these. */
+    val bodyFocus: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    /** The words a note was found by: the note opened from a search result scrolls to the first of them and shows it. */
+    val findHint = java.util.concurrent.ConcurrentHashMap<String, String>()
+    /** Editors that were closed with typing still to save: reopening the same note waits for them, so it never reads the text from before. */
+    val settling = java.util.concurrent.ConcurrentHashMap<String, NoteEditor>()
     /** Network, server reachability and unsynced typing, for the line under the header. */
     val sync = SyncMonitor()
     val network by lazy { NetworkWatcher(context, sync) }

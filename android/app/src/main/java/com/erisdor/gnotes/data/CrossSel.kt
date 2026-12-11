@@ -152,6 +152,77 @@ object CrossSel {
         return BlockOp(BlockDoc(out, d.tail).fixSep(), focus, caret)
     }
 
+    /**
+     * Pasted [text] in place of the selection [a0, b0) (an empty range is a caret). A single line goes in as plain text, as [replace] does.
+     * Several lines are read as Markdown, the way the web editor reads a paste: list lines, checklists, headings, quotes, code and tables
+     * become blocks at the caret; a plain first line carries on the paragraph it lands in and a plain last line takes the rest of it. Lines
+     * of plain text each become a paragraph. The caret ends up after the pasted text.
+     */
+    fun paste(d: BlockDoc, a0: SelPos, b0: SelPos, text: String): BlockOp? {
+        val body = text.replace("\r\n", "\n").replace('\r', '\n').trim('\n')
+        if (!body.contains('\n')) return replace(d, a0, b0, body)
+        val parsed = readPasted(body)
+        if (parsed.all { it.kind == BKind.Paragraph && it.body.isEmpty() }) return replace(d, a0, b0, body)
+        val (a, b) = order(clamp(d, a0), clamp(d, b0))
+        val lo = d.blocks[a.block]; val hi = d.blocks[b.block]
+        val loS = styled(lo); val hiS = styled(hi)
+        val head = if (lo.kind.text) slice(loS, 0, a.off) else null
+        val tail = if (hi.kind.text) slice(hiS, b.off, hiS.text.length) else null
+        val before = d.blocks.subList(0, a.block); val after = d.blocks.subList(b.block + 1, d.blocks.size)
+        val made = ArrayList<Blk>()
+        val mid = parsed.toMutableList()
+        fun sep(prev: Blk?, next: Blk) = if (prev == null) "" else if (prev.kind.isItem && next.kind.isItem) "\n" else "\n\n"
+
+        if (head != null && head.text.isNotEmpty()) {
+            val p1 = mid.first()
+            if (p1.kind == BKind.Paragraph && lo.kind != BKind.Code) {
+                made += lo.copy(body = bodyOf(lo.kind, concat(head, styled(p1))), orig = lo.orig)
+                mid.removeAt(0)
+            } else made += if (head.text.length == loS.text.length) lo else lo.copy(body = bodyOf(lo.kind, head), orig = lo.orig)
+        }
+        for (m in mid) {
+            val prev = (made.lastOrNull() ?: before.lastOrNull())
+            made += m.copy(sep = sep(prev, m))
+        }
+        var focus: Long; var caret: Int
+        val last = made.last()
+        val joinTail = tail != null && tail.text.isNotEmpty() && last.kind == BKind.Paragraph && hi.kind == BKind.Paragraph
+        if (joinTail) {
+            val ls = styled(last)
+            made[made.lastIndex] = last.copy(body = bodyOf(BKind.Paragraph, concat(ls, tail!!)), orig = last.orig)
+            focus = last.id; caret = caretIn(BKind.Paragraph, concat(ls, tail), ls.text.length)
+        } else if (tail != null && tail.text.isNotEmpty()) {
+            val t = if (tail.text.length == hiS.text.length) hi else hi.copy(body = bodyOf(hi.kind, tail), orig = hi.orig)
+            val n = t.copy(sep = sep(last, t))
+            made += n
+            // After a text block the caret closes it; after a table or code it opens the rest of the line that was split.
+            if (last.kind.text) { focus = last.id; caret = last.body.length } else { focus = n.id; caret = 0 }
+        } else if (last.kind.text) { focus = last.id; caret = last.body.length }
+        else {
+            // The paste ends in a table or code: the caret goes to the start of the next line when the note has one, else to a new empty line.
+            val next = after.firstOrNull()?.takeIf { it.kind.text && it.kind != BKind.Code }
+            if (next != null) { focus = next.id; caret = 0 }
+            else { val p = BlockDoc.newBlock(BKind.Paragraph, "\n\n", "", ""); made += p; focus = p.id; caret = 0 }
+        }
+        return BlockOp(BlockDoc(before + made + after, d.tail).fixSep(), focus, caret)
+    }
+
+    /** Whether a change that put [ins] in a field was a paste of several lines (not the Enter key, which inserts one newline). */
+    fun isPaste(ins: String) = ins.length > 1 && ins.contains('\n') && ins.trim('\n', '\r').isNotEmpty() && ins.trim('\n', '\r').let { it.contains('\n') }
+
+    /** Pasted Markdown as blocks. A paragraph of several lines is one paragraph per line (a paste has no soft line breaks to keep). */
+    internal fun readPasted(body: String): List<Blk> {
+        val out = ArrayList<Blk>()
+        for (b in BlockDoc.parse(body).blocks) {
+            if (b.kind == BKind.Paragraph && b.body.contains('\n')) {
+                b.body.split('\n').filter { it.isNotBlank() }.forEachIndexed { k, line ->
+                    out += BlockDoc.newBlock(BKind.Paragraph, if (k == 0) b.sep else "\n\n", "", line.trim())
+                }
+            } else out += b
+        }
+        return out
+    }
+
     /** The first block of a note has no text before it. */
     private fun BlockDoc.fixSep(): BlockDoc {
         if (blocks.isEmpty()) return this

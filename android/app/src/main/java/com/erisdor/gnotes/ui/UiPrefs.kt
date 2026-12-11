@@ -17,16 +17,6 @@ class UiPrefs(context: Context) {
         _theme.value = t
     }
 
-    private val _markdown = MutableStateFlow(prefs.getBoolean(MARKDOWN, false))
-
-    /** Open every note as raw Markdown instead of the rich editor. Off unless chosen. */
-    val openInMarkdown: StateFlow<Boolean> = _markdown
-
-    fun setOpenInMarkdown(on: Boolean) {
-        prefs.edit().putBoolean(MARKDOWN, on).apply()
-        _markdown.value = on
-    }
-
     /** The chip last picked in Tasks: a top notebook's id, `shared`, `notes` or `all`. */
     var tasksScope: String
         get() = prefs.getString(TASKS_SCOPE, "all") ?: "all"
@@ -69,6 +59,5 @@ class UiPrefs(context: Context) {
         private const val TREE_FOCUS = "tree_focus"
         private const val TASKS_SCOPE = "tasks_scope"
         private const val THEME = "theme"
-        private const val MARKDOWN = "open_in_markdown"
     }
 }

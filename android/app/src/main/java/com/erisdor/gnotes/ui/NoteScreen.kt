@@ -146,7 +146,8 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
 
     val dim = Gnotes.colors.dimFg
     val accent = Gnotes.colors.accent
-    var mdMode by remember(vm.noteId) { mutableStateOf(vm.container.ui.openInMarkdown.value) }
+    // Markdown is shown only when asked for from the ⋮ menu ("Edit as Markdown"), and each time a note opens it starts as the rich editor.
+    var mdMode by remember(vm.noteId) { mutableStateOf(false) }
     val nc = Gnotes.colors
     val dueLabel = remember { { d: String -> "\u202F" + com.erisdor.gnotes.data.TasksLogic.writtenLabel(d, LocalDate.now()).text + "\u202F" } }
     // The rich editor is a list of blocks, one text field each, drawn like the reading view. It lives only while a note is being edited.
@@ -162,6 +163,12 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                 if (md != value.text) { doc.mirror(TextFieldValue(md, sel)); vm.editor.edit(md) }
                 else if (sel != value.selection) doc.mirror(TextFieldValue(md, sel))
             }
+        }
+        // Today's note (and any note opened to be written in): the caret goes in the body, with the keyboard up.
+        LaunchedEffect(blockEd) {
+            if (vm.container.bodyFocus.remove(vm.noteId)) blockEd.focusBody()
+            // Opened from a search result: scroll to the first place the words are and light it for a moment.
+            vm.container.findHint.remove(vm.noteId)?.let { blockEd.reveal(it) }
         }
         // Text put into `value` from elsewhere (an attachment, the "/" menu, a date, the AI, the server) is read back into the blocks.
         LaunchedEffect(doc.writes) { if (doc.writes > 0) blockEd.reload(value.text, value.selection.start) }
@@ -294,6 +301,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                     )
                 }
                 else -> Column(Modifier.fillMaxSize()) {
+                    if (mdMode) MarkdownBanner { vm.editor.flush(); mdMode = false }
                     if (blockEd != null) {
                         val embedIds = remember(value.text) { com.erisdor.gnotes.data.AttachLogic.find(value.text).map { it.id }.distinct() }
                         LaunchedEffect(embedIds) { if (embedIds.isNotEmpty()) { if (attach.auth == null) attach.loadAuth(); embedIds.forEach { attach.loadMeta(it) } } }
@@ -310,7 +318,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                     lineLimits = TextFieldLineLimits.MultiLine(),
                     onTextLayout = { result -> layout = result() },
                     readOnly = !st.canEdit,
-                    textStyle = MdType.body.copy(color = MaterialTheme.colorScheme.onSurface),
+                    textStyle = MdType.body.copy(color = MaterialTheme.colorScheme.onSurface, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
                     cursorBrush = SolidColor(Gnotes.colors.accentBg),
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 240.dp).padding(horizontal = GUTTER, vertical = 12.dp).then(Modifier).focusRequester(focus)
                         .pointerInput(st.canEdit, mdMode) {
@@ -458,6 +466,18 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     }
     openAtt?.let { (e, k) -> AttachmentSheet(e, k, attach, st.canEdit, features.photoText, features.transcription, onDismiss = { openAtt = null }) }
     if (recording) RecorderSheet(onDone = { f -> recording = false; attach.addRecording(f, features.transcription) }, onDismiss = { recording = false })
+}
+
+/** The strip over the text while a note is being edited as Markdown: says so, and Done goes back to the rich editor. */
+@Composable
+private fun MarkdownBanner(onDone: () -> Unit) {
+    Surface(color = Gnotes.colors.accentSoft, modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Editing Markdown" }) {
+        Row(Modifier.padding(start = GUTTER, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            GIconView("code", tint = Gnotes.colors.accent, size = 18)
+            Text("Editing Markdown", Modifier.weight(1f).padding(start = 8.dp), color = Gnotes.colors.accent, style = MaterialTheme.typography.labelLarge)
+            TextButton(onClick = onDone) { Text("Done") }
+        }
+    }
 }
 
 /** What Markdown mode does with a change the keyboard made: attachment links stay whole and Enter continues a list ([MarkdownEdit.typed]). */

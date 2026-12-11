@@ -80,6 +80,21 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
     field's own (Ctrl+Z); the old value-based field had no undo of its own either. `MarkdownEditTest` and `MarkdownStyleTest` cover the
     rules and the display offsets; checked on an emulator (list continuation, bold from the bar, Ctrl+Z, save to the server).
 
+## Usability audit fixes (December 2026)
+
+Eight things that made the app feel unlike a native notes app, each checked on an emulator against the mock server:
+
+1. **Search survives rotation.** The query, answers and chosen note live in a `SearchModel` ViewModel, so turning the phone (which rebuilds the screen, and switches between the one-pane and two-pane layout) keeps all of them and does not ask the server again.
+2. **A note never opens stale.** Closing a note while its last edit is still being saved leaves that editor in `AppContainer.settling`; the next editor for the same note waits for it (`NoteEditor.settle`, at most 10 s) before it reads.
+3. **Markdown is deliberate.** The settings switch is gone; a note always opens as a rich note. "Edit as Markdown" in the note's overflow menu is the only way in, and it shows an "Editing Markdown" banner (monospace text, a Done button).
+4. **Pasting Markdown makes blocks.** A multi-line paste is parsed (`CrossSel.paste`) into list items, checklists, headings, tables and code at the caret, in the same undo step. A one-line paste stays plain text. Code blocks and quotes take pastes as text.
+5. **No trailing empty blocks.** Enter on empty paragraphs at the end of a note is not saved (`BlockDoc.withoutTrailingEmpty`); empty paragraphs anywhere else are kept exactly.
+6. **Today's note opens ready to type.** The caret is placed in the body under the date heading and the keyboard is up (`BlockDoc.bodyCaret`).
+7. **Selecting across a table.** A table inside a selection spanning blocks is lit over its cells (and so is a picture or board).
+8. **A search hit shows its match.** Opening a result scrolls to the first match in the note (`SearchLogic.firstHit`) and lights it for a moment.
+
+Not reproduced: the end handle of a selection ending inside a code block drawing one line low. On the emulator the handle sat on the bottom of the line the selection ends on, with and without a language label, so nothing was changed there.
+
 ## Still rough
 
 - The Markdown mode is on the state-based field; the search box, the property fields and the sign-in/settings password fields still use the value-based `BasicTextField` or `OutlinedTextField`, which Compose also marks deprecated (they take no part in the note text).

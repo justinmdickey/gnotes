@@ -60,6 +60,26 @@ object SearchLogic {
         return sb.toString() to hits.mapNotNull { h -> val x = map[h.first]; val y = map[(h.last + 1).coerceAtMost(text.length)]; if (y > x) x until y else null }
     }
 
+    /** Where the first match of a search is in a note: [block] and the range in that block's own text. */
+    data class Hit(val block: Int, val range: IntRange)
+
+    /**
+     * The first place in a note (its blocks' visible texts, in order) that a search found. The whole query as typed wins; when it does not
+     * appear as written, the first block holding any of its words does, at the word that comes first in that block. Case is ignored.
+     * Null when nothing in the note matches.
+     */
+    fun firstHit(blocks: List<String>, query: String): Hit? {
+        val q = query.trim()
+        if (q.isEmpty()) return null
+        for ((i, t) in blocks.withIndex()) { val k = t.indexOf(q, ignoreCase = true); if (k >= 0) return Hit(i, k until k + q.length) }
+        val words = q.split(Regex("\\s+")).filter { it.length >= 2 }.distinct()
+        for ((i, t) in blocks.withIndex()) {
+            val best = words.mapNotNull { w -> t.indexOf(w, ignoreCase = true).takeIf { it >= 0 }?.let { it until it + w.length } }.minByOrNull { it.first }
+            if (best != null) return Hit(i, best)
+        }
+        return null
+    }
+
     /** Snippet parts as plain text with hit ranges, for styling: `(text, ranges)`. */
     fun flatten(parts: List<SnippetPart>): Pair<String, List<IntRange>> {
         val sb = StringBuilder(); val hits = mutableListOf<IntRange>()

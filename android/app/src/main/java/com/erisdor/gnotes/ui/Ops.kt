@@ -119,6 +119,8 @@ class Ops(private val c: AppContainer, private val toast: Toaster) {
         val id = nb?.id ?: throw GnotesException("Couldn't open today's note")
         val existing = c.tree.state.value.notes.firstOrNull { it.notebookId == id && it.owner == nb.owner && it.title == title }
         val noteId = existing?.id ?: c.tree.createNote(id, TodayNote.starterText(title)).id
+        // Today's note opens to be written in: caret in the body under the date, keyboard up.
+        c.bodyFocus.add(noteId)
         withContext(Dispatchers.Main) { onOpen(noteId) }
     }
 }

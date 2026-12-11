@@ -52,6 +52,16 @@ data class BlockOp(val doc: BlockDoc, val focus: Long, val caret: Int)
 data class BlockDoc(val blocks: List<Blk>, val tail: String = "") {
     fun markdown(): String = buildString { for (b in blocks) { append(b.sep); append(b.source()) }; append(tail) }
 
+    /**
+     * The note without the empty paragraphs at its very end (what Enter leaves behind): they are for typing on, not for keeping, so they are
+     * not saved. Empty paragraphs anywhere else are left alone, and at least one block always stays.
+     */
+    fun withoutTrailingEmpty(): BlockDoc {
+        var n = blocks.size
+        while (n > 1 && blocks[n - 1].kind == BKind.Paragraph && blocks[n - 1].body.isEmpty()) n--
+        return if (n == blocks.size) this else copy(blocks = blocks.subList(0, n))
+    }
+
     /** Start offset in [markdown] of each block's source. */
     fun starts(): IntArray {
         val out = IntArray(blocks.size)
@@ -269,6 +279,16 @@ data class BlockDoc(val blocks: List<Blk>, val tail: String = "") {
         removeBlock(idx)?.let { return it }
         val n = newBlock(BKind.Paragraph, blocks[idx].sep, "", "")
         return BlockOp(copy(blocks = listOf(n)), n.id, 0)
+    }
+
+    /**
+     * Where the caret goes when a note is opened to be written in (Today's note): the end of the last line, or on a new empty line under a
+     * last block that has no line to continue (the date heading, a table, a picture, code).
+     */
+    fun bodyCaret(): BlockOp {
+        val last = blocks.lastIndex
+        val b = blocks[last]
+        return if (b.kind.text && b.kind != BKind.Code && b.kind != BKind.Heading) BlockOp(this, b.id, b.body.length) else paragraphAfter(last)
     }
 
     /** A new, empty paragraph after block [idx] (tapping below a picture, a table or code at the end of the note). */
