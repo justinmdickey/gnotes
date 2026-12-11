@@ -107,6 +107,23 @@ class NoteEditorTest {
         e.poll()
         assertEquals(rev, e.state.value.revision)
     }
+
+    @Test fun settleWaitsForTheSaveStartedByFlushSoAReopenedNoteIsNotStale() = runTest {
+        val e = editor(); e.open()
+        e.edit("# Hi, edited in markdown")
+        e.flush()
+        // The note is closed and opened again straight away: the new editor must read only after the save has landed.
+        assertTrue(e.unsaved)
+        e.settle()
+        assertEquals(listOf(Triple("n1", "# Hi, edited in markdown", "v1")), saves)
+        assertFalse(e.unsaved)
+    }
+
+    @Test fun settleReturnsAtOnceWhenNothingIsWaiting() = runTest {
+        val e = editor(); e.open()
+        e.settle()
+        assertTrue(saves.isEmpty())
+    }
 }
 
 /** A fake server that merges like the real one: a save names the version it was based on and is diffed against that text. */

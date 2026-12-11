@@ -147,8 +147,6 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
                     Line("Theme", "Both are dark. OLED is pure black.", trailing = { Hint(theme.label) }) {
                         container.ui.setTheme(if (theme == AppTheme.Adwaita) AppTheme.Oled else AppTheme.Adwaita)
                     }
-                    val md by container.ui.openInMarkdown.collectAsState()
-                    Line("Open notes in Markdown", "Show the raw text instead of the rich editor.", trailing = { Switch(md, null) }) { container.ui.setOpenInMarkdown(!md) }
                 }
             }
             item(key = "devices") {

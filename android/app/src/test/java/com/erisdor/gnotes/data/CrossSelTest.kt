@@ -131,4 +131,80 @@ class CrossSelTest {
         assertEquals("**a**\n\nodd   spaced\n\nb", on.markdown())
         assertNotNull(on)
     }
+
+    // ---- paste: several lines are read as Markdown -------------------------------------------------------------------------------
+
+    private val mixed = "- milk\n- eggs\n\n| a | b |\n|---|---|\n| 1 | 2 |"
+
+    @Test fun aSingleLinePasteStaysPlainText() {
+        val d = doc("alpha beta")
+        val op = CrossSel.paste(d, SelPos(0, 5), SelPos(0, 5), "- milk")!!
+        assertEquals("alpha- milk beta", op.doc.markdown())
+        assertEquals(1, op.doc.blocks.size)
+        assertEquals(BKind.Paragraph, op.doc.blocks[0].kind)
+    }
+
+    @Test fun pastedListAndTableBecomeBlocksAtTheCaret() {
+        val d = doc("before\n\nafter")
+        val op = CrossSel.paste(d, SelPos(0, 6), SelPos(0, 6), mixed)!!
+        assertEquals(listOf(BKind.Paragraph, BKind.Bullet, BKind.Bullet, BKind.Table, BKind.Paragraph), op.doc.blocks.map { it.kind })
+        assertEquals("before\n\n- milk\n- eggs\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nafter", op.doc.markdown())
+        // The pasted table keeps its exact source and the caret lands after the pasted text (in a new line under the table).
+        assertEquals("| a | b |\n|---|---|\n| 1 | 2 |", op.doc.blocks[3].body)
+        assertEquals(4, op.doc.indexOf(op.focus))
+        assertEquals("after", op.doc.blocks[4].body)
+        assertEquals(0, op.caret)
+        // With nothing after the table, the caret gets an empty line of its own.
+        val end = CrossSel.paste(doc("before"), SelPos(0, 6), SelPos(0, 6), mixed)!!
+        assertEquals(BKind.Paragraph, end.doc.blocks.last().kind)
+        assertEquals(end.doc.blocks.last().id, end.focus)
+    }
+
+    @Test fun pasteIntoAnEmptyParagraphReplacesIt() {
+        val d = doc("# T\n\nx")
+        val e = CrossSel.paste(d, SelPos(1, 1), SelPos(1, 1), "- a\n- [ ] b\n## h")!!   // after "x"
+        assertEquals(listOf(BKind.Heading, BKind.Paragraph, BKind.Bullet, BKind.Task, BKind.Heading), e.doc.blocks.map { it.kind })
+        val empty = BlockDoc(listOf(BlockDoc.newBlock(BKind.Paragraph, "", "", "")))
+        val op = CrossSel.paste(empty, SelPos(0, 0), SelPos(0, 0), "- one\n- two")!!
+        assertEquals("- one\n- two", op.doc.markdown())
+        assertEquals(listOf(BKind.Bullet, BKind.Bullet), op.doc.blocks.map { it.kind })
+        assertEquals(op.doc.blocks[1].id, op.focus)
+        assertEquals(3, op.caret)
+    }
+
+    @Test fun aPlainFirstLineCarriesOnTheParagraphAndTheRestOfItFollowsTheLastLine() {
+        val d = doc("Hello world")
+        val op = CrossSel.paste(d, SelPos(0, 6), SelPos(0, 6), "dear\n- milk\ntail")!!
+        assertEquals(listOf(BKind.Paragraph, BKind.Bullet, BKind.Paragraph), op.doc.blocks.map { it.kind })
+        assertEquals("Hello dear\n\n- milk\n\ntailworld", op.doc.markdown())
+        assertEquals(op.doc.blocks[2].id, op.focus)
+        assertEquals(4, op.caret)
+    }
+
+    @Test fun pastedPlainLinesEachBecomeAParagraph() {
+        val op = CrossSel.paste(doc("x"), SelPos(0, 1), SelPos(0, 1), "one\ntwo\nthree")!!
+        assertEquals("xone\n\ntwo\n\nthree", op.doc.markdown())
+        assertEquals(3, op.doc.blocks.size)
+    }
+
+    @Test fun pasteOverASelectionAcrossBlocksReplacesIt() {
+        val d = doc("# Title\n\nFirst paragraph.\n\nLast line")
+        val op = CrossSel.paste(d, SelPos(1, 5), SelPos(2, 5), mixed)!!
+        assertEquals("# Title\n\nFirst\n\n- milk\n- eggs\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\nline", op.doc.markdown())
+        assertTrue(op.doc.blocks.any { it.kind == BKind.Table })
+    }
+
+    @Test fun pasteKeepsUntouchedBlocksByteForByte() {
+        val s = "#   Spaced  \n\n   *   odd bullet\n\ntext\n"
+        val d = doc(s)
+        val op = CrossSel.paste(d, SelPos(2, 4), SelPos(2, 4), "- a\n- b")!!
+        assertTrue(op.doc.markdown().startsWith("#   Spaced  \n\n   *   odd bullet\n\ntext"))
+    }
+
+    @Test fun enterIsNotAPasteButSeveralLinesAre() {
+        assertEquals(false, CrossSel.isPaste("\n"))
+        assertEquals(false, CrossSel.isPaste("milk\n"))
+        assertEquals(true, CrossSel.isPaste("- a\n- b"))
+        assertEquals(true, CrossSel.isPaste("a\n\nb\n"))
+    }
 }

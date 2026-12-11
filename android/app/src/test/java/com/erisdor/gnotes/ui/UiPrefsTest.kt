@@ -20,13 +20,6 @@ class UiPrefsTest {
         assertEquals(AppTheme.Adwaita, AppTheme.of("light"))
     }
 
-    @Test fun markdownIsOffUntilChosen() {
-        val p = UiPrefs(RuntimeEnvironment.getApplication())
-        assertFalse(p.openInMarkdown.value)
-        p.setOpenInMarkdown(true)
-        assertTrue(UiPrefs(RuntimeEnvironment.getApplication()).openInMarkdown.value)
-    }
-
     @Test fun treeStateSurvivesARestart() {
         val ctx = RuntimeEnvironment.getApplication()
         val p = UiPrefs(ctx)

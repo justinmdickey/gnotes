@@ -220,4 +220,60 @@ class BlockDocTest {
             }
         }
     }
+
+    // ---- empty paragraphs at the end are not saved --------------------------------------------------------------------------------
+
+    @Test fun enterOnEmptyParagraphsLeavesNothingBehindAtTheEnd() {
+        var d = doc("# T\n\nhello\n")
+        val last = d.blocks.lastIndex
+        // Enter at the end of "hello", then twice more on the empty paragraphs.
+        var op = d.enter(last, "hello\n", listOf(5), 6)
+        d = op.doc
+        val e1 = d.indexOf(op.focus)
+        op = d.enter(e1, "\n", listOf(0), 1); d = op.doc
+        val e2 = d.indexOf(op.focus)
+        op = d.enter(e2, "\n", listOf(0), 1); d = op.doc
+        assertEquals(5, d.blocks.size)
+        assertEquals("# T\n\nhello\n", d.withoutTrailingEmpty().markdown())
+    }
+
+    @Test fun onlyTrailingEmptyParagraphsAreDroppedNotTheOnesInTheMiddle() {
+        val a = BlockDoc.newBlock(BKind.Paragraph, "", "", "a")
+        val mid = BlockDoc.newBlock(BKind.Paragraph, "\n\n", "", "")
+        val b = BlockDoc.newBlock(BKind.Paragraph, "\n\n", "", "b")
+        val end1 = BlockDoc.newBlock(BKind.Paragraph, "\n\n", "", "")
+        val end2 = BlockDoc.newBlock(BKind.Paragraph, "\n\n", "", "")
+        val d = BlockDoc(listOf(a, mid, b, end1, end2))
+        val t = d.withoutTrailingEmpty()
+        assertEquals(listOf(a.id, mid.id, b.id), t.blocks.map { it.id })
+        assertEquals("a\n\n\n\nb", t.markdown())
+        // An untouched note and a note that is one empty line are left as they are.
+        for (s in listOf("", "\n", "# T\n\nx\n", "a\n\n\nb\n\n")) assertEquals(s, doc(s).withoutTrailingEmpty().markdown())
+        assertEquals(1, BlockDoc(listOf(BlockDoc.newBlock(BKind.Paragraph, "", "", ""))).withoutTrailingEmpty().blocks.size)
+    }
+
+    // ---- where the caret goes in a note opened to be written in -----------------------------------------------------------------
+
+    @Test fun todaysNoteGetsAnEmptyLineUnderTheDateHeading() {
+        val d = doc("# Friday, December 11, 2026\n")
+        val op = d.bodyCaret()
+        assertEquals(2, op.doc.blocks.size)
+        assertEquals(BKind.Paragraph, op.doc.blocks[1].kind)
+        assertEquals(op.doc.blocks[1].id, op.focus)
+        assertEquals(0, op.caret)
+        // The new line is for typing on: it is not saved until something is typed in it.
+        assertEquals("# Friday, December 11, 2026\n", op.doc.withoutTrailingEmpty().markdown())
+    }
+
+    @Test fun anExistingTodayNoteOpensAtTheEndOfItsLastLine() {
+        val d = doc("# Friday\n\nmeeting at 3\n- call Sam")
+        val op = d.bodyCaret()
+        assertEquals(d.blocks.size, op.doc.blocks.size)
+        assertEquals(d.blocks.last().id, op.focus)
+        assertEquals("call Sam".length, op.caret)
+        // A note that ends in a table gets a line under it.
+        val t = doc("# Day\n\n| a | b |\n|---|---|\n| 1 | 2 |").bodyCaret()
+        assertEquals(BKind.Paragraph, t.doc.blocks.last().kind)
+        assertEquals(t.doc.blocks.last().id, t.focus)
+    }
 }

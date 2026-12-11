@@ -1,6 +1,7 @@
 package com.erisdor.gnotes.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -229,16 +230,18 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
     }
 
     fun doc() = BlockDoc(items.map { it.current() }, tail)
-    fun markdown() = doc().markdown()
+    /** The note's Markdown. Empty paragraphs at the very end (left by Enter) are on the page to type on but are not part of the note. */
+    fun markdown() = doc().withoutTrailingEmpty().markdown()
     fun focused(): EBlock? = items.firstOrNull { it.id == focusedId }
 
     /** The caret (or selection) as note offsets: what the rest of the screen (slash menu, "Open link", wiki suggestions) reads. */
     fun caret(): Pair<Int, Int> {
         val d = doc()
         val i = d.indexOf(focusedId)
-        if (i < 0 || !d.blocks[i].kind.text) { val n = d.markdown().length; return n to n }
+        val n = markdown().length
+        if (i < 0 || !d.blocks[i].kind.text) return n to n
         val s = items[i].selection()
-        return d.offsetOf(i, s.min) to d.offsetOf(i, s.max)
+        return d.offsetOf(i, s.min).coerceAtMost(n) to d.offsetOf(i, s.max).coerceAtMost(n)
     }
 
     fun focus(id: Long, caret: Int) { focusReq = FocusReq(id, caret, ++serial) }
@@ -385,6 +388,31 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
 
     fun clearSel() { xsel = null; dragging = false; edge = 0 }
 
+    /** True when the selection runs right over [e], a block with no text of its own (a table, a picture, a board): it is copied and deleted with the rest. */
+    fun covers(e: EBlock): Boolean {
+        val (a, b) = range() ?: return false
+        val i = items.indexOf(e)
+        return e.field == null && i > a.block && i < b.block
+    }
+
+    // ---- showing where a search found its words -----------------------------------------------------------------------------------
+
+    /** A short-lived highlight on a match: [from, to) in block [id]'s visible text. [serial] tells one request from the next. */
+    class Flash(val id: Long, val from: Int, val to: Int, val serial: Int)
+    var flash by mutableStateOf<Flash?>(null)
+    private var flashSerial = 0
+
+    /** Finds the first match of [query] in the note (in the text as it reads, marks aside) and asks the page to scroll to it and light it for a moment. */
+    fun reveal(query: String): Boolean {
+        val texts = items.map { if (it.field != null) it.vis() else "" }
+        val hit = com.erisdor.gnotes.data.SearchLogic.firstHit(texts, query) ?: return false
+        flash = Flash(items[hit.block].id, hit.range.first, hit.range.last + 1, ++flashSerial)
+        return true
+    }
+
+    /** The lit part of [e], in its visible offsets. */
+    fun flashIn(e: EBlock): IntRange? = flash?.takeIf { it.id == e.id }?.let { f -> val n = e.vis().length; val a = f.from.coerceIn(0, n); val z = f.to.coerceIn(a, n); if (z > a) a until z else null }
+
     private fun setSel(a: SelPos, b: SelPos) {
         xsel = if (a == b) null else XSel(items[a.block].id, a.off, items[b.block].id, b.off)
     }
@@ -403,11 +431,20 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
 
     fun clip(): String? { val (a, b) = range() ?: return null; return CrossSel.clip(doc(), a, b) }
 
-    /** Replaces the selection with [ins] (nothing: delete). One undo step. */
+    /** Replaces the selection with [ins] (nothing: delete). Several lines are read as Markdown, as for any paste. One undo step. */
     fun replaceSel(ins: String) {
         val (a, b) = range() ?: return
-        val op = CrossSel.replace(doc(), a, b, ins) ?: return
+        val op = (if (ins.contains('\n')) CrossSel.paste(doc(), a, b, ins) else CrossSel.replace(doc(), a, b, ins)) ?: return
         xsel = null
+        pend = null
+        apply(op)
+    }
+
+    /** Several lines pasted into block [e] over visible offsets [from, to): they become blocks at the caret (see [CrossSel.paste]). */
+    fun paste(e: EBlock, from: Int, to: Int, text: String) {
+        val d = doc(); val i = d.indexOf(e.id)
+        if (i < 0) return
+        val op = CrossSel.paste(d, SelPos(i, from), SelPos(i, to), text) ?: return
         pend = null
         apply(op)
     }
@@ -592,6 +629,9 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
         pend = null
     }
 
+    /** A note opened to be written in (Today's): the caret goes under the heading, or at the end of what is there, and the keyboard comes up. */
+    fun focusBody() { apply(doc().bodyCaret()) }
+
     /** Taps below the last block: the caret goes to the end of the note (a new line when the note ends in a picture, table or code). */
     fun tapBelow() {
         val d = doc()
@@ -682,6 +722,13 @@ internal fun BlockEditorView(
         val i = ed.items.indexOfFirst { it.id == r.id }
         if (i >= 0 && state.layoutInfo.visibleItemsInfo.none { it.index == i + shift }) state.scrollToItem(i + shift)
     }
+    LaunchedEffect(ed.flash?.serial) {
+        val f = ed.flash ?: return@LaunchedEffect
+        val i = ed.items.indexOfFirst { it.id == f.id }
+        if (i >= 0) state.scrollToItem((i + shift - 1).coerceAtLeast(0))
+        kotlinx.coroutines.delay(2800)
+        if (ed.flash === f) ed.flash = null
+    }
     LaunchedEffect(state.isScrollInProgress) { if (state.isScrollInProgress) ed.linkPop = null }
     LaunchedEffect(ed.edge) {
         // A drag held near the top or bottom edge keeps scrolling, and the selection keeps following the finger.
@@ -692,6 +739,7 @@ internal fun BlockEditorView(
 @Composable
 private fun EBlockView(eb: EBlock, ed: BlockEditor, p: MdPalette, links: MdLinkHandler, due: (String) -> String, embed: @Composable (MdBlock.Embed) -> Unit, placeholder: Boolean) {
     val b = eb.blk
+    val selBg = LocalTextSelectionColors.current.backgroundColor
     val ph = if (placeholder) "Title" else null
     when (b.kind) {
         BKind.Heading -> BlockField(eb, ed, p, due, MdType.heading(b.level), p.s.headingColor(b.level), Modifier.fillMaxWidth())
@@ -710,9 +758,12 @@ private fun EBlockView(eb: EBlock, ed: BlockEditor, p: MdPalette, links: MdLinkH
         BKind.Table -> {
             val t = eb.table
             if (t == null) b.md?.let { BlockView(it, p, links, true, {}, embed) }
-            else TableBlock(t, ed.focusedId == eb.id, p, onFocus = { ed.focusedId = eb.id }, onDelete = { ed.deleteBlock(eb) })
+            else TableBlock(t, ed.focusedId == eb.id, p, onFocus = { ed.focusedId = eb.id }, onDelete = { ed.deleteBlock(eb) }, selected = ed.covers(eb), selectionColor = selBg)
         }
-        else -> b.md?.let { BlockView(it, p, links, true, {}, embed) }
+        else -> if (b.md != null) {
+            // A picture, rule or board inside a selection is lit like the text around it.
+            Box(Modifier.drawWithContent { drawContent(); if (ed.covers(eb)) drawRect(selBg) }) { BlockView(b.md!!, p, links, true, {}, embed) }
+        }
     }
 }
 
@@ -727,7 +778,8 @@ private fun BlockField(
     val keyboard = LocalSoftwareKeyboardController.current
     val selBg = LocalTextSelectionColors.current.backgroundColor
     eb.density = LocalDensity.current
-    val output = remember(p.c, due, code, eb, selBg) { if (code) HighlightOutput(eb, ed, selBg) else InlineOutput(eb, ed, p, due, selBg) }
+    val flashBg = Gnotes.colors.accentBg.copy(alpha = 0.45f)
+    val output = remember(p.c, due, code, eb, selBg, flashBg) { if (code) HighlightOutput(eb, ed, selBg, flashBg) else InlineOutput(eb, ed, p, due, selBg, flashBg) }
     val filter = remember(eb) { EditFilter(eb, ed) }
     val req = ed.focusReq
     LaunchedEffect(req?.serial) {
@@ -814,6 +866,14 @@ private class EditFilter(val eb: EBlock, val ed: BlockEditor) : InputTransformat
         val res = if (eb.styled) Marks.input(old, ch.from, ch.to, ch.ins, pendMap) else null
         val styled = res?.styled ?: Styled(newVis, emptyList())
 
+        // Several lines pasted at once are Markdown to read into blocks (a code block or a quote keeps them as typed text).
+        if (kind != BKind.Code && kind != BKind.Quote && CrossSel.isPaste(ch.ins)) {
+            val from = ch.from; val to = ch.to; val ins = ch.ins
+            revertAllChanges()
+            ed.scope.launch { ed.paste(eb, from, to, ins) }
+            return
+        }
+
         // Enter splits the block: the note's Markdown (marks written) goes to the document, the keyboard's change is undone.
         val cutsVis = ArrayList<Int>()
         if (styled.text == newVis) for (k in ch.ins.indices) if (ch.ins[k] == '\n') cutsVis += ch.from + k
@@ -859,7 +919,7 @@ private class EditFilter(val eb: EBlock, val ed: BlockEditor) : InputTransformat
 }
 
 /** Draws a block's runs (and its wiki links, dates, tags, attachments, which stay written in the text) with the reading view's looks. */
-private class InlineOutput(val eb: EBlock, val ed: BlockEditor, val p: MdPalette, val due: (String) -> String, val selBg: Color) : OutputTransformation {
+private class InlineOutput(val eb: EBlock, val ed: BlockEditor, val p: MdPalette, val due: (String) -> String, val selBg: Color, val flashBg: Color) : OutputTransformation {
     private fun marker(c: Char) = c == '*' || c == '_' || c == '~' || c == '`'
 
     override fun TextFieldBuffer.transformOutput() {
@@ -892,6 +952,11 @@ private class InlineOutput(val eb: EBlock, val ed: BlockEditor, val p: MdPalette
             val z = if (moved) m.toDisplay(r.last + 1) else r.last + 1
             if (z > a && z <= dlen) addStyle(SpanStyle(background = selBg), a + 1, z + 1)
         }
+        ed.flashIn(eb)?.let { r ->
+            val a = if (moved) m.toDisplay(r.first) else r.first
+            val z = if (moved) m.toDisplay(r.last + 1) else r.last + 1
+            if (z > a && z <= dlen) addStyle(SpanStyle(background = flashBg), a + 1, z + 1)
+        }
     }
 
     private fun runStyle(r: Run): SpanStyle? = when (r.kind) {
@@ -912,8 +977,9 @@ private class InlineOutput(val eb: EBlock, val ed: BlockEditor, val p: MdPalette
 }
 
 /** The selection's colour on a block that has no inline model (code). */
-private class HighlightOutput(val eb: EBlock, val ed: BlockEditor, val selBg: Color) : OutputTransformation {
+private class HighlightOutput(val eb: EBlock, val ed: BlockEditor, val selBg: Color, val flashBg: Color) : OutputTransformation {
     override fun TextFieldBuffer.transformOutput() {
+        ed.flashIn(eb)?.let { r -> if (r.last + 2 <= length) addStyle(SpanStyle(background = flashBg), r.first + 1, r.last + 2) }
         val r = ed.rangeIn(eb) ?: return
         if (r.last + 2 <= length) addStyle(SpanStyle(background = selBg), r.first + 1, r.last + 2)
     }

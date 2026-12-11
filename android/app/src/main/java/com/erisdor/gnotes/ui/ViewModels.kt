@@ -24,6 +24,8 @@ class NoteViewModel(val container: AppContainer, private val id: String) : ViewM
 
     init {
         viewModelScope.launch {
+            // The same note closed a moment ago may still be saving: read it only after, or it would show the text from before.
+            container.settling.remove(id)?.let { runCatching { kotlinx.coroutines.withTimeoutOrNull(SETTLE_MS) { it.settle() } } }
             editor.open()
             while (true) { delay(POLL_MS); editor.poll() }
         }
@@ -40,7 +42,10 @@ class NoteViewModel(val container: AppContainer, private val id: String) : ViewM
         }
     }
 
-    override fun onCleared() { editor.flush() }
+    override fun onCleared() {
+        editor.flush()
+        if (editor.unsaved) container.settling[noteId] = editor
+    }
 
-    companion object { const val POLL_MS = 8_000L }
+    companion object { const val POLL_MS = 8_000L; const val SETTLE_MS = 3_000L }
 }
