@@ -5,6 +5,7 @@ import type { EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
 import { blockWidgets, caretOffset, insertBlock, keepFocus, makeEditable, placeCaret, replaceMinimal, topLevel, typed } from "./blockWidget";
 import { iconSvg, type IconName } from "./icons";
+import { renderInline } from "./inline";
 
 interface Cell {
   /** The cell's text, trimmed, as it is in the Markdown (pipes escaped). */
@@ -79,21 +80,6 @@ function parseTable(state: EditorState, from: number, to: number): Table | null 
 
 const unescape = (raw: string) => raw.replace(/\\\|/g, "|");
 const escape = (text: string) => text.trim().replace(/\\?\|/g, "\\|");
-
-/** A cell's inline Markdown, as HTML: **bold**, *italic*, `code`, ~~strike~~ and [links](url).
- * The text is escaped first, so only these tags are ever introduced. */
-function renderInline(text: string): string {
-  let s = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
-  s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-  s = s.replace(/__([^_]+)__/g, "<strong>$1</strong>");
-  s = s.replace(/~~([^~]+)~~/g, "<del>$1</del>");
-  s = s.replace(/\*([^*]+)\*/g, "<em>$1</em>");
-  s = s.replace(/_([^_]+)_/g, "<em>$1</em>");
-  s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, label: string, url: string) =>
-    `<a href="${/^(https?:|mailto:|#|\/)\S/.test(url) ? url : "#"}">${label}</a>`);
-  return s;
-}
 
 const { extension: tableField, blockOf, domOf } = blockWidgets(
   (state) => topLevel(state, "Table"),

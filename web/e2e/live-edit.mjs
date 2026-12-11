@@ -722,6 +722,20 @@ try {
   check((await markdown(alice)).includes("## To do\n\n## Doing\n- Butter\n\n## Done\n- Bread\n```"), "dragging a card to another column moves its line there");
   await bob.waitForFunction(() => document.querySelector(".cm-kanban-col[data-col='2'] .cm-kanban-text")?.textContent === "Bread", { timeout: 5000 });
   check(await bob.evaluate(() => !document.querySelector(".cm-kanban-widget [contenteditable]") && !document.querySelector(".cm-kanban-add")), "a viewer sees the card move live, without editing tools");
+  await alice.click(".cm-kanban-col[data-col='1'] .cm-kanban-text");
+  await alice.waitForSelector(".cm-kanban-card[data-col='1'].editing .cm-kanban-text:focus");
+  await alice.keyboard.type(" **bold** `code` <b>x</b> [a](javascript:alert(1)) [ok](https://example.com/a_b_c)");
+  await alice.keyboard.press("Escape");
+  const cardShown = await alice.evaluate(() => {
+    const el = document.querySelector(".cm-kanban-col[data-col='1'] .cm-kanban-text");
+    return { html: el.innerHTML, bold: el.querySelector("strong")?.textContent, code: el.querySelector("code")?.textContent, hrefs: [...el.querySelectorAll("a")].map((a) => a.getAttribute("href")), tags: [...el.querySelectorAll("*")].map((n) => n.tagName).join(",") };
+  });
+  check(cardShown.bold === "bold" && cardShown.code === "code" && cardShown.hrefs.join() === "https://example.com/a_b_c" && !cardShown.tags.includes("B,") && !cardShown.tags.endsWith("B") && cardShown.html.includes("&lt;b&gt;x&lt;/b&gt;") && cardShown.html.includes("javascript:alert(1)"), "a card shows its Markdown as formatting, escaped, with links only for http(s) addresses");
+  check((await markdown(alice)).includes("- Butter **bold** `code` <b>x</b> [a](javascript:alert(1)) [ok](https://example.com/a_b_c)\n"), "the stored card text stays the raw Markdown");
+  await alice.click(".cm-kanban-col[data-col='1'] .cm-kanban-text", { offset: { x: 4, y: 4 } });
+  await alice.waitForSelector(".cm-kanban-card[data-col='1'].editing .cm-kanban-text:focus");
+  check(await alice.evaluate(() => document.querySelector(".cm-kanban-col[data-col='1'] .cm-kanban-text").textContent.startsWith("Butter **bold** `code`")), "editing a card shows its raw Markdown again");
+  await alice.keyboard.press("Escape");
   // Back to the note the section started from, fully open (its role arrives with the join).
   for (const p of [alice, bob]) await p.click("nav .note-row ::-p-text(Groceries)");
   await alice.waitForSelector("button[aria-label='Share']");

@@ -6,6 +6,7 @@ import type { EditorState } from "@codemirror/state";
 import { EditorView, WidgetType } from "@codemirror/view";
 import { blockWidgets, caretOffset, insertBlock, keepFocus, makeEditable, placeCaret, replaceMinimal, topLevel, typed } from "./blockWidget";
 import { iconSvg } from "./icons";
+import { renderInline } from "./inline";
 
 interface Card {
   /** The card's whole line. */
@@ -161,8 +162,16 @@ function editMarkdown(view: EditorView, dom: HTMLElement) {
 const textEl = (dom: HTMLElement, col: number, card: number) => dom.querySelector<HTMLElement>(`.cm-kanban-card[data-col="${col}"][data-card="${card}"] .cm-kanban-text`);
 
 /** Turns a card's text into an editing field and puts the caret in it. */
+/** A card's text, with its Markdown drawn as formatting. `data-raw` keeps what's stored. */
+function showCard(el: HTMLElement, raw: string) {
+  el.dataset.raw = raw;
+  el.innerHTML = renderInline(raw, true);
+}
+
 function startEditing(el: HTMLElement, offset?: number) {
   el.closest(".cm-kanban-card")!.classList.add("editing");
+  // Editing shows the raw Markdown.
+  if (el.dataset.raw !== undefined && el.textContent !== el.dataset.raw) el.textContent = el.dataset.raw;
   makeEditable(el);
   placeCaret(el, false, offset);
 }
@@ -397,10 +406,13 @@ class BoardWidget extends WidgetType {
     }
     const sync = (el: HTMLElement, text: string) => {
       if (el !== document.activeElement) {
-        if (el.textContent !== text) el.textContent = text;
+        if (el.classList.contains("cm-kanban-text")) {
+          if (el.dataset.raw !== text) showCard(el, text);
+        } else if (el.textContent !== text) el.textContent = text;
       } else if (typed(el) !== text) {
         const offset = caretOffset(el);
         el.textContent = text;
+        if (el.dataset.raw !== undefined) el.dataset.raw = text;
         placeCaret(el, false, offset);
       }
     };
@@ -482,7 +494,7 @@ class BoardWidget extends WidgetType {
     const text = document.createElement("div");
     text.className = "cm-kanban-text";
     text.dataset.col = String(col);
-    text.textContent = c.text;
+    showCard(text, c.text);
     card.append(text);
     if (!this.canEdit) return card;
 
@@ -490,12 +502,16 @@ class BoardWidget extends WidgetType {
     card.addEventListener("pointerdown", (e) => pressCard(e, card, dom, view));
     card.addEventListener("contextmenu", (e) => e.preventDefault());
     card.addEventListener("click", (e) => {
-      if (card.dataset.dragged || card.classList.contains("editing") || (e.target as Element).closest("button, .cm-checkbox")) return;
+      if (card.dataset.dragged || card.classList.contains("editing") || (e.target as Element).closest("button, .cm-checkbox, a")) return;
       // The caret goes where the card was tapped.
       const at = document.caretRangeFromPoint?.(e.clientX, e.clientY);
-      startEditing(text, at && text.contains(at.startContainer) ? at.startOffset : undefined);
+      // Its offset counts rendered text, so it only fits a card with no formatting.
+      startEditing(text, at && text.contains(at.startContainer) && text.textContent === text.dataset.raw ? at.startOffset : undefined);
     });
-    text.addEventListener("input", () => writeCard(view, dom, col, k, typed(text)));
+    text.addEventListener("input", () => {
+      text.dataset.raw = typed(text);
+      writeCard(view, dom, col, k, typed(text));
+    });
     text.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && !e.isComposing) {
         e.preventDefault();
@@ -509,6 +525,7 @@ class BoardWidget extends WidgetType {
       text.removeAttribute("contenteditable");
       // A card left empty goes away.
       if (!redrawing && text.isConnected && !typed(text).trim()) deleteCard(view, dom, col, k);
+      else if (text.isConnected) showCard(text, typed(text));
     });
     return card;
   }

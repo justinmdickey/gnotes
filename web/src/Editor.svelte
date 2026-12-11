@@ -2704,6 +2704,19 @@
     margin: 0.12em 0 0;
   }
 
+  .page :global(.cm-kanban-text a) {
+    color: var(--accent);
+    text-decoration: none;
+  }
+
+  .page :global(.cm-kanban-text code) {
+    font-family: var(--font-mono);
+    font-size: 0.92em;
+    background: var(--code-bg);
+    padding: 0.1em 0.35em;
+    border-radius: var(--radius-sm);
+  }
+
   .page :global(.cm-kanban-card.done .cm-kanban-text) {
     color: var(--dim-fg);
     text-decoration: line-through;
