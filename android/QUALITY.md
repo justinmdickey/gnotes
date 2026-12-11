@@ -166,3 +166,22 @@ Justin: "Can't edit tables. Don't see kanban boards as an option." Both are now 
   did not change is written exactly as it was, so a table nobody changed, or changed and changed back, is byte for byte the same
   (`TablesTest`). Not done: pipes are not padded into aligned columns (the web does not either); armed bold with no selection inside
   a cell; moving rows or columns; drag to resize.
+
+## Notes as a notebook tree
+- Notes opens as one scrolling tree (default; "Show as list" in the account menu returns to the one-notebook-at-a-time drill-down, "Open as page"
+  in a notebook's long-press opens that notebook there). Notebooks nest to any depth with a chevron that turns (`Motion` fast tween), 22 dp per
+  level and a faint guide line under each parent's chevron; your loose top-level notes sit after the notebooks. Rows are at least 48 dp; a tap on a
+  notebook toggles it, remembers it as "last tapped" (tinted) and ticks a haptic on open; a tap on a note opens it.
+- No lazy loading: `GET /api/tree` already returns every notebook and note, so children are in memory and there is no spinner row to cache.
+- Open notebooks, sort (Name or Modified) and the list/tree choice persist in `UiPrefs`. Name sort is case-blind with notebooks before notes;
+  Modified is newest first (a notebook by its newest note) with pinned notes first. Footer reads "N files, M folders".
+- Bottom strip: New note and New notebook (both inside the last-tapped notebook, else top level), Sort, Collapse all. Long-press a notebook:
+  New note, New notebook, Open as page, Export, Move, Rename, Share, Trash; a note keeps its Pin/Move/Share/Trash sheet. Pull to refresh, the
+  offline line, the Search entry, Today and the Views group are unchanged. Notebooks have no emoji icon in the API, so none is drawn.
+- Logic is `data/NotebookTree.kt` (flatten, sort, footer), unit-tested in `NotebookTreeTest` and `UiPrefsTest`; `scripts/mock-gnotes.py` now
+  serves 3-level nested notebooks, loose notes and 50 notes.
+- Checked: `testDebugUnitTest` and `assembleDebug` pass on the build host. On a throwaway emulator against `scripts/mock-gnotes.py`
+  (50 notes, notebooks three levels deep, loose root notes) the tree collapsed, opened to three levels with guide lines, the notebook
+  long-press sheet, a restart that kept the open notebooks, and font scale 1.3 (rows stay 48 dp and nothing clips) were all looked at in OLED.
+  The app has no light theme (Adwaita is the other dark one), so "light" is the Adwaita screenshot. Not exercised on the emulator:
+  sort, collapse all and the haptic tick (the sort and flatten logic is unit-tested).

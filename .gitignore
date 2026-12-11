@@ -4,3 +4,4 @@ node_modules/
 /web/dist
 /.worktrees
 /android/build-out/
+__pycache__/

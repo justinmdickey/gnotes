@@ -65,10 +65,25 @@ EXTRA_NOTES = [
     ("44444444-0000-0000-0000-000000000004", EXTRA_BOOKS[2][0], "Book list", "# Book list\nThe Overstory\nPiranesi\n"),
 ]
 
+# Nested notebooks three levels deep, loose top-level notes and a few dozen more notes, for the Notes tree.
+NESTED = [  # (id, parent index in EXTRA_BOOKS or None for another nested one, name)
+    ("33333333-0000-0000-0000-000000000011", EXTRA_BOOKS[0][0], "Kitchen"),
+    ("33333333-0000-0000-0000-000000000012", "33333333-0000-0000-0000-000000000011", "Appliances"),
+    ("33333333-0000-0000-0000-000000000013", "33333333-0000-0000-0000-000000000012", "Manuals"),
+    ("33333333-0000-0000-0000-000000000014", EXTRA_BOOKS[1][0], "Beds"),
+    ("33333333-0000-0000-0000-000000000015", "33333333-0000-0000-0000-000000000014", "Raised bed"),
+    ("33333333-0000-0000-0000-000000000016", EXTRA_BOOKS[2][0], "Fiction"),
+]
+_places = [None, None, None] + [n[0] for n in NESTED] + [b[0] for b in EXTRA_BOOKS] * 3
+for k in range(5, 50):
+    place = _places[k % len(_places)]
+    EXTRA_NOTES.append((f"44444444-0000-0000-0000-{k:012d}", place, f"Note {k:02d} {['ideas', 'plan', 'draft', 'list', 'recipe'][k % 5]}", f"# Note {k:02d}\nSome words for note {k}.\n"))
+
 
 def tree_json():
     text = HISTORY[-1]
     books = [{"id": i, "parent_id": None, "name": n, "owner": "demo", "role": "owner", "updated_at": 1} for i, n in EXTRA_BOOKS]
+    books += [{"id": i, "parent_id": p, "name": n, "owner": "demo", "role": "owner", "updated_at": 1} for i, p, n in NESTED]
     notes = [{"id": i, "notebook_id": b, "title": t, "preview": x.splitlines()[1] if len(x.splitlines()) > 1 else "", "owner": "demo", "role": "owner",
               "updated_at": int(time.time() * 1000) - k * 3600000, "shared": False, "shared_with": [], "hide_tasks": False, "pinned": k == 0}
              for k, (i, b, t, x) in enumerate(EXTRA_NOTES)]
