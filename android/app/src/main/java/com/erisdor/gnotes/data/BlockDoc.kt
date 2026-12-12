@@ -234,11 +234,97 @@ data class BlockDoc(val blocks: List<Blk>, val tail: String = "") {
         return BlockOp(with(idx, b.copy(head = b.head.replace(Regex("\\[[ xX]]"), if (done) "[ ]" else "[x]"))), b.id, -1)
     }
 
+    /**
+     * True when [indent] with [dir] would change item [idx]: a nested item can sit at most one level under the item right above it, and
+     * an item at the left edge cannot go further out.
+     */
+    fun canIndent(idx: Int, dir: Int): Boolean {
+        val b = blocks.getOrNull(idx) ?: return false
+        if (!b.kind.isItem) return false
+        if (dir < 0) return b.head.isNotEmpty() && (b.head[0] == ' ' || b.head[0] == '\t')
+        val prev = blocks.getOrNull(idx - 1)
+        return prev == null || !prev.kind.isItem || b.depth <= prev.depth
+    }
+
+    /** Item [idx] one level in ([dir] > 0) or out; numbered items are counted again on both levels. Anything but a list item is left as it is. */
     fun indent(idx: Int, dir: Int): BlockOp {
         val b = blocks[idx]
-        if (!b.kind.isItem) return BlockOp(this, b.id, -1)
-        val head = if (dir > 0) "  " + b.head else if (b.head.startsWith("  ")) b.head.substring(2) else if (b.head.startsWith(" ") || b.head.startsWith("\t")) b.head.substring(1) else b.head
-        return BlockOp(with(idx, b.copy(head = head)), b.id, -1)
+        if (!b.kind.isItem || !canIndent(idx, dir)) return BlockOp(this, b.id, -1)
+        val head = if (dir > 0) "  " + b.head else if (b.head.startsWith("  ")) b.head.substring(2) else b.head.substring(1)
+        var d = with(idx, b.copy(head = head))
+        if (b.kind == BKind.Number) {
+            // The moved line counts on from the numbered line before it at its new level (or starts again at 1), then both runs are numbered straight.
+            val depth = d.blocks[idx].depth
+            var prevN: Int? = null
+            var j = idx - 1
+            while (j >= 0 && d.blocks[j].kind.isItem && d.blocks[j].depth >= depth) {
+                if (d.blocks[j].depth == depth && d.blocks[j].kind == BKind.Number) { prevN = numberOf(d.blocks[j]); break }
+                j--
+            }
+            val n = (prevN ?: 0) + 1
+            d = d.with(idx, d.blocks[idx].copy(head = d.blocks[idx].head.replace(Regex("\\d+"), n.toString())))
+            d = d.renumberRunAt(idx)
+            val old = b.depth
+            val other = (idx - 1 downTo 0).takeWhile { d.blocks[it].kind.isItem }.firstOrNull { d.blocks[it].kind == BKind.Number && d.blocks[it].depth == old }
+                ?: (idx + 1 until d.blocks.size).takeWhile { d.blocks[it].kind.isItem }.firstOrNull { d.blocks[it].kind == BKind.Number && d.blocks[it].depth == old }
+            if (other != null) d = d.renumberRunAt(other)
+        }
+        return BlockOp(d, b.id, -1)
+    }
+
+    // ---- code blocks ----------------------------------------------------------------------------------------------------------------
+
+    /** The fence text for [body]: three backticks, or one more than the longest run of them in the code. */
+    private fun fence(body: String): String {
+        val longest = Regex("`+").findAll(body).maxOfOrNull { it.value.length } ?: 0
+        return "`".repeat(maxOf(3, longest + 1))
+    }
+
+    private fun codeBlk(id: Long, sep: String, body: String, lang: String): Blk {
+        val f = fence(body)
+        return Blk(id, BKind.Code, sep, f + lang, body, f)
+    }
+
+    /** The language written after the opening fence of code block [b] ("" when there is none). */
+    fun langOf(b: Blk): String = if (b.kind != BKind.Code) "" else Regex("^\\s*(?:`{3,}|~{3,})\\s*([\\w+#.-]*)").find(b.head)?.groupValues?.get(1).orEmpty()
+
+    /**
+     * The format bar's code block button on block [idx]: a paragraph, heading, list line or quote becomes a fenced block holding its text
+     * (the same call on a code block turns it back into a paragraph). Pictures, tables and boards are left alone.
+     */
+    fun toggleCode(idx: Int, lang: String = ""): BlockOp {
+        val b = blocks[idx]
+        if (b.kind == BKind.Code) return BlockOp(with(idx, b.copy(kind = BKind.Paragraph, head = "", foot = "", level = 0, md = null, orig = null)), b.id, 0)
+        if (!b.kind.text) return BlockOp(this, b.id, -1)
+        return BlockOp(with(idx, codeBlk(b.id, if (idx > 0 && newlines(b.sep) < 2) "\n\n" else b.sep, b.body, lang)), b.id, 0)
+    }
+
+    /**
+     * Code block over the selected text [from, to) (offsets in block [idx]'s body): the text before and after stays in blocks of the
+     * original kind. An empty or whole-block selection converts the block ([toggleCode]).
+     */
+    fun wrapCode(idx: Int, from: Int, to: Int, lang: String = ""): BlockOp {
+        val b = blocks[idx]
+        if (!b.kind.text || b.kind == BKind.Code) return toggleCode(idx, lang)
+        val a = from.coerceIn(0, b.body.length); val z = to.coerceIn(a, b.body.length)
+        if (a == z || (a == 0 && z == b.body.length)) return toggleCode(idx, lang)
+        val pre = b.body.substring(0, a).trimEnd('\n', ' '); val mid = b.body.substring(a, z).trim('\n'); val post = b.body.substring(z).trimStart('\n', ' ')
+        val out = ArrayList<Blk>()
+        if (pre.isNotEmpty()) out += b.copy(body = pre, md = null, orig = null)
+        val code = codeBlk(if (pre.isEmpty()) b.id else nextId(), if (pre.isEmpty()) (if (idx > 0 && newlines(b.sep) < 2) "\n\n" else b.sep) else "\n\n", mid, lang)
+        out += code
+        if (post.isNotEmpty()) out += newBlock(BKind.Paragraph, "\n\n", "", post)
+        val list = blocks.toMutableList()
+        list.removeAt(idx); list.addAll(idx, out)
+        return BlockOp(copy(blocks = list), code.id, 0)
+    }
+
+    /** Code block [idx] with [lang] after its fence ("" = none, "text" = plain). */
+    fun setLang(idx: Int, lang: String): BlockOp {
+        val b = blocks[idx]
+        if (b.kind != BKind.Code) return BlockOp(this, b.id, -1)
+        val m = Regex("^(\\s*(?:`{3,}|~{3,}))").find(b.head) ?: return BlockOp(this, b.id, -1)
+        return BlockOp(with(idx, b.copy(head = m.value + lang)), b.id, -1)
     }
 
     /**
@@ -402,6 +488,13 @@ data class BlockDoc(val blocks: List<Blk>, val tail: String = "") {
         fun nextId() = ids.getAndIncrement()
         /** True when [text] starts with a mark that turns a paragraph into a list line, heading or quote. */
         fun hasMark(text: String) = SHORTCUT.containsMatchIn(text)
+        /** What the web editor's language picker offers (`COMMON` in codeBlocks.ts): what is written after the fence, and its label. */
+        val CODE_LANGS: List<Pair<String, String>> = listOf(
+            "bash" to "Shell", "c" to "C", "cpp" to "C++", "csharp" to "C#", "css" to "CSS", "diff" to "Diff", "dockerfile" to "Dockerfile",
+            "go" to "Go", "html" to "HTML", "java" to "Java", "javascript" to "JavaScript", "json" to "JSON", "kotlin" to "Kotlin", "lua" to "Lua",
+            "markdown" to "Markdown", "php" to "PHP", "powershell" to "PowerShell", "python" to "Python", "ruby" to "Ruby", "rust" to "Rust",
+            "sql" to "SQL", "swift" to "Swift", "toml" to "TOML", "typescript" to "TypeScript", "xml" to "XML", "yaml" to "YAML",
+        )
         private val SHORTCUT = Regex("^(?:#{1,6} |[-*+] \\[[ xX]] |\\[ ?] |[-*+] |\\d{1,3}[.)] |> )")
 
         fun newBlock(kind: BKind, sep: String, head: String, body: String, level: Int = 0, foot: String = "") =
