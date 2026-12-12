@@ -55,6 +55,7 @@ fun NoteListScreen(
     val tree by container.tree.state.collectAsState()
     val scope = rememberCoroutineScope()
     val pulling = rememberPulling()
+    val haptics = rememberHaptics()
     LaunchedEffect(Unit) { container.tree.refresh(); container.foregroundRefresh.mark() }          // show what we have, refresh behind it
     RefreshOnForeground(container)
     val views by container.views.state.collectAsState()
@@ -129,7 +130,7 @@ fun NoteListScreen(
             Pill("Notebooks", !recent) { recent = false }
         }
         Box(Modifier.weight(1f)) {
-            PullToRefreshBox(isRefreshing = pulling.active, onRefresh = { scope.launch { pulling.run { container.tree.refresh() } } }, modifier = Modifier.fillMaxSize()) {
+            PullToRefreshBox(isRefreshing = pulling.active, onRefresh = { haptics.pull(); scope.launch { pulling.run { container.tree.refresh() } } }, modifier = Modifier.fillMaxSize()) {
                 if (!tree.loaded && tree.refreshing) {
                     Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
                 } else if (shownFolders.isEmpty() && notes.isEmpty() && !isRoot) {
@@ -231,10 +232,11 @@ private fun NoteRowSwipe(
     n: NoteSummary, me: String, today: LocalDate, selected: Boolean, ops: Ops, nav: Navigator, showOwner: Boolean, openSheet: (Pair<String, List<SheetAction>>) -> Unit,
 ) {
     val canTrash = n.role == "owner"
+    val haptics = rememberHaptics()
     val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
         when (v) {
-            SwipeToDismissBoxValue.StartToEnd -> { ops.pin(n); false }
-            SwipeToDismissBoxValue.EndToStart -> { if (canTrash) ops.trash(n); false }
+            SwipeToDismissBoxValue.StartToEnd -> { haptics.confirm(); ops.pin(n); false }
+            SwipeToDismissBoxValue.EndToStart -> { if (canTrash) { haptics.confirm(); ops.trash(n) }; false }
             else -> false
         }
     })

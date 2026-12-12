@@ -30,4 +30,13 @@ class UiPrefsTest {
         assertFalse(q.treeView); assertEquals("b", q.treeFocus)
         q.treeExpanded = emptySet(); assertTrue(UiPrefs(ctx).treeExpanded.isEmpty())
     }
+
+    @Test fun hapticsAreOnUntilSwitchedOffAndRemembered() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val p = UiPrefs(ctx)
+        assertTrue(p.haptics.value)
+        p.setHaptics(false)
+        assertFalse(p.haptics.value); assertFalse(UiPrefs(ctx).haptics.value)
+        p.setHaptics(true); assertTrue(UiPrefs(ctx).haptics.value)
+    }
 }

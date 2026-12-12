@@ -43,6 +43,7 @@ fun ViewScreen(container: AppContainer, id: String) {
     val repo = container.views
     val scope = rememberCoroutineScope()
     val pulling = rememberPulling()
+    val haptics = rememberHaptics()
     val vs by repo.state.collectAsState()
     val allTypes by container.types.types.collectAsState()
     val typesLoaded by container.types.loaded.collectAsState()
@@ -229,7 +230,7 @@ fun ViewScreen(container: AppContainer, id: String) {
             val boxW = pageW - 32.dp
             val wide = boxW >= CARD_MAX_WIDTH
             val table = wide && !board
-            PullToRefreshBox(isRefreshing = pulling.active, onRefresh = { tick++; scope.launch { pulling.run { runCatching { repo.refresh() } } } }, modifier = Modifier.width(pageW).fillMaxHeight()) {
+            PullToRefreshBox(isRefreshing = pulling.active, onRefresh = { haptics.pull(); tick++; scope.launch { pulling.run { runCatching { repo.refresh() } } } }, modifier = Modifier.width(pageW).fillMaxHeight()) {
                 when {
                     missing -> EmptyState("No such view", "It may have been deleted on another device.", GIcon["table"], "Back to Notes") { nav.back() }
                     query == null -> {
