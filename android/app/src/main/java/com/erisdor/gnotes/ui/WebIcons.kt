@@ -80,6 +80,10 @@ object GIcon {
         "collapse" to "M5 3l3 3 3-3M5 13l3-3 3 3",
         "chevron_up" to "M4 10l4-4 4 4",
         "emoji" to "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM6 6.75h.01M10 6.75h.01M5.75 9.5c.5.9 1.3 1.4 2.25 1.4s1.75-.5 2.25-1.4",
+        // Android-only, drawn in the same style: the format bar's indent, outdent and code block buttons.
+        "indent" to "M3 3.5h10M7 6.5h6M7 9.5h6M3 12.5h10M3 6l2.5 1.75L3 9.5z",
+        "outdent" to "M3 3.5h10M7 6.5h6M7 9.5h6M3 12.5h10M5.5 6 3 7.75 5.5 9.5z",
+        "codeblock" to "M2.5 3.5h11v9h-11zM6.5 6.5 5 8l1.5 1.5M9.5 6.5 11 8 9.5 9.5",
         "grip" to "M5.6 4h.8M9.6 4h.8M5.6 8h.8M9.6 8h.8M5.6 12h.8M9.6 12h.8",
         "keyboardhide" to "M2.5 3h11v6.5h-11zM5 5.25h.01M8 5.25h.01M11 5.25h.01M5.5 7.5h5M6 11.75l2 2 2-2",
         "offline" to "M5.25 12h6a2.2 2.2 0 0 0 .2-4.4 3.5 3.5 0 0 0-6.7-.9A2.7 2.7 0 0 0 5.25 12zM3 3l10 10",

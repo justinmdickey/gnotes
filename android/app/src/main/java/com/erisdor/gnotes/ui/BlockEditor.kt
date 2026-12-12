@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -338,7 +339,39 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
     // ---- the format bar --------------------------------------------------------------------------------------------------------------
 
     fun setStyle(prefix: String) { val e = focused() ?: return; val d = doc(); val i = d.indexOf(e.id); if (i >= 0) apply(d.setStyle(i, prefix)) }
-    fun indent(dir: Int) { val e = focused() ?: return; val d = doc(); val i = d.indexOf(e.id); if (i >= 0) apply(d.indent(i, dir)) }
+    fun indent(dir: Int) { val e = focused() ?: return; indentBlock(e, dir) }
+    /** Moves list line [e] one level in or out; true when it moved (a line that cannot go further stays put). */
+    fun indentBlock(e: EBlock, dir: Int): Boolean {
+        val d = doc(); val i = d.indexOf(e.id)
+        if (i < 0 || !d.canIndent(i, dir)) return false
+        val keep = e.selection().start
+        apply(d.indent(i, dir).let { it.copy(focus = if (focusedId == e.id) e.id else -1L, caret = keep) })
+        return true
+    }
+    /** Whether the bar's indent ([dir] > 0) or outdent button does anything at the caret. */
+    fun canIndent(dir: Int): Boolean { val e = focused() ?: return false; val d = doc(); val i = d.indexOf(e.id); return i >= 0 && d.canIndent(i, dir) }
+
+    /** The bar's code block button: the selected text of the line with the caret, or the whole line, becomes a code block (the same again undoes it). */
+    fun codeBlock() {
+        val e = focused() ?: return
+        val d = doc(); val i = d.indexOf(e.id)
+        if (i < 0) return
+        val s = e.selection()
+        apply(d.wrapCode(i, s.min, s.max))
+    }
+
+    /** The language label of code block [e] ("" for none, "text" for plain). */
+    fun setLang(e: EBlock, lang: String) { val d = doc(); val i = d.indexOf(e.id); if (i >= 0) apply(d.setLang(i, lang)) }
+
+    /** Types [text] at the caret, over the selection if there is one. */
+    fun insertText(text: String) {
+        val e = focused() ?: return
+        val d = doc(); val i = d.indexOf(e.id)
+        if (i < 0 || !d.blocks[i].kind.text) return
+        val v = e.vsel()
+        pend = null
+        apply(CrossSel.replace(d, SelPos(i, v.min), SelPos(i, v.max), text))
+    }
 
     /** Styles asked for with no selection: they apply to what is typed at visible offset [at] in block [id], and lapse when the caret goes elsewhere. */
     class Pend(val id: Long, val at: Int, val kinds: Map<RichText.Kind, Boolean>)
@@ -951,13 +984,29 @@ private fun EBlockView(eb: EBlock, ed: BlockEditor, p: MdPalette, links: MdLinkH
         BKind.Paragraph -> BlockField(eb, ed, p, due, MdType.body, p.fg, Modifier.fillMaxWidth(), placeholder = ph)
         BKind.Bullet, BKind.Number, BKind.Task -> {
             val done = b.kind == BKind.Task && Regex("\\[[xX]]").containsMatchIn(b.head)
-            ItemFrame(b.kind, b.depth, Regex("\\d+").find(b.head)?.value ?: "1", done, true, p, { ed.toggle(eb) }) { m, st, col -> BlockField(eb, ed, p, due, st, col, m) }
+            val haptics = rememberHaptics()
+            var drag by remember { mutableFloatStateOf(0f) }
+            val reach = with(LocalDensity.current) { 56.dp.toPx() }
+            Box(
+                Modifier.graphicsLayer { translationX = drag.coerceIn(-reach, reach) * 0.4f }.pointerInput(eb.id) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { drag = 0f },
+                        onDragCancel = { drag = 0f },
+                        onDragEnd = {
+                            val dir = if (drag > reach) 1 else if (drag < -reach) -1 else 0
+                            drag = 0f
+                            if (dir != 0 && ed.indentBlock(eb, dir)) haptics.confirm()
+                        },
+                        onHorizontalDrag = { _, dx -> drag += dx },
+                    )
+                },
+            ) { ItemFrame(b.kind, b.depth, Regex("\\d+").find(b.head)?.value ?: "1", done, true, p, { ed.toggle(eb) }) { m, st, col -> BlockField(eb, ed, p, due, st, col, m) } }
         }
         BKind.Quote -> QuoteFrame(p) { m, st, col -> BlockField(eb, ed, p, due, st, col, m) }
         BKind.Code -> {
             val lang = Regex("^\\s*(?:```+|~~~+)\\s*([\\w+#.-]*)").find(b.head)?.groupValues?.get(1).orEmpty()
             val fr = remember { FocusRequester() }
-            CodeFrame(lang, p, Modifier.clickable(QUIET, indication = null) { runCatching { fr.requestFocus() } }) { m, st, col -> BlockField(eb, ed, p, due, st, col, m, code = true, focus = fr) }
+            CodeFrame(lang, p, Modifier.clickable(QUIET, indication = null) { runCatching { fr.requestFocus() } }, onLang = { ed.setLang(eb, it) }) { m, st, col -> BlockField(eb, ed, p, due, st, col, m, code = true, focus = fr) }
         }
         BKind.Board -> { LaunchedEffect(b.id) { if (ed.freshBoard == b.id) ed.freshBoard = -1L }; KanbanBoard(b.body, true, startEditing = if (ed.freshBoard == b.id) 0 to 0 else null) { f -> ed.editBoard(eb, f) } }
         BKind.Table -> {
