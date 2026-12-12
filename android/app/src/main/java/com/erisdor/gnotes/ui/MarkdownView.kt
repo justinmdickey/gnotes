@@ -183,6 +183,7 @@ internal fun ItemFrame(
     kind: BKind, depth: Int, number: String, done: Boolean, canEdit: Boolean, p: MdPalette, onTick: () -> Unit,
     text: @Composable (Modifier, androidx.compose.ui.text.TextStyle, Color) -> Unit,
 ) {
+    val haptics = rememberHaptics()
     Row(Modifier.fillMaxWidth().padding(start = S.xl2 * depth), verticalAlignment = Alignment.Top) {
         when (kind) {
             BKind.Bullet -> Box(Modifier.width(24.dp).height(26.dp), Alignment.Center) {
@@ -195,7 +196,7 @@ internal fun ItemFrame(
             )
             else -> Box(
                 Modifier.width(31.dp).height(30.dp)
-                    .then(if (canEdit) Modifier.clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Checkbox) { onTick() } else Modifier)
+                    .then(if (canEdit) Modifier.clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Checkbox) { haptics.toggle(!done); onTick() } else Modifier)
                     .semantics { contentDescription = if (done) "Done, tap to reopen" else "Open task, tap to tick" },
                 Alignment.CenterStart,
             ) { TickBox(done, p.c) }

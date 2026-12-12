@@ -130,17 +130,18 @@ private fun CardView(
     onEdit: () -> Unit, onText: (String) -> Unit, onTick: () -> Unit, onNext: () -> Unit, onBlur: (String) -> Unit, onMove: (Int) -> Unit, onDelete: () -> Unit,
 ) {
     val c = Gnotes.colors
+    val haptics = rememberHaptics()
     var menu by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(GnotesTokens.Radius.md)
     val done = card.done == true
     Box(
         Modifier.fillMaxWidth().clip(shape).background(c.cardBg).border(1.dp, c.border, shape).semantics { contentDescription = "Card" }
-            .then(if (editable && !isEditing) Modifier.combinedClickable(role = Role.Button, onClickLabel = "Edit card", onLongClickLabel = "Card menu", onLongClick = { menu = true }, onClick = onEdit) else Modifier),
+            .then(if (editable && !isEditing) Modifier.combinedClickable(role = Role.Button, onClickLabel = "Edit card", onLongClickLabel = "Card menu", onLongClick = { haptics.hold(); menu = true }, onClick = onEdit) else Modifier),
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = GnotesTokens.Space.lg, vertical = GnotesTokens.Space.md), verticalAlignment = Alignment.Top) {
             if (card.done != null) Box(
                 Modifier.width(31.dp).heightIn(min = 30.dp)
-                    .then(if (editable) Modifier.clickable(role = Role.Checkbox, onClickLabel = if (done) "Reopen" else "Mark done", onClick = onTick) else Modifier),
+                    .then(if (editable) Modifier.clickable(role = Role.Checkbox, onClickLabel = if (done) "Reopen" else "Mark done", onClick = { haptics.toggle(!done); onTick() }) else Modifier),
                 Alignment.CenterStart,
             ) { TickBox(done, c) }
             val style = MdType.body.copy(textDecoration = if (done) TextDecoration.LineThrough else null, color = if (done) c.dimFg else c.fg)

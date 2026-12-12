@@ -30,13 +30,14 @@ data class SheetAction(val icon: ImageVector, val label: String, val destructive
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActionsSheet(title: String, actions: List<SheetAction>, onDismiss: () -> Unit) {
+    val haptics = rememberHaptics()
     GSheet(onDismiss) {
         Text(title, Modifier.padding(horizontal = 24.dp, vertical = 4.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1)
         Spacer(Modifier.height(4.dp))
         actions.forEach { a ->
             val color = if (a.destructive) Gnotes.colors.destructive else MaterialTheme.colorScheme.onSurface
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { onDismiss(); a.onClick() }.padding(horizontal = 24.dp),
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { if (a.destructive) haptics.confirm(); onDismiss(); a.onClick() }.padding(horizontal = 24.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Icon(a.icon, null, tint = color, modifier = Modifier.size(24.dp))

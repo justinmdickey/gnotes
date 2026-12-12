@@ -45,6 +45,7 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
     var picked by rememberSaveable { mutableStateOf(container.ui.tasksScope) }
     var showDone by rememberSaveable { mutableStateOf(false) }
     val pulling = rememberPulling()
+    val haptics = rememberHaptics()
     var adding by remember { mutableStateOf(false) }
     // The clock, for Up Next: once a minute is as fine as its labels get.
     var now by remember { mutableStateOf(LocalDateTime.now()) }
@@ -88,7 +89,7 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
             FloatingActionButton(onClick = { adding = true }, modifier = Modifier.liftForToast(), containerColor = Gnotes.colors.accentBg, contentColor = Gnotes.colors.accentFg) { GIconView("plus", desc = "New task") }
         },
     ) { pad ->
-        PullToRefreshBox(isRefreshing = pulling.active, onRefresh = { scope.launch { pulling.run { container.tasks.refresh() } } }, modifier = Modifier.padding(pad).fillMaxSize()) {
+        PullToRefreshBox(isRefreshing = pulling.active, onRefresh = { haptics.pull(); scope.launch { pulling.run { container.tasks.refresh() } } }, modifier = Modifier.padding(pad).fillMaxSize()) {
             when {
                 !st.loaded -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp) }
                 board.isEmpty && query.isNotBlank() -> EmptyState("No results", "No open task has “${query.trim()}”.", GIcon["search"])
@@ -136,10 +137,11 @@ fun Pill(label: String, on: Boolean, modifier: Modifier = Modifier, onClick: () 
 
 @Composable
 private fun TaskRow(t: TaskItem, due: TasksLogic.Label?, onOpen: () -> Unit, onTick: (Boolean) -> Unit) {
+    val haptics = rememberHaptics()
     Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).heightIn(min = GnotesTokens.Size.row).padding(end = GnotesTokens.Space.xl), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(GnotesTokens.Size.row, GnotesTokens.Size.touch)
-                .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Checkbox) { onTick(!t.done) }
+                .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Checkbox) { haptics.toggle(!t.done); onTick(!t.done) }
                 .semantics { contentDescription = if (t.done) "Done, tap to reopen" else "Check off" },
             Alignment.Center,
         ) { TickBox(t.done) }

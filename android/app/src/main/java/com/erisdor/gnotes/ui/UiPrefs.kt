@@ -17,6 +17,16 @@ class UiPrefs(context: Context) {
         _theme.value = t
     }
 
+    private val _haptics = MutableStateFlow(prefs.getBoolean(HAPTICS, true))
+
+    /** Whether the app adds its own touch feedback (the system's touch-feedback setting still has the last word). On unless switched off. */
+    val haptics: StateFlow<Boolean> = _haptics
+
+    fun setHaptics(on: Boolean) {
+        prefs.edit().putBoolean(HAPTICS, on).apply()
+        _haptics.value = on
+    }
+
     /** The chip last picked in Tasks: a top notebook's id, `shared`, `notes` or `all`. */
     var tasksScope: String
         get() = prefs.getString(TASKS_SCOPE, "all") ?: "all"
@@ -59,5 +69,6 @@ class UiPrefs(context: Context) {
         private const val TREE_FOCUS = "tree_focus"
         private const val TASKS_SCOPE = "tasks_scope"
         private const val THEME = "theme"
+        private const val HAPTICS = "haptics"
     }
 }

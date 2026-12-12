@@ -109,11 +109,12 @@ fun ListRow(
     trailingIcon: String? = null, selected: Boolean = false, dimTitle: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) {
     val c = Gnotes.colors
+    val haptics = rememberHaptics()
     val shape = RoundedCornerShape(12.dp)
     val card = if (selected) c.accentSoft.compositeOver(c.cardBg) else c.cardBg
     Row(
         modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp).clip(shape).background(card)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick).heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 4.dp),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick?.let { go -> { haptics.hold(); go() } }).heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (leadingIcon != null) Box(Modifier.size(48.dp), Alignment.Center) { GIconView(leadingIcon, tint = c.dimFg, size = 24) }

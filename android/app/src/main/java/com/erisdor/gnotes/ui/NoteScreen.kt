@@ -195,6 +195,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     var linkDialog by remember { mutableStateOf(false) }
     // The "/" menu: closed by tapping the text or an item; reopens for the next slash.
     var slashDismissed by remember { mutableStateOf(-1) }
+    val haptics = rememberHaptics()
     val title = TreeLogic.displayTitle(st.text.lineSequence().firstOrNull().orEmpty().trimStart('#', ' '))
 
     Scaffold(
@@ -332,6 +333,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                                 val at = layout?.getOffsetForPosition(up.position) ?: return@awaitEachGesture
                                 val off = com.erisdor.gnotes.data.CollapseMap.of(value.text).toOriginal(at)
                                 val e = MarkdownEdit.toggleCheckboxAt(value.text, off) ?: return@awaitEachGesture
+                                haptics.toggle(e.text.count { it == 'x' || it == 'X' } > value.text.count { it == 'x' || it == 'X' })
                                 value = TextFieldValue(e.text, value.selection)
                                 vm.editor.edit(e.text)
                                 up.consume()

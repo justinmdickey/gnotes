@@ -147,6 +147,9 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
                     Line("Theme", "Both are dark. OLED is pure black.", trailing = { Hint(theme.label) }) {
                         container.ui.setTheme(if (theme == AppTheme.Adwaita) AppTheme.Oled else AppTheme.Adwaita)
                     }
+                    val haptics by container.ui.haptics.collectAsState()
+                    Line("Haptic feedback", "Light taps for long-presses, ticks and swipes. Your phone's touch feedback setting still applies.",
+                        trailing = { Switch(haptics, null) }) { container.ui.setHaptics(!haptics) }
                 }
             }
             item(key = "devices") {

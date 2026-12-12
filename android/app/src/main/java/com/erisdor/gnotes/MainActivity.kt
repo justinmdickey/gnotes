@@ -81,7 +81,9 @@ class MainActivity : ComponentActivity() {
                             }
                             .windowInsetsPadding(WindowInsets.safeDrawing),
                     ) {
-                        androidx.compose.runtime.CompositionLocalProvider(com.erisdor.gnotes.ui.LocalBarTint provides tint) { GnotesRoot(container) }
+                        com.erisdor.gnotes.ui.ProvideHaptics(container.ui) {
+                            androidx.compose.runtime.CompositionLocalProvider(com.erisdor.gnotes.ui.LocalBarTint provides tint) { GnotesRoot(container) }
+                        }
                     }
                 }
             }
