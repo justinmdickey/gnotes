@@ -19,8 +19,8 @@ android {
         minSdk = 29            // 28 frigate, 29 stereo, 31 widgets. Pick the lowest the features need; do not go below 26.
         targetSdk = 37
         // The release workflow passes these from the git tag: -PversionName=1.2.3 -PversionCode=10203
-        versionName = (findProperty("versionName") as String?) ?: "0.17.0"
-        versionCode = ((findProperty("versionCode") as String?) ?: "1700").toInt()
+        versionName = (findProperty("versionName") as String?) ?: "0.0.0-dev"
+        versionCode = ((findProperty("versionCode") as String?) ?: "1").toInt()
     }
 
     signingConfigs {
