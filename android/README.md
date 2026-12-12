@@ -5,7 +5,9 @@ an API key ("Gnotes Android", read and write) and talks to `/api/v1` (see `docs/
 open, edit (saved a moment after you stop typing; edits made elsewhere are merged by the server) and create notes
 and notebooks, and move notes to the trash.
 
-Not yet: live cursors/websocket sync, offline editing, search, tasks, attachments, sharing, the Scribe/AI tabs.
+Notes and the notebook tree you have opened are kept on the phone (the 200 most recently opened notes) and open and edit with no connection; edits are saved when the server is back and merged by it. Signing out deletes the copy.
+
+Not yet: live cursors/websocket sync, search while offline, tasks, attachments, sharing, the Scribe/AI tabs.
 
 Package `com.erisdor.gnotes`, minSdk 29, targetSdk 37. Debug builds install beside the release as `com.erisdor.gnotes.debug`.
 

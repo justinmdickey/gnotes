@@ -81,12 +81,17 @@ class NoteEditor(
     private val create: (suspend () -> Note)? = null,
     /** Told when typing starts or stops waiting on a save that keeps failing (feeds the offline line). */
     private val onWaiting: (Boolean) -> Unit = {},
+    /** The copy of the note kept on this phone (text and the version it was read at), if there is one: shown at once, then refreshed. */
+    private val cached: suspend (String) -> Note? = { null },
 ) {
     private val _state = MutableStateFlow(EditorState(id = noteId))
     private var noteId = noteId
     private var created = create == null
     val state: StateFlow<EditorState> = _state
     private var version = ""
+    /** The server's text at [version]: what typing was based on. A save the server can't place is merged against it here. */
+    private var baseText = ""
+    private var versionRefused = false
     private var pending: Job? = null
     private val lock = Mutex()
 
@@ -119,13 +124,33 @@ class NoteEditor(
             }
             return
         }
-        _state.update { it.copy(loading = true, error = null) }
+        val copy = cached(noteId)
+        if (copy != null) {
+            // Opened before: show the last copy now, no waiting on the network. [version] stays the copy's own, so typing on top of it is
+            // saved against the text it was written on and the server merges whatever happened since.
+            version = copy.version; baseText = copy.text
+            _state.update { it.copy(loading = false, error = null, canEdit = copy.canEdit, text = copy.text, revision = it.revision + 1, dirty = false, type = copy.type, properties = copy.properties) }
+        } else _state.update { it.copy(loading = true, error = null) }
         try {
             val n = load(noteId)
-            version = n.version
-            _state.update { it.copy(loading = false, canEdit = n.canEdit, text = n.text, revision = it.revision + 1, dirty = false, type = n.type, properties = n.properties) }
+            lock.withLock {
+                if (copy != null && _state.value.dirty) {
+                    // Typed while the refresh was on its way: leave text and version as a pair, the save merges on the server.
+                    _state.update { it.copy(canEdit = n.canEdit, type = n.type, properties = n.properties) }
+                } else {
+                    version = n.version; baseText = n.text
+                    _state.update {
+                        if (copy != null && n.text == it.text) it.copy(canEdit = n.canEdit, type = n.type, properties = n.properties)
+                        else it.copy(loading = false, canEdit = n.canEdit, text = n.text, revision = it.revision + 1, dirty = false, type = n.type, properties = n.properties)
+                    }
+                }
+            }
         } catch (e: GnotesException) {
-            _state.update { it.copy(loading = false, error = e.message) }
+            // Offline with a copy on screen: carry on with it (the line under the header says why it may be old). Never invent an error.
+            if (copy == null || e.unauthorized || e.status == 401 || e.status == 403 || e.status == 404) {
+                if (copy != null && (e.status == 403 || e.status == 404)) _state.update { it.copy(saveBlocked = SaveBlock.Gone) }
+                else _state.update { it.copy(loading = false, error = e.message) }
+            }
         }
     }
 
@@ -156,7 +181,7 @@ class NoteEditor(
                 _state.update { it.copy(type = n.type, properties = n.properties) }
             }
             if (n.version != version && !_state.value.dirty) {
-                version = n.version
+                version = n.version; baseText = n.text
                 if (n.text != _state.value.text) _state.update { it.copy(text = n.text, revision = it.revision + 1, canEdit = n.canEdit) }
             }
         } catch (_: GnotesException) { /* try again next tick */ }
@@ -236,7 +261,7 @@ class NoteEditor(
     private suspend fun saveOnce(sent: EditorState) {
         try {
             val n = save(noteId, sent.text, version)
-            version = n.version
+            version = n.version; baseText = n.text; versionRefused = false
             var rebased = false
             _state.update { cur ->
                 if (cur.text == sent.text) {
@@ -253,6 +278,21 @@ class NoteEditor(
                 }
             }
         } catch (e: GnotesException) {
+            // 400: the server doesn't know the version the typing was based on (a copy kept while offline, then the server was rebuilt
+            // or the history trimmed). Read the note as it is now and lay the typing on top of it here: three-way, so nothing typed
+            // and nothing from elsewhere is lost, and the next save is diffed against a version the server has. Once per save.
+            if (e.status == 400 && !versionRefused) {
+                versionRefused = true
+                try {
+                    val n = load(noteId)
+                    val cur = _state.value
+                    val merged = TextMerge.merge(baseText, cur.text, n.text)
+                    version = n.version; baseText = n.text
+                    _state.update { it.copy(text = merged, revision = if (merged != cur.text) it.revision + 1 else it.revision, saveFailed = false, type = n.type ?: it.type) }
+                    schedule(0)
+                    return
+                } catch (_: GnotesException) { /* fall through: treated like any failed save */ }
+            }
             // 401, 403 and 404 are answers, not hiccups: asking again changes nothing, so say so and stop (typing tries once more).
             val block = when { e.unauthorized || e.status == 401 -> SaveBlock.SignedOut; e.status == 403 || e.status == 404 -> SaveBlock.Gone; else -> null }
             if (block != null) _state.update { it.copy(saveFailed = false, saveBlocked = block) }
