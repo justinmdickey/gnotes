@@ -269,7 +269,7 @@ private fun LanguageChip(lang: String, p: MdPalette, onLang: (String) -> Unit, m
         GMenu(open, { open = false }) {
             Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                 (listOf("" to "Auto", "text" to "Plain text") + BlockDoc.CODE_LANGS).forEach { (id, name) ->
-                    DropdownMenuItem(text = { Text(name, fontWeight = if (id == lang) FontWeight.Bold else null) }, onClick = { open = false; onLang(id) })
+                    DropdownMenuItem(text = { Text(if (id == lang) "✓  $name" else name) }, onClick = { open = false; onLang(id) })
                 }
             }
         }

@@ -209,6 +209,9 @@ internal class EBlock(blk: Blk) {
         return TextRange(m[v.start.coerceIn(0, m.size - 1)], m[v.end.coerceIn(0, m.size - 1)])
     }
 
+    /** A visible offset as a [body] offset. */
+    fun toMd(v: Int): Int { val m = map(); return m[v.coerceIn(0, m.size - 1)] }
+
     /** A [body] offset as a visible offset. */
     fun mdToVis(o: Int): Int = Styles.mdToVis(map(), o)
 }
@@ -356,8 +359,12 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
         val e = focused() ?: return
         val d = doc(); val i = d.indexOf(e.id)
         if (i < 0) return
-        val s = e.selection()
-        apply(d.wrapCode(i, s.min, s.max))
+        // A selection made by dragging lives in the editor (xsel); one the field holds itself is read from the field.
+        val r = rangeIn(e)
+        val (a, z) = if (r != null) e.toMd(r.first) to e.toMd(r.last + 1) else e.selection().let { it.min to it.max }
+        clearSel()
+        pend = null
+        apply(d.wrapCode(i, a, z))
     }
 
     /** The language label of code block [e] ("" for none, "text" for plain). */
