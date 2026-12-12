@@ -26,6 +26,8 @@ class TreeRepository(
     private val onUnauthorized: () -> Unit,
     /** Told after each call whether the server could be reached (false only for a failed connection or a gateway error). */
     private val onReach: (Boolean) -> Unit = {},
+    /** The copy on disk: the lists come from it at once on a cold start, and it is all there is while offline. */
+    private val cache: OfflineCache? = null,
 ) {
     private val _state = MutableStateFlow(TreeState())
     val state: StateFlow<TreeState> = _state
@@ -34,15 +36,25 @@ class TreeRepository(
 
     suspend fun refresh() {
         val s = session() ?: return
+        // First look after the app started: show the last copy right away, then ask the server.
+        if (!_state.value.loaded) cache?.tree()?.let { c -> _state.value = TreeState(c.notebooks, c.notes, c.shared, loaded = true, refreshing = true) }
         _state.update { it.copy(refreshing = true) }
         try {
             val t = app.tree(s)
             _state.value = TreeState(t.notebooks, t.notes, t.shared, loaded = true)
+            onReach(true)
+            cache?.putTree(t)
         } catch (e: GnotesException) {
             if (e.unauthorized) onUnauthorized()
-            _state.update { it.copy(refreshing = false, error = e.message) }
+            val unreachable = SyncMonitor.isUnreachable(e)
+            onReach(!unreachable)
+            // Out of reach with a copy on screen: the offline line already says so, and a toast on every refresh would only nag.
+            _state.update { it.copy(refreshing = false, error = if (unreachable && it.loaded) null else e.message) }
         }
     }
+
+    /** The note as last read or saved on this phone, for opening it with no connection. */
+    fun cached(noteId: String): Note? = cache?.note(noteId)
 
     fun dismissError() = _state.update { it.copy(error = null) }
 
@@ -64,6 +76,7 @@ class TreeRepository(
 
     suspend fun trash(noteId: String) {
         guarded { api.trashNote(it, noteId) }
+        cache?.remove(noteId)
         _state.update { st -> st.copy(notes = st.notes.filterNot { it.id == noteId }) }
     }
 
@@ -73,10 +86,11 @@ class TreeRepository(
     /** Same, for a read: no refresh. */
     suspend fun <T> read(block: suspend (AppApi, Session) -> T): T = guarded { block(app, it) }
 
-    suspend fun load(noteId: String): Note = guarded { api.note(it, noteId) }
+    suspend fun load(noteId: String): Note = guarded { api.note(it, noteId) }.also { cache?.putNote(it) }
 
     suspend fun save(noteId: String, text: String, version: String): Note =
         guarded { api.saveNote(it, noteId, text, version) }.also { n ->
+            cache?.putNote(n)
             // Keep the lists' title and preview in step without a round trip.
             _state.update { st ->
                 st.copy(notes = st.notes.map { if (it.id == n.id) it.copy(title = n.title, preview = previewOf(n.text), updatedAt = System.currentTimeMillis()) else it })
@@ -84,9 +98,9 @@ class TreeRepository(
         }
 
     suspend fun setType(noteId: String, typeId: String?): Note =
-        guarded { api.setType(it, noteId, typeId) }.also { n -> _state.update { st -> st.copy(notes = st.notes.map { if (it.id == n.id) it.copy(typeId = n.type?.id) else it }) } }
+        guarded { api.setType(it, noteId, typeId) }.also { n -> cache?.putNote(n); _state.update { st -> st.copy(notes = st.notes.map { if (it.id == n.id) it.copy(typeId = n.type?.id) else it }) } }
 
-    suspend fun setProps(noteId: String, props: Map<String, kotlinx.serialization.json.JsonElement>): Note = guarded { api.setProps(it, noteId, props) }
+    suspend fun setProps(noteId: String, props: Map<String, kotlinx.serialization.json.JsonElement>): Note = guarded { api.setProps(it, noteId, props) }.also { cache?.putNote(it) }
 
     private suspend fun refreshQuietly() = try { refresh() } catch (_: Exception) {}
 

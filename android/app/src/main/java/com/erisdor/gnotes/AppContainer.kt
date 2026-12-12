@@ -54,7 +54,9 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
     /** Network, server reachability and unsynced typing, for the line under the header. */
     val sync = SyncMonitor()
     val network by lazy { NetworkWatcher(context, sync) }
-    val tree by lazy { TreeRepository(api, appApi, ::currentSession, ::signedOut, onReach = sync::server) }
+    /** Tree and opened notes kept on the phone for offline use; tied to the signed-in user, wiped on sign-out. */
+    val offline by lazy { OfflineCache(java.io.File(context.applicationContext.filesDir, "offline")) }
+    val tree by lazy { TreeRepository(api, appApi, ::currentSession, ::signedOut, onReach = sync::server, cache = offline) }
     val types by lazy { TypesRepository({ tree.read { a, s -> a.types(s) } }, { tree.read { a, s -> a.starterTypes(s) } },
         { t, n, k, m -> tree.change { a, s -> a.addProperty(s, t, n, k, m) } }) }
     val views by lazy {
@@ -88,6 +90,7 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
 
     suspend fun restore() {
         val s = sessionStore.load()
+        if (s != null) offline.bind(who(s)) else offline.clear()
         _session.value = if (s != null) SessionState.SignedIn(s) else SessionState.SignedOut
         if (s != null) com.erisdor.gnotes.reminders.ReminderWorker.enqueue(context.applicationContext)
     }
@@ -95,6 +98,7 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
     suspend fun signIn(url: String, username: String, password: String) {
         val s = api.signIn(url, username, password, "Gnotes Android")
         sessionStore.save(s)
+        offline.bind(who(s))
         _session.value = SessionState.SignedIn(s)
         com.erisdor.gnotes.reminders.ReminderWorker.enqueue(context.applicationContext)
     }
@@ -102,6 +106,7 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
     suspend fun join(base: String, token: String, username: String, displayName: String, password: String) {
         val s = api.join(base, token, username, displayName, password, "Gnotes Android")
         sessionStore.save(s)
+        offline.bind(who(s))
         _session.value = SessionState.SignedIn(s)
         com.erisdor.gnotes.reminders.ReminderWorker.enqueue(context.applicationContext)
     }
@@ -115,7 +120,10 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
         signedOut()
     }
 
+    private fun who(s: Session) = "${s.baseUrl}|${s.username}"
+
     private fun signedOut() {
+        offline.clear()
         reminders.cancelAll()
         com.erisdor.gnotes.reminders.ReminderWorker.cancel(context.applicationContext)
         tree.reset()

@@ -16,7 +16,7 @@ class NoteViewModel(val container: AppContainer, private val id: String) : ViewM
     private val create = if (DraftNotes.isDraft(id)) container.drafts[id] ?: { throw GnotesException("This note wasn't saved before the app closed") } else null
     val editor = NoteEditor(container.appScope, id, load = { container.tree.load(it) }, save = { i, t, v -> container.tree.save(i, t, v) },
         saveType = { i, t -> container.tree.setType(i, t) }, saveProps = { i, p -> container.tree.setProps(i, p) }, create = create,
-        onWaiting = { w -> container.sync.waiting(this, w) })
+        onWaiting = { w -> container.sync.waiting(this, w) }, cached = { container.tree.cached(it) })
     /** The note's id; a local draft id until a note being made has been made on the server. */
     val noteId: String get() = editor.state.value.id.ifEmpty { id }
     val state get() = editor.state

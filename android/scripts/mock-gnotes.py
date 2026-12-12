@@ -192,7 +192,9 @@ class H(BaseHTTPRequestHandler):
             if self.path.split("?")[0] == f"/api/v1/notes/{NOTE_ID}":
                 if STATE["status"]: return self.send(STATE["status"], {"message": "mock refusal"})
                 if "text" in b:
-                    base = HISTORY[int(b.get("version", f"v{len(HISTORY) - 1}")[1:])]
+                    k = int(b.get("version", f"v{len(HISTORY) - 1}")[1:])
+                    if k >= len(HISTORY): return self.send(400, {"message": "That version isn't one this note has had"})   # e.g. after a mock restart
+                    base = HISTORY[k]
                     merged = merge(base, b["text"], HISTORY[-1])
                     if merged != HISTORY[-1]: HISTORY.append(merged)
                 return self.send(200, note_json())

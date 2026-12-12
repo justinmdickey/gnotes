@@ -69,7 +69,7 @@ words follow `docs/design/DESIGN-SYSTEM.md`; colours, type and spacing come from
     a failed connection or a 502-504 counts as "unreachable", a 404 or 500 means the server answered), and `NoteEditor`'s own state
     (a note whose save failed and still holds typing counts as one change waiting; it stops counting when the save lands or the
     server refuses it for good). Android keeps no offline queue, so "changes waiting" is notes whose typing is still only on the
-    phone and is retried every few seconds while the app lives; a note is not cached for opening offline. Coming back online
+    phone and is retried every few seconds while the app lives; a note you have opened before is kept on the phone and opens offline (see "Offline cache" below). Coming back online
     clears a stale "can't reach" at once and the next call decides again. `SyncMonitorTest` covers online, offline, server down
     and the count going up and down. While the line shows, the note's title bar says nothing about a failed save (no red "Couldn't save"); red stays for refusals only (signed out, note gone). `EditorStatus.quiet` picks it, tested in `NoteEditorTest`.
 18. **"Edit as Markdown" uses the state-based text field**, as the block editor does: `TextFieldState`, an `InputTransformation`
@@ -200,3 +200,16 @@ Justin: "Can't edit tables. Don't see kanban boards as an option." Both are now 
   long-press sheet, a restart that kept the open notebooks, and font scale 1.3 (rows stay 48 dp and nothing clips) were all looked at in OLED.
   The app has no light theme (Adwaita is the other dark one), so "light" is the Adwaita screenshot. Not exercised on the emulator:
   sort, collapse all and the haptic tick (the sort and flatten logic is unit-tested).
+
+## Offline cache (0.21.0)
+
+`data/OfflineCache.kt` keeps the notebook tree (`tree.json`) and, per opened note, its last-fetched text, version and properties (`notes/<id>.json`)
+in the app's private files, newest 200 opened (file times order them). `TreeRepository` fills it from every answer it gets (tree, note read, save,
+type/property change) and shows it on a cold start before asking the server; an unreachable refresh with a copy on screen shows no toast (the offline
+line says it). `NoteEditor` opens from the copy at once (`cached`), then refreshes: a clean note takes the server's text, a note typed on meanwhile keeps
+its text *and* the copy's version as a pair, so the save is diffed against the text it was written on and the server merges (same path as every online
+edit; offline saves keep retrying every 4 s). A save refused with 400 ("a version this note never had", e.g. a rebuilt server) is rebased here with
+`TextMerge` against the server's current note, once, and retried. Conflicts are therefore merged, never overwritten: both sides' edits stay.
+The copy is bound to server + user, wiped on sign-out (explicit or a 401), after which late writes are ignored, and is not in backups.
+Not done: typing that was never sent is still only in memory (as before): killing the app while offline loses it; the tree is rewritten whole on each refresh.
+Tests: `OfflineCacheTest` (cap, eviction order, wipe, other user, damaged files, offline open + edit + reconnect with no second table, rebuilt server, typing during refresh).
