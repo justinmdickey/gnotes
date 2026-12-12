@@ -201,7 +201,7 @@ Justin: "Can't edit tables. Don't see kanban boards as an option." Both are now 
   The app has no light theme (Adwaita is the other dark one), so "light" is the Adwaita screenshot. Not exercised on the emulator:
   sort, collapse all and the haptic tick (the sort and flatten logic is unit-tested).
 
-## Offline cache (0.17.0)
+## Offline cache (0.21.0)
 
 `data/OfflineCache.kt` keeps the notebook tree (`tree.json`) and, per opened note, its last-fetched text, version and properties (`notes/<id>.json`)
 in the app's private files, newest 200 opened (file times order them). `TreeRepository` fills it from every answer it gets (tree, note read, save,
