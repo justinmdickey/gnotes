@@ -300,15 +300,20 @@ data class BlockDoc(val blocks: List<Blk>, val tail: String = "") {
     }
 
     /**
-     * Code block over the selected text [from, to) (offsets in block [idx]'s body): the text before and after stays in blocks of the
-     * original kind. An empty or whole-block selection converts the block ([toggleCode]).
+     * The code block button with a selection in block [idx] (offsets [from], [to] in its body). A selection inside one line converts the whole
+     * block ([toggleCode]; mid-sentence code is the inline button's job). A selection over several lines wraps exactly those lines: the lines
+     * above and below stay in blocks of the original kind.
      */
     fun wrapCode(idx: Int, from: Int, to: Int, lang: String = ""): BlockOp {
         val b = blocks[idx]
         if (!b.kind.text || b.kind == BKind.Code) return toggleCode(idx, lang)
-        val a = from.coerceIn(0, b.body.length); val z = to.coerceIn(a, b.body.length)
-        if (a == z || (a == 0 && z == b.body.length)) return toggleCode(idx, lang)
-        val pre = b.body.substring(0, a).trimEnd('\n', ' '); val mid = b.body.substring(a, z).trim('\n'); val post = b.body.substring(z).trimStart('\n', ' ')
+        val a0 = from.coerceIn(0, b.body.length); var z0 = to.coerceIn(a0, b.body.length)
+        if (z0 > a0 && b.body[z0 - 1] == '\n') z0--
+        if (!b.body.substring(a0, z0).contains('\n')) return toggleCode(idx, lang)
+        val a = b.body.lastIndexOf('\n', a0 - 1).let { if (a0 == 0) 0 else it + 1 }
+        val z = b.body.indexOf('\n', z0).let { if (it < 0) b.body.length else it }
+        if (a == 0 && z == b.body.length) return toggleCode(idx, lang)
+        val pre = b.body.substring(0, a).trimEnd('\n'); val mid = b.body.substring(a, z); val post = b.body.substring(z).trimStart('\n')
         val out = ArrayList<Blk>()
         if (pre.isNotEmpty()) out += b.copy(body = pre, md = null, orig = null)
         val code = codeBlk(if (pre.isEmpty()) b.id else nextId(), if (pre.isEmpty()) (if (idx > 0 && newlines(b.sep) < 2) "\n\n" else b.sep) else "\n\n", mid, lang)
@@ -316,6 +321,19 @@ data class BlockDoc(val blocks: List<Blk>, val tail: String = "") {
         if (post.isNotEmpty()) out += newBlock(BKind.Paragraph, "\n\n", "", post)
         val list = blocks.toMutableList()
         list.removeAt(idx); list.addAll(idx, out)
+        return BlockOp(copy(blocks = list), code.id, 0)
+    }
+
+    /** One code block holding exactly blocks [first]..[last] (a selection over several blocks): each block's text on its own lines. */
+    fun wrapBlocks(first: Int, last: Int, lang: String = ""): BlockOp {
+        if (first >= last) return toggleCode(first, lang)
+        val span = blocks.subList(first, last + 1)
+        val body = span.joinToString("\n") { if (it.kind.text) it.body else it.source() }
+        val sep = blocks[first].sep.let { if (first > 0 && newlines(it) < 2) "\n\n" else it }
+        val code = codeBlk(blocks[first].id, sep, body, lang)
+        val list = blocks.toMutableList()
+        repeat(last - first + 1) { list.removeAt(first) }
+        list.add(first, code)
         return BlockOp(copy(blocks = list), code.id, 0)
     }
 

@@ -73,15 +73,32 @@ class IndentCodeTest {
         assertEquals("```\nTitle\n```", h.markdown())
     }
 
-    @Test fun aSelectionIsWrappedAndTheRestStays() {
+    @Test fun aSelectionInsideOneLineConvertsTheWholeBlock() {
         val d = doc("before middle after")
-        val op = d.wrapCode(0, 7, 13, "python")
-        assertEquals("before\n\n```python\nmiddle\n```\n\nafter", op.doc.markdown())
-        assertEquals(listOf(BKind.Paragraph, BKind.Code, BKind.Paragraph), again(op.doc).blocks.map { it.kind })
-        assertEquals(BKind.Code, op.doc.blocks[op.doc.indexOf(op.focus)].kind)
-        // Everything selected, or nothing: the block itself converts.
-        assertEquals("```\nbefore middle after\n```", d.wrapCode(0, 0, 19).doc.markdown())
+        assertEquals("```python\nbefore middle after\n```", d.wrapCode(0, 7, 13, "python").doc.markdown())
         assertEquals("```\nbefore middle after\n```", d.wrapCode(0, 3, 3).doc.markdown())
+        assertEquals(1, d.wrapCode(0, 7, 13).doc.blocks.size)
+    }
+
+    @Test fun aSelectionOverSeveralLinesWrapsExactlyThoseLines() {
+        val d = doc("one\ntwo\nthree\nfour")
+        val op = d.wrapCode(0, 5, 9)
+        assertEquals("one\n\n```\ntwo\nthree\n```\n\nfour", op.doc.markdown())
+        val r = again(op.doc)
+        assertEquals(listOf(BKind.Paragraph, BKind.Code, BKind.Paragraph), r.blocks.map { it.kind })
+        assertEquals("two\nthree", r.blocks[1].body)
+        assertEquals(BKind.Code, op.doc.blocks[op.doc.indexOf(op.focus)].kind)
+        assertEquals("```\none\ntwo\n```\n\nthree\nfour", d.wrapCode(0, 0, 6).doc.markdown())
+        assertEquals("```\none\ntwo\nthree\nfour\n```", d.wrapCode(0, 1, 18).doc.markdown())
+    }
+
+    @Test fun aSelectionOverSeveralBlocksWrapsExactlyThoseBlocks() {
+        val d = doc("intro\n\nalpha\n\n- beta\n\ngamma\n\noutro")
+        val op = d.wrapBlocks(1, 3)
+        assertEquals("intro\n\n```\nalpha\nbeta\ngamma\n```\n\noutro", op.doc.markdown())
+        val r = again(op.doc)
+        assertEquals(listOf(BKind.Paragraph, BKind.Code, BKind.Paragraph), r.blocks.map { it.kind })
+        assertEquals("alpha\nbeta\ngamma", r.blocks[1].body)
     }
 
     @Test fun theLanguageLabelIsRewrittenInPlace() {

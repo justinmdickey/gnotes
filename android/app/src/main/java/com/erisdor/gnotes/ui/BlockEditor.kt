@@ -354,12 +354,19 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
     /** Whether the bar's indent ([dir] > 0) or outdent button does anything at the caret. */
     fun canIndent(dir: Int): Boolean { val e = focused() ?: return false; val d = doc(); val i = d.indexOf(e.id); return i >= 0 && d.canIndent(i, dir) }
 
-    /** The bar's code block button: the selected text of the line with the caret, or the whole line, becomes a code block (the same again undoes it). */
+    /** The bar's code block button: the block with the caret becomes a code block, a selection over several lines or blocks wraps just those (the same again undoes it). */
     fun codeBlock() {
         val e = focused() ?: return
         val d = doc(); val i = d.indexOf(e.id)
         if (i < 0) return
         // A selection made by dragging lives in the editor (xsel); one the field holds itself is read from the field.
+        val span = range()
+        if (span != null && span.first.block != span.second.block) {
+            val (x, y) = span.first.block to span.second.block
+            clearSel(); pend = null
+            apply(d.wrapBlocks(x, y))
+            return
+        }
         val r = rangeIn(e)
         val (a, z) = if (r != null) e.toMd(r.first) to e.toMd(r.last + 1) else e.selection().let { it.min to it.max }
         clearSel()
