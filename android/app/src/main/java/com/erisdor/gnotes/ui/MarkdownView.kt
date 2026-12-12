@@ -14,6 +14,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import com.erisdor.gnotes.data.BKind
+import com.erisdor.gnotes.data.BlockDoc
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.verticalScroll
 import com.erisdor.gnotes.data.Kanban
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -235,13 +238,41 @@ private fun CodeCard(b: MdBlock.Code, p: MdPalette) {
 
 /** The rounded card a code block sits on: its language at the top right, the code scrolling sideways. [code] is a label in the reading view and a text field in the editor. */
 @Composable
-internal fun CodeFrame(lang: String, p: MdPalette, modifier: Modifier = Modifier, code: @Composable (Modifier, androidx.compose.ui.text.TextStyle, Color) -> Unit) {
+internal fun CodeFrame(
+    lang: String, p: MdPalette, modifier: Modifier = Modifier, onLang: ((String) -> Unit)? = null,
+    code: @Composable (Modifier, androidx.compose.ui.text.TextStyle, Color) -> Unit,
+) {
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(NoteShape.codeRadius)).background(p.codeBg)) {
-        if (lang.isNotBlank()) Text(
+        if (onLang != null) LanguageChip(lang, p, onLang, Modifier.align(Alignment.End).padding(top = 4.dp, end = 6.dp))
+        else if (lang.isNotBlank()) Text(
             lang, Modifier.align(Alignment.End).padding(top = 6.dp, end = 12.dp),
             style = MaterialTheme.typography.bodySmall, color = p.dim,
         )
-        code(Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = if (lang.isBlank()) 12.dp else 2.dp, bottom = 12.dp), MdType.code, p.fg)
+        code(Modifier.horizontalScroll(rememberScrollState()).padding(start = 14.dp, end = 14.dp, top = if (lang.isBlank() && onLang == null) 12.dp else 2.dp, bottom = 12.dp), MdType.code, p.fg)
+    }
+}
+
+/** The code block's language label in the editor: tap for the web editor's list (plus Auto and Plain text). */
+@Composable
+private fun LanguageChip(lang: String, p: MdPalette, onLang: (String) -> Unit, modifier: Modifier) {
+    var open by remember { mutableStateOf(false) }
+    val label = when (lang) { "" -> "Auto"; "text" -> "Plain text"; else -> BlockDoc.CODE_LANGS.firstOrNull { it.first == lang }?.second ?: lang }
+    Box(modifier) {
+        Row(
+            Modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button) { open = true }.padding(horizontal = 8.dp)
+                .semantics { contentDescription = "Code language: $label" },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, style = MaterialTheme.typography.bodySmall, color = p.dim)
+            GIconView("expand", tint = p.dim, size = 12)
+        }
+        GMenu(open, { open = false }) {
+            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                (listOf("" to "Auto", "text" to "Plain text") + BlockDoc.CODE_LANGS).forEach { (id, name) ->
+                    DropdownMenuItem(text = { Text(if (id == lang) "✓  $name" else name) }, onClick = { open = false; onLang(id) })
+                }
+            }
+        }
     }
 }
 

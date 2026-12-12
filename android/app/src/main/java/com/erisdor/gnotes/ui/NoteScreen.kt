@@ -193,6 +193,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
         }
     }
     var linkDialog by remember { mutableStateOf(false) }
+    var emojiPicker by remember { mutableStateOf(false) }
     // The "/" menu: closed by tapping the text or an item; reopens for the next slash.
     var slashDismissed by remember { mutableStateOf(-1) }
     val haptics = rememberHaptics()
@@ -394,7 +395,6 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                             val fe = blockEd.focused()
                             val fb = fe?.blk
                             RichBar(
-                                inList = fb?.kind?.isItem == true,
                                 heading = if (fb?.kind == com.erisdor.gnotes.data.BKind.Heading) fb.level else 0,
                                 block = when (fb?.kind) {
                                     com.erisdor.gnotes.data.BKind.Task -> "- [ ] "; com.erisdor.gnotes.data.BKind.Bullet -> "- "
@@ -402,6 +402,8 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                                 },
                                 marks = blockEd.marks(),
                                 onBlock = blockEd::setStyle, onInline = blockEd::toggleInline, onIndent = blockEd::indent,
+                                canIndent = blockEd.canIndent(1), canOutdent = blockEd.canIndent(-1), inCode = fb?.kind == com.erisdor.gnotes.data.BKind.Code,
+                                onCodeBlock = blockEd::codeBlock, onEmoji = { emojiPicker = true },
                                 onLink = { linkDialog = true },
                                 onTable = { val c = blockEd.caret(); blockEd.insertBlock(blockEd.markdown(), c.second, com.erisdor.gnotes.data.SlashMenu.TABLE) },
                                 onBoard = { val c = blockEd.caret(); blockEd.insertBlock(blockEd.markdown(), c.second, com.erisdor.gnotes.data.SlashMenu.BOARD) },
@@ -416,6 +418,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
           }
         }
     }
+    if (emojiPicker && blockEd != null) EmojiSheet(onPick = { blockEd.insertText(it); emojiPicker = false }, onDismiss = { emojiPicker = false })
     if (linkDialog || blockEd?.linkRequest == true) {
         val existing = remember { blockEd?.linkUrl() }
         var url by remember { mutableStateOf(existing ?: "https://") }
@@ -579,9 +582,10 @@ private fun SlashPopup(matches: List<com.erisdor.gnotes.data.SlashMenu.Match>, o
 /** The rich editor's bar above the keyboard, scrolling sideways: text style picker, marks, lists, quote, code, link; indent and outdent inside a list. What applies at the caret shows in the accent colour. */
 @Composable
 private fun RichBar(
-    inList: Boolean, heading: Int, block: String?, marks: Set<com.erisdor.gnotes.data.RichText.Kind>,
+    heading: Int, block: String?, marks: Set<com.erisdor.gnotes.data.RichText.Kind>,
     onBlock: (String) -> Unit, onInline: (String) -> Unit, onIndent: (Int) -> Unit, onLink: () -> Unit,
     onTable: () -> Unit, onBoard: () -> Unit, onUndo: (() -> Unit)? = null, onRedo: (() -> Unit)? = null,
+    canIndent: Boolean = false, canOutdent: Boolean = false, inCode: Boolean = false, onCodeBlock: () -> Unit = {}, onEmoji: () -> Unit = {},
 ) {
     val on = Gnotes.colors.accent
     val off = Gnotes.colors.fg
@@ -616,16 +620,18 @@ private fun RichBar(
                 tog("bullets", "Bulleted list", block == "- ") { onBlock("- ") }
                 tog("numbers", "Numbered list", block == "1. ") { onBlock("1. ") }
                 tog("quote", "Quote", block == "> ") { onBlock("> ") }
+                @Composable fun step(icon: String, desc: String, enabled: Boolean, click: () -> Unit) =
+                    IconButton(onClick = click, enabled = enabled, modifier = Modifier.semantics { contentDescription = desc }) { GIconView(icon, tint = if (enabled) off else Gnotes.colors.dimFg.copy(alpha = 0.4f), size = 22, desc = desc) }
+                step("outdent", "Outdent", canOutdent) { onIndent(-1) }
+                step("indent", "Indent", canIndent) { onIndent(1) }
                 tog("code", "Code", com.erisdor.gnotes.data.RichText.Kind.Code in marks) { onInline("`") }
+                tog("codeblock", "Code block", inCode) { onCodeBlock() }
+                tog("emoji", "Emoji", false) { onEmoji() }
                 tog("link", "Link", com.erisdor.gnotes.data.RichText.Kind.Link in marks) { onLink() }
                 tog("table", "Insert table", false) { onTable() }
                 tog("board", "Insert kanban board", false) { onBoard() }
                 TextButton(onClick = { onUndo?.invoke() }, enabled = onUndo != null, modifier = Modifier.semantics { contentDescription = "Undo" }) { Text("↶", color = off) }
                 TextButton(onClick = { onRedo?.invoke() }, enabled = onRedo != null, modifier = Modifier.semantics { contentDescription = "Redo" }) { Text("↷", color = off) }
-                if (inList) {
-                    TextButton(onClick = { onIndent(-1) }, modifier = Modifier.semantics { contentDescription = "Outdent" }) { Text("←", color = off) }
-                    TextButton(onClick = { onIndent(1) }, modifier = Modifier.semantics { contentDescription = "Indent" }) { Text("→", color = off) }
-                }
             }
         }
     }
