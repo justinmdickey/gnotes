@@ -152,6 +152,9 @@ class UpdateManager(
         }
     }
 
+    /** Whether an update token is saved (the Update token row shows Set or Not set). */
+    suspend fun hasToken(): Boolean = !prefs.token().isNullOrBlank()
+
     fun openInstallPermissionSettings() = installer.openInstallPermissionSettings()
 
     /** What tapping the banner or the Settings row does in the current state. */

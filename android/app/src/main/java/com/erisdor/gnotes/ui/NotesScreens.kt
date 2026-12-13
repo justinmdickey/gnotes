@@ -248,7 +248,7 @@ private fun NoteRowSwipe(
             Box(
                 Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 3.dp).clip(RoundedCornerShape(12.dp)).background(if (toStart) Gnotes.colors.destructiveBg else Gnotes.colors.cardBg).padding(horizontal = 24.dp),
                 contentAlignment = if (toStart) Alignment.CenterEnd else Alignment.CenterStart,
-            ) { GIconView(if (toStart) "trash" else "pin", tint = if (toStart) Color.White else Gnotes.colors.accent) }
+            ) { GIconView(if (toStart) "trash" else "pin", tint = if (toStart) Gnotes.colors.onDestructive else Gnotes.colors.accent) }
         },
     ) {
         val shared = n.shared || n.owner != me

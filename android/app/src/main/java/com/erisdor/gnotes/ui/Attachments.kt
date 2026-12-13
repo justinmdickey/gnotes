@@ -325,12 +325,12 @@ fun RecorderSheet(onDone: (File) -> Unit, onDismiss: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             if (denied) {
                 Text("Gnotes can't use the microphone. Allow it in the app's settings to record.", color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = onDismiss) { Text("Close") }
+                GTextButton(onClick = onDismiss, tone = Tone.Quiet) { Text("Close") }
             } else {
                 Text("%d:%02d".format(seconds / 60, seconds % 60), style = MaterialTheme.typography.displaySmall)
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(onClick = { finish(false) }) { Text("Cancel") }
+                    GTextButton(onClick = { finish(false) }, tone = Tone.Quiet) { Text("Cancel") }
                     Button(onClick = { finish(true) }, enabled = recorder != null) { Text("Stop and add") }
                 }
             }

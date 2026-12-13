@@ -195,12 +195,12 @@ private fun AddPropertyRow(add: suspend (String, String, Boolean) -> String?) {
             }
         },
         confirmButton = {
-            TextButton(enabled = name.isNotBlank() && !busy, onClick = {
+            GTextButton(enabled = name.isNotBlank() && !busy, onClick = {
                 busy = true; error = null
                 scope.launch { val e = add(name, kind, multi); busy = false; if (e == null) { open = false; name = ""; kind = "text"; multi = false } else error = e }
             }) { Text("Add") }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = { open = false }) { Text("Cancel") } },
+        dismissButton = { GTextButton(enabled = !busy, onClick = { open = false }, tone = Tone.Quiet) { Text("Cancel") } },
     )
 }
 
@@ -236,8 +236,8 @@ private fun PropValueEditor(host: PropsHost, v: PropertyValue, d: PropDef?, pane
                 val ds = rememberDatePickerState(initialSelectedDateMillis = start)
                 DatePickerDialog(
                     onDismissRequest = { picking = false },
-                    confirmButton = { TextButton(onClick = { ds.selectedDateMillis?.let { ms -> PropsLogic.setDate(v, Instant.ofEpochMilli(ms).atOffset(ZoneOffset.UTC).toLocalDate().toString())?.let(host.onChange) }; picking = false }) { Text("Set") } },
-                    dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
+                    confirmButton = { GTextButton(onClick = { ds.selectedDateMillis?.let { ms -> PropsLogic.setDate(v, Instant.ofEpochMilli(ms).atOffset(ZoneOffset.UTC).toLocalDate().toString())?.let(host.onChange) }; picking = false }) { Text("Set") } },
+                    dismissButton = { GTextButton(onClick = { picking = false }, tone = Tone.Quiet) { Text("Cancel") } },
                 ) { DatePicker(ds) }
             }
         }

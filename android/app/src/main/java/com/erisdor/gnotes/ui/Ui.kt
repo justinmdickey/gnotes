@@ -212,3 +212,14 @@ fun GMenu(expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modifier = 
         border = androidx.compose.foundation.BorderStroke(1.dp, Gnotes.colors.border),
         content = content,
     )
+
+/** What a dialog or sheet button means: the action in the accent, the way out quiet, the one that destroys in red. */
+enum class Tone { Accent, Quiet, Danger }
+
+/** Every text button in the app: Material's TextButton, but coloured from the theme (the accent as text, never the fill colour). */
+@Composable
+fun GTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, tone: Tone = Tone.Accent, contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding, content: @Composable RowScope.() -> Unit) {
+    val c = Gnotes.colors
+    val color = when (tone) { Tone.Accent -> c.accent; Tone.Quiet -> c.dimFg; Tone.Danger -> c.destructive }
+    TextButton(onClick = onClick, modifier = modifier, enabled = enabled, colors = ButtonDefaults.textButtonColors(contentColor = color, disabledContentColor = c.mutedFg), contentPadding = contentPadding, content = content)
+}

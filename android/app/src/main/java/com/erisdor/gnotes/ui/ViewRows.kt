@@ -171,5 +171,5 @@ private fun CellView(x: ViewCell, dim: Color) {
 /** "Load more" under the rows. */
 @Composable
 fun LoadMoreRow(onClick: () -> Unit) {
-    androidx.compose.material3.TextButton(onClick, Modifier.fillMaxWidth().padding(top = GnotesTokens.Space.md)) { Text("Load more") }
+    GTextButton(onClick, Modifier.fillMaxWidth().padding(top = GnotesTokens.Space.md)) { Text("Load more") }
 }

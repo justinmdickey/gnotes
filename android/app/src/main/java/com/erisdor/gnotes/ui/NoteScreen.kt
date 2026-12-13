@@ -427,7 +427,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
             onDismissRequest = close, title = { Text(if (existing != null) "Edit link" else "Add a link") },
             text = { OutlinedTextField(url, { url = it }, singleLine = true, label = { Text("Address") }) },
             confirmButton = {
-                TextButton(onClick = {
+                GTextButton(onClick = {
                     if (url.isNotBlank() && url != "https://") {
                         if (blockEd != null) blockEd.setLink(url)
                         else { value = value.apply(com.erisdor.gnotes.data.RichEdit.link(value.edit(), url.trim())); vm.editor.edit(value.text) }
@@ -437,8 +437,8 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
             },
             dismissButton = {
                 Row {
-                    if (existing != null && blockEd != null) TextButton(onClick = { blockEd.setLink(""); close() }) { Text("Remove link") }
-                    TextButton(onClick = close) { Text("Cancel") }
+                    if (existing != null && blockEd != null) GTextButton(onClick = { blockEd.setLink(""); close() }) { Text("Remove link") }
+                    GTextButton(onClick = close, tone = Tone.Quiet) { Text("Cancel") }
                 }
             },
         )
@@ -447,8 +447,8 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
         val ds = rememberDatePickerState()
         DatePickerDialog(
             onDismissRequest = { pickDue = false },
-            confirmButton = { TextButton(onClick = { ds.selectedDateMillis?.let { ms -> value = value.apply(MarkdownEdit.setDue(value.edit(), Instant.ofEpochMilli(ms).atOffset(ZoneOffset.UTC).toLocalDate().toString())); vm.editor.edit(value.text) }; pickDue = false }) { Text("Set") } },
-            dismissButton = { TextButton(onClick = { value = value.apply(MarkdownEdit.setDue(value.edit(), null)); vm.editor.edit(value.text); pickDue = false }) { Text("Remove date") } },
+            confirmButton = { GTextButton(onClick = { ds.selectedDateMillis?.let { ms -> value = value.apply(MarkdownEdit.setDue(value.edit(), Instant.ofEpochMilli(ms).atOffset(ZoneOffset.UTC).toLocalDate().toString())); vm.editor.edit(value.text) }; pickDue = false }) { Text("Set") } },
+            dismissButton = { GTextButton(onClick = { value = value.apply(MarkdownEdit.setDue(value.edit(), null)); vm.editor.edit(value.text); pickDue = false }) { Text("Remove date") } },
         ) { DatePicker(ds) }
     }
 
@@ -481,7 +481,7 @@ private fun MarkdownBanner(onDone: () -> Unit) {
         Row(Modifier.padding(start = GUTTER, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             GIconView("code", tint = Gnotes.colors.accent, size = 18)
             Text("Editing Markdown", Modifier.weight(1f).padding(start = 8.dp), color = Gnotes.colors.accent, style = MaterialTheme.typography.labelLarge)
-            TextButton(onClick = onDone) { Text("Done") }
+            GTextButton(onClick = onDone, tone = Tone.Quiet) { Text("Done") }
         }
     }
 }
@@ -530,7 +530,7 @@ private fun FormatBar(onInline: (String) -> Unit, onBlock: (String) -> Unit, onI
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp).imePadding0(), verticalAlignment = Alignment.CenterVertically) {
                 // Paragraph styles by name, never H1 or H2 (6.3).
                 listOf("Title" to "# ", "Heading" to "## ", "Subheading" to "### ", "Body" to "").forEach { (name, mark) ->
-                    TextButton(onClick = { onBlock(mark) }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(name, color = Gnotes.colors.fg, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) }
+                    GTextButton(onClick = { onBlock(mark) }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(name, color = Gnotes.colors.fg, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) }
                 }
                 FBtn("bold", "Bold") { onInline("**") }
                 FBtn("italic", "Italic") { onInline("*") }
@@ -541,8 +541,8 @@ private fun FormatBar(onInline: (String) -> Unit, onBlock: (String) -> Unit, onI
                 FBtn("numbers", "Numbered list") { onBlock("1. ") }
                 FBtn("calendar", "Due date") { onDue() }
                 FBtn("quote", "Quote") { onBlock("> ") }
-                TextButton(onClick = { onIndent(-1) }, modifier = Modifier.semantics { contentDescription = "Outdent" }) { Text("←", color = Gnotes.colors.fg) }
-                TextButton(onClick = { onIndent(1) }, modifier = Modifier.semantics { contentDescription = "Indent" }) { Text("→", color = Gnotes.colors.fg) }
+                GTextButton(onClick = { onIndent(-1) }, modifier = Modifier.semantics { contentDescription = "Outdent" }) { Text("←", color = Gnotes.colors.fg) }
+                GTextButton(onClick = { onIndent(1) }, modifier = Modifier.semantics { contentDescription = "Indent" }) { Text("→", color = Gnotes.colors.fg) }
             }
         }
     }
@@ -598,7 +598,7 @@ private fun RichBar(
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (styles) {
                     // The style choices replace the strip in place (as the web's "Aa" does), so the keyboard and the caret stay where they are.
-                    TextButton(onClick = { styles = false }, modifier = Modifier.semantics { contentDescription = "Back to formatting" }) { GIconView("back", tint = off, size = 20, desc = "Back") }
+                    GTextButton(onClick = { styles = false }, modifier = Modifier.semantics { contentDescription = "Back to formatting" }) { GIconView("back", tint = off, size = 20, desc = "Back") }
                     listOf("Title" to 1, "Heading" to 2, "Subheading" to 3, "Body" to 0).forEach { (name, level) ->
                         val cur = if (level == 0) heading == 0 && block == null else heading == level
                         Box(
@@ -610,7 +610,7 @@ private fun RichBar(
                     }
                     return@Row
                 }
-                TextButton(onClick = { styles = true }, modifier = Modifier.semantics { contentDescription = "Text style" }) {
+                GTextButton(onClick = { styles = true }, modifier = Modifier.semantics { contentDescription = "Text style" }) {
                     Text("Aa", color = if (heading > 0) on else off, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                 }
                 tog("bold", "Bold", com.erisdor.gnotes.data.RichText.Kind.Bold in marks) { onInline("**") }
@@ -630,8 +630,8 @@ private fun RichBar(
                 tog("link", "Link", com.erisdor.gnotes.data.RichText.Kind.Link in marks) { onLink() }
                 tog("table", "Insert table", false) { onTable() }
                 tog("board", "Insert kanban board", false) { onBoard() }
-                TextButton(onClick = { onUndo?.invoke() }, enabled = onUndo != null, modifier = Modifier.semantics { contentDescription = "Undo" }) { Text("↶", color = off) }
-                TextButton(onClick = { onRedo?.invoke() }, enabled = onRedo != null, modifier = Modifier.semantics { contentDescription = "Redo" }) { Text("↷", color = off) }
+                GTextButton(onClick = { onUndo?.invoke() }, enabled = onUndo != null, modifier = Modifier.semantics { contentDescription = "Undo" }) { Text("↶", color = off) }
+                GTextButton(onClick = { onRedo?.invoke() }, enabled = onRedo != null, modifier = Modifier.semantics { contentDescription = "Redo" }) { Text("↷", color = off) }
             }
         }
     }

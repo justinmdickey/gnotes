@@ -57,7 +57,7 @@ fun TypePickerSheet(
                 if (!loaded && list.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 12.dp))
             }
             if (isOwner && loaded && !starters) {
-                TextButton(enabled = !busy, onClick = {
+                GTextButton(enabled = !busy, onClick = {
                     busy = true; error = null
                     scope.launch { try { container.types.addStarters() } catch (e: GnotesException) { error = e.message } finally { busy = false } }
                 }) { GIconView("plus", tint = c.accent, size = 16); Spacer(Modifier.width(6.dp)); Text("Add starter types") }
@@ -75,7 +75,7 @@ fun TypePickerSheet(
             }
             Text(hint, color = c.dimFg, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
             Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                GTextButton(onClick = onDismiss, tone = Tone.Quiet) { Text("Cancel") }
                 Button(enabled = !unchanged && !busy, colors = ButtonDefaults.buttonColors(disabledContainerColor = c.buttonBg, disabledContentColor = c.dimFg), onClick = {
                     scope.launch {
                         if (canDefault && notebook != null && chosen != null && wantDefault != defaultNow) {

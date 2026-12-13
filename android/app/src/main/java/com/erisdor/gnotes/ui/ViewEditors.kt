@@ -126,7 +126,7 @@ fun CondSheet(
             }
             error?.let { Text(it, color = c.destructive, style = MaterialTheme.typography.bodyMedium) }
             Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.md)) {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                GTextButton(onClick = onDismiss, tone = Tone.Quiet) { Text("Cancel") }
                 Button(onClick = {
                     val b = ViewsLogic.build(field, d)
                     if (b.cond != null) onDone(b.cond) else error = b.error
@@ -140,8 +140,8 @@ fun CondSheet(
         val ds = rememberDatePickerState(initialSelectedDateMillis = start0)
         DatePickerDialog(
             onDismissRequest = { pickDate = false },
-            confirmButton = { TextButton(onClick = { ds.selectedDateMillis?.let { ms -> d = d.copy(date = Instant.ofEpochMilli(ms).atOffset(ZoneOffset.UTC).toLocalDate().toString()) }; pickDate = false }) { Text("Set") } },
-            dismissButton = { TextButton(onClick = { pickDate = false }) { Text("Cancel") } },
+            confirmButton = { GTextButton(onClick = { ds.selectedDateMillis?.let { ms -> d = d.copy(date = Instant.ofEpochMilli(ms).atOffset(ZoneOffset.UTC).toLocalDate().toString()) }; pickDate = false }) { Text("Set") } },
+            dismissButton = { GTextButton(onClick = { pickDate = false }, tone = Tone.Quiet) { Text("Cancel") } },
         ) { DatePicker(ds) }
     }
 }

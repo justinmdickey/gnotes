@@ -68,7 +68,7 @@ fun JoinScreen(container: AppContainer, join: LaunchAction.Join, onCancel: () ->
                     },
                 ) { if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary) else Text("Join") }
             }
-            TextButton(onClick = onCancel, Modifier.align(Alignment.CenterHorizontally)) { Text("Sign in instead") }
+            GTextButton(onClick = onCancel, Modifier.align(Alignment.CenterHorizontally)) { Text("Sign in instead") }
         }
     }
 }
