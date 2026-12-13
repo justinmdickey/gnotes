@@ -89,15 +89,22 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
     var invites by remember { mutableStateOf<List<PendingInvite>>(emptyList()) }
     var newToken by remember { mutableStateOf<String?>(null) }
 
+    // Page-level loads are background work: a failure is kept per page and shown only inside that page, never as a toast.
+    val loadErrors = remember { mutableStateMapOf<String, String>() }
     fun <T> call(block: suspend (AppApi, Session) -> T, ok: (T) -> Unit = {}) {
         scope.launch {
             try { ok(container.tree.read(block)) } catch (e: GnotesException) { toast.show(e.message.orEmpty(), null, null) }
         }
     }
-    fun loadKeys() = call({ api, s -> api.apiKeys(s) }) { keys = it }
-    fun loadInvites() = call({ api, s -> api.invites(s) }) { invites = it }
-    fun loadUsers() = call({ api, s -> api.adminUsers(s) }) { users = it }
-    fun loadServices() = call({ api, s -> api.adminSettings(s) }) { services = it }
+    fun <T> load(name: String, block: suspend (AppApi, Session) -> T, ok: (T) -> Unit) {
+        scope.launch {
+            try { ok(container.tree.read(block)); loadErrors.remove(name) } catch (e: GnotesException) { loadErrors[name] = ServerErrors.describe(e) }
+        }
+    }
+    fun loadKeys() = load("keys", { api, s -> api.apiKeys(s) }) { keys = it }
+    fun loadInvites() = load("invites", { api, s -> api.invites(s) }) { invites = it }
+    fun loadUsers() = load("people", { api, s -> api.adminUsers(s) }) { users = it }
+    fun loadServices() = load("ai", { api, s -> api.adminSettings(s) }) { services = it }
     fun check() {
         status = ServerStatus.Checking
         scope.launch {
@@ -127,6 +134,7 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
                 SettingsHeader("API keys", back)
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
                     var newKey by remember { mutableStateOf(false) }
+                    loadErrors["keys"]?.let { SettingsSection("") { InfoRow("Couldn't load keys", it) } }
                     SettingsSection("Keys") {
                         keys.forEach { k ->
                             val sub = KeyScopes.label(k.scope) + (k.notebookName?.let { " · $it" } ?: "") + (k.lastUsedAt?.let { " · " + NoteGroups.whenLabel(it, java.time.LocalDate.now()) } ?: " · never used")
@@ -161,6 +169,7 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
                 var add by remember { mutableStateOf(false) }
                 SettingsHeader("People", back)
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                    loadErrors["people"]?.let { SettingsSection("") { InfoRow("Couldn't load people", it) } }
                     SettingsSection("People") {
                         users.forEach { u -> OpenRow(u.displayName.ifBlank { u.username }, second = listOfNotNull("@${u.username}", if (u.isAdmin) "Admin" else null, if (u.disabled) "Disabled" else null).joinToString(" · ")) { page = Page.Person(u.id) } }
                         ActionRow("Invite someone new") { add = true }
@@ -194,6 +203,7 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
             Page.Ai -> {
                 SettingsHeader("AI services", back)
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                    loadErrors["ai"]?.let { SettingsSection("") { InfoRow("Couldn't load services", it) } }
                     SettingsSection("Services") {
                         SERVICES.forEach { (kind, label) ->
                             val st = services?.service(kind)

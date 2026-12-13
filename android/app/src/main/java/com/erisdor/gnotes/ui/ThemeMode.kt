@@ -12,3 +12,6 @@ enum class ThemeMode(val label: String) {
         fun of(name: String?): ThemeMode = entries.firstOrNull { it.name == name } ?: Dark
     }
 }
+
+/** Whether this mode draws dark, given whether the phone is in night mode. */
+fun ThemeMode.isDark(systemDark: Boolean): Boolean = when (this) { ThemeMode.System -> systemDark; ThemeMode.Light -> false; ThemeMode.Dark -> true }

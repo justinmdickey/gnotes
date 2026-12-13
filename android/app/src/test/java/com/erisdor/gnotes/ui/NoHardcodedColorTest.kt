@@ -8,7 +8,7 @@ import org.junit.Test
 class NoHardcodedColorTest {
     private val root = listOf("app/src/main/java", "src/main/java").map { File(it, "com/erisdor/gnotes") }.first { it.exists() }
     // Theme definitions, the generated tokens, and vector artwork (which strokes in a placeholder colour that is tinted at draw time).
-    private val exempt = setOf("Theme.kt", "Tokens.kt", "AccentColor.kt", "Icons.kt", "WebIcons.kt", "NotebookTreeView.kt", "GnotesWidget.kt")
+    private val exempt = setOf("Theme.kt", "Tokens.kt", "AccentColor.kt", "Icons.kt", "WebIcons.kt", "NotebookTreeView.kt")
     private val bad = Regex("""Color\.(Black|White)\b|Color\(0x[0-9A-Fa-f]{6,8}\)|0xFF[0-9A-Fa-f]{6}""")
 
     @Test fun noLiteralsOutsideThemeFiles() {
