@@ -2,6 +2,7 @@ package com.erisdor.gnotes.data
 
 import com.erisdor.gnotes.model.Note
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -298,6 +299,24 @@ class NoteEditorPropsTest {
         serverProps = serverProps.map { if (it.id == "a") it.copy(value = kotlinx.serialization.json.JsonPrimitive("Someone")) else it }
         e.poll()
         assertEquals("Someone", PropsLogic.text(e.state.value.properties[0]))
+    }
+
+    @Test fun aReadThatStartedBeforeARatingWasSetDoesNotUndoIt() = runTest {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var calls = 0
+        val e = NoteEditor(
+            this, "n1",
+            load = { calls++; val n = Note("n1", text = "# Hi", version = "v1", type = book, properties = listOf(pv("a", "Author", "text"), pv("r", "Rating", "rating"))); if (calls == 2) gate.await(); n },
+            save = { id, text, _ -> Note(id, text = text, version = "v2") },
+            saveProps = { _, p -> Note("n1", version = "v1", type = book, properties = listOf(pv("a", "Author", "text"), pv("r", "Rating", "rating", p["r"]))) },
+        )
+        e.open()
+        val reading = launch { e.poll() }
+        advanceUntilIdle()
+        e.setProperty(PropsLogic.setRating(e.state.value.properties[1], 4)!!)
+        gate.complete(Unit)
+        advanceUntilIdle(); reading.join()
+        assertEquals("the stale read must not put the old (empty) rating back", 4, PropsLogic.rating(e.state.value.properties[1]))
     }
 }
 

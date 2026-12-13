@@ -129,8 +129,11 @@ class NoteEditor(
             _state.update { it.copy(loading = false, error = null, canEdit = copy.canEdit, text = copy.text, revision = it.revision + 1, dirty = false, type = copy.type, properties = copy.properties) }
         } else _state.update { it.copy(loading = true, error = null) }
         try {
-            val n = load(noteId)
+            val asked = propsEpoch
+            val n0 = load(noteId)
             lock.withLock {
+                // A property changed while this read was on its way: the read predates it, so keep what is on screen.
+                val n = if (propsEpoch != asked || propsPending > 0) n0.copy(type = _state.value.type, properties = _state.value.properties) else n0
                 if (copy != null && _state.value.dirty) {
                     // Typed while the refresh was on its way: leave text and version as a pair, the save merges on the server.
                     _state.update { it.copy(canEdit = n.canEdit, type = n.type, properties = n.properties) }
@@ -224,9 +227,11 @@ class NoteEditor(
         val cur = _state.value
         if (!created || cur.loading || cur.error != null || cur.dirty || pending?.isActive == true) return
         try {
+            val asked = propsEpoch
             val n = load(noteId)
-            // Type and properties are separate from the text: pick up changes from elsewhere unless one of ours is on its way.
-            if (propsPending == 0 && (n.type != _state.value.type || n.properties != _state.value.properties)) {
+            // Type and properties are separate from the text: pick up changes from elsewhere unless one of ours is on its way
+            // (or went out while this read was: it predates the change).
+            if (propsPending == 0 && propsEpoch == asked && (n.type != _state.value.type || n.properties != _state.value.properties)) {
                 _state.update { it.copy(type = n.type, properties = n.properties) }
             }
             if (n.version != version && !_state.value.dirty) {
@@ -237,6 +242,8 @@ class NoteEditor(
     }
 
     private var propsPending = 0
+    /** Counts our own property edits, so a read that started before one can tell it is out of date. */
+    @Volatile private var propsEpoch = 0
     private val propsLock = Mutex()
 
     fun clearPropsError() = _state.update { it.copy(propsError = null) }
@@ -245,6 +252,7 @@ class NoteEditor(
     fun setType(typeId: String?, ref: TypeRef?) {
         if (!_state.value.canEdit || ref?.id == _state.value.type?.id) return
         touch()
+        propsEpoch++
         _state.update { it.copy(type = ref, properties = if (ref == null) emptyList() else it.properties) }
         sendProps { saveType(noteId, typeId) }
     }
@@ -253,6 +261,7 @@ class NoteEditor(
     fun setProperty(change: PropChange) {
         if (!_state.value.canEdit) return
         touch()
+        propsEpoch++
         _state.update { st -> st.copy(properties = st.properties.map { if (it.id == change.shown.id) change.shown else it }) }
         sendProps { saveProps(noteId, mapOf(change.shown.id to change.send)) }
     }
