@@ -145,7 +145,8 @@ LoroDoc (one per note)
 | `number` | finite number | `25` |
 | `date` | string `YYYY-MM-DD` | `"2026-11-12"` |
 | `choice` | string, the option's id | `"019b…"` |
-| `rating` | integer 1 to 5 | `4` |
+| `rating` | integer 1 to 5 (a whole number written as `4.0` reads the same) | `4` |
+| `daterange` | list of two strings, a start and a finish `YYYY-MM-DD`, `""` for an end left open; neither end set means no value | `["2026-12-03", ""]` |
 | `link` (phase 2), single | string, a note id | `"019a…"` |
 | `link` (phase 2), multi | list of note id strings, no repeats, at most 50 | `["019a…", "019c…"]` |
 
@@ -234,7 +235,7 @@ Type definitions (`400` with a message unless noted):
 - Name: 1 to 40 characters after trimming, unique among your live types ignoring case (`409`). At most 50 live types per person.
 - Icon: one of `note book recipe car plant person place project money health home star`. Unknown becomes `note`.
 - At most 30 live properties per type. Property name: 1 to 40 characters, unique among the type's live properties ignoring case, and not `type`, `title` or `tags`.
-- Kind: `text`, `number`, `date`, `choice`, `rating` (phase 2 adds `link`). **A property's kind never changes**, nor does a link's `multi`; sending a different one is `400`.
+- Kind: `text`, `number`, `date`, `daterange`, `choice`, `rating` (phase 2 adds `link`). **A property's kind never changes**, nor does a link's `multi`; sending a different one is `400`.
 - Choice: 1 to 30 options, label 1 to 40 characters, unique ignoring case, `style` one of `plain accent strong` (default `plain`). Options may be renamed, reordered, added and removed.
 - Number: `unit` at most 8 characters.
 - The server assigns ids to properties and options sent without one.
@@ -246,8 +247,10 @@ Values, checked on every REST write (`400` naming the property). Loro updates fr
 - `number`: a finite JSON number with absolute value at most 1e15.
 - `date`: a real calendar date as `YYYY-MM-DD`.
 - `choice`: an option id of that property, or its label ignoring case.
-- `rating`: an integer 1 to 5. `0` clears.
+- `rating`: an integer 1 to 5; a whole float such as `4.0` is the same. `0` clears.
+- `daterange`: `{ "start", "end" }` (either may be `null` or `""`), a two-item list, or the text `start/end`. Both ends open clears it. A finish before the start is `400`. The API reads it back as `{ "start", "end" }` with `null` for an open end. In the note's header (and Markdown export) it is the quoted text `"2026-12-03/2026-12-12"`.
 - `null` clears any property.
+- Older apps and `daterange`: the list stays in the note, so nothing is lost unless the app writes that property. An older Android and web app show it as plain text or nothing; an older Linux app draws any kind it doesn't know as five stars, so a tap there would replace the range with a number. An older server refuses the kind in `POST /types`.
 - Setting `type`: a live type owned by the note's owner that the caller can see (below). `null` removes the type; values stay in the map.
 
 Who may do what:
@@ -369,9 +372,9 @@ Shared behaviour:
 
 - **Type chip.** Always there; reads "No type" on an untyped note. Editors open the picker with it; viewers see it as plain text.
 - **Type picker** (artboard **2b**): a dialog "Note Type" with a radio list: "No type" (sub-line "A plain note, as now"), then each live type the note's owner has that you can see, with its property names joined by " · " as the sub-line. Buttons Cancel and "Use <name>". Under the list, for the note's owner only: "New Type" (opens the type editor) and, when you have none of the starter types, "Add Starter Types". The hint under the list reads "The note's text stays as it is. <Name> adds <n> empty properties above it."
-- **Value editors.** Text: click to edit in place, Enter or blur saves. Number: the same with a numeric input; shown with the locale's thousands separators, whole numbers without decimals, others to at most 2, and the unit ("25 min", "$640"). Date: the platform date picker; shown as "Nov 12, 2026". Choice: a menu of the options plus "None"; shown as a pill in the option's style (`plain` neutral, `accent` soft accent, `strong` filled). Rating: five stars, clicking the current rating clears it; empty reads "Not rated yet" in dim text. Stars and pills use foreground and accent only; yellow stays the shared badge.
+- **Value editors.** Text: click to edit in place, Enter or blur saves. Number: the same with a numeric input; shown with the locale's thousands separators, whole numbers without decimals, others to at most 2, and the unit ("25 min", "$640"). Date: the platform date picker; shown as "Nov 12, 2026". Date range ("Dates", for a start and a finish, as for a book being read): one tap opens the platform's range picker (Material range picker on Android; two months side by side where you tap the start, then the finish, on the web; a calendar popover with a Start and a Finish toggle on Linux). Either end can stay empty or be cleared; shown as "Dec 3 → Dec 12", "Started Dec 3" or "Finished Dec 12" (the year only when it isn't this one). Views see it as two date fields, "<name> (start)" and "<name> (end)". Choice: a menu of the options plus "None"; shown as a pill in the option's style (`plain` neutral, `accent` soft accent, `strong` filled). Rating: five stars, clicking the current rating clears it; empty reads "Not rated yet" in dim text. Stars and pills use foreground and accent only; yellow stays the shared badge.
 - **Empty values** show a dim "Empty" that opens the editor.
-- **Add property** (the popover in **2a**), for the type's owner while connected: name, a Kind list (Text, Number, Date, Choice, Rating; phase 2 adds Link to a note), the hint "Every <Type> gets this property, empty until you fill it in.", and "Add to <Type>". Choice asks for its options in the same popover. It `PATCH`es the type.
+- **Add property** (the popover in **2a**), for the type's owner while connected: name, a Kind list (Text, Number, Date, Date range, Choice, Rating; phase 2 adds Link to a note), the hint "Every <Type> gets this property, empty until you fill it in.", and "Add to <Type>". Choice asks for its options in the same popover. It `PATCH`es the type.
 - **Other.** Values in the map that are not live properties of the note's effective type (after a type change, a removed property, a deleted type) show in a collapsed row "Other (n)" at the end of the grid: name (looked up by id across every type and removed property the client knows, else "Unknown property") and value, read-only, each with Remove for editors.
 - **Offline.** Value editing and choosing among cached types work. New Type, Add Starter Types, Add property and the type editor are disabled with the line "Needs a connection".
 - **Type editor**, the type's owner only: name, icon (a row of the twelve icons), the property list with rename, move up, move down, remove, and add; for a choice, its options with label, style, reorder and remove; and Delete Type, confirmed with "<n> notes use <Name>. They keep their values, shown under Other." No canvas artboard; build it from the existing boxed lists and dialogs.
@@ -515,6 +518,7 @@ CREATE INDEX saved_views_owner ON saved_views(owner_id);
 | `text`, `title` | `contains` (ignoring case), `is`, `empty`, `not_empty` | string |
 | `number`, `rating` | `eq`, `lt`, `lte`, `gt`, `gte`, `empty`, `not_empty` | number |
 | `date`, `updated` | `is`, `before`, `after`, `empty`, `not_empty` | `YYYY-MM-DD`, or `today`, `today+N`, `today-N` in the asker's time zone (`users.tz`, UTC when unset) |
+| `daterange` | the same as `date`, on two fields: the property's id is its start, `<id>.end` its finish | as `date` |
 | `choice` | `is`, `is_not`, `empty`, `not_empty` | an option id, or a list of them (any of) |
 | `link` | `is`, `empty`, `not_empty` | a note id |
 | `tag` | `is` | a tag without `#`; matches nested tags as the Tags page does |
@@ -546,7 +550,7 @@ ORDER BY s1.num_value IS NULL, s1.num_value ASC, n.title COLLATE NOCASE, n.id
 LIMIT ? OFFSET ?
 ```
 
-- The property's kind, from the type definition, picks the column: `num_value` for number and rating, `text_value` for the rest. Dates compare as text, which is correct for `YYYY-MM-DD`. Text sorts `COLLATE NOCASE`. A choice sorts by its options' order (a `CASE` over the option ids). Empty values sort last in both directions.
+- The property's kind, from the type definition, picks the column: `num_value` for number and rating, `text_value` for the rest. Dates compare as text, which is correct for `YYYY-MM-DD`. Text sorts `COLLATE NOCASE`. A choice sorts by its options' order (a `CASE` over the option ids). Empty values sort last in both directions. A date range's two ends are rows `ord` 0 (start) and 1 (finish) of the property in `note_props`, so each sorts and filters as a date of its own; a range with an open end is empty on that end.
 - A view therefore obeys sharing and the trash, and for an API key the result is also filtered to the key's notebooks.
 - `total` is the count of matches and `type_total` the count of visible notes of the type, from the same `WHERE` without the conditions. Values and tags for the page of rows come from two more queries by note id.
 - `limit` defaults to 200, at most 500; `offset` defaults to 0.
