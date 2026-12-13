@@ -10,14 +10,26 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class UiPrefsTest {
-    @Test fun themeIsAdwaitaUntilChosenAndRemembered() {
+    @Test fun themeIsDarkGoldUntilChosenAndRemembered() {
         val ctx = RuntimeEnvironment.getApplication()
         val p = UiPrefs(ctx)
-        assertEquals(AppTheme.Adwaita, p.theme.value)
-        p.setTheme(AppTheme.Oled)
-        assertEquals(AppTheme.Oled, p.theme.value)
-        assertEquals(AppTheme.Oled, UiPrefs(ctx).theme.value)
-        assertEquals(AppTheme.Adwaita, AppTheme.of("light"))
+        assertEquals(ThemeMode.Dark, p.theme.value)
+        assertEquals(AccentColor.DEFAULT, p.accent.value)
+        p.setTheme(ThemeMode.Light); p.setAccent(AccentColor.SWATCHES.first { it.first == "Blue" }.second)
+        assertEquals(ThemeMode.Light, UiPrefs(ctx).theme.value)
+        assertEquals(AccentColor.byName("Blue"), UiPrefs(ctx).accent.value)
+    }
+
+    @Test fun oldThemeValuesMigrateAndUnknownAccentIsGold() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val sp = ctx.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
+        sp.edit().putString("theme", "Adwaita").putString("accent", "Chartreuse").commit()
+        val p = UiPrefs(ctx)
+        assertEquals(ThemeMode.Dark, p.theme.value)
+        assertEquals(AccentColor.DEFAULT, p.accent.value)
+        assertEquals("Dark", sp.getString("theme", null))
+        sp.edit().putString("theme", "Oled").commit()
+        assertEquals(ThemeMode.Dark, UiPrefs(ctx).theme.value)
     }
 
     @Test fun treeStateSurvivesARestart() {

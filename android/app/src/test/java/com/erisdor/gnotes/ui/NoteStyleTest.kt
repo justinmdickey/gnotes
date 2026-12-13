@@ -16,7 +16,7 @@ import org.junit.Test
  * [MdType], and those hold the design-system values (docs/design/DESIGN-SYSTEM.md, DIVERGENCES.md section 1).
  */
 class NoteStyleTest {
-    private fun styled(src: String, t: AppTheme): AnnotatedString = RichStyle(themeColors(t)).filter(AnnotatedString(src)).text
+    private fun styled(src: String, dark: Boolean): AnnotatedString = RichStyle(gnotesColors(dark, AccentColor.DEFAULT)).filter(AnnotatedString(src)).text
 
     @Test fun bodyIs17spAt155() {
         assertEquals(17.sp, MdType.body.fontSize)
@@ -39,8 +39,8 @@ class NoteStyleTest {
     }
 
     @Test fun quoteIsDimAndUpright() {
-        for (t in AppTheme.entries) {
-            val c = themeColors(t)
+        for (t in listOf(true, false)) {
+            val c = gnotesColors(t, AccentColor.DEFAULT)
             val q = NoteStyle(c).quote
             assertEquals(c.dimFg, q.color)
             assertNull(q.fontStyle)
@@ -49,16 +49,16 @@ class NoteStyleTest {
     }
 
     @Test fun listMarkersAreDim() {
-        for (t in AppTheme.entries) {
-            val c = themeColors(t)
+        for (t in listOf(true, false)) {
+            val c = gnotesColors(t, AccentColor.DEFAULT)
             assertEquals(c.dimFg, NoteStyle(c).marker.color)
             assertEquals(c.dimFg, NoteStyle(c).number.color)
         }
     }
 
     @Test fun codeAndTagsUseTheTokenFills() {
-        for (t in AppTheme.entries) {
-            val c = themeColors(t)
+        for (t in listOf(true, false)) {
+            val c = gnotesColors(t, AccentColor.DEFAULT)
             assertEquals(c.codeBg, NoteStyle(c).code.background)
             assertEquals(c.accentSoft, NoteStyle(c).tag.background)
         }
@@ -66,8 +66,8 @@ class NoteStyleTest {
 
     /** The editor must style each piece with the shared source, not its own values. */
     @Test fun editorUsesTheSharedStyles() {
-        for (t in AppTheme.entries) {
-            val c = themeColors(t); val ns = NoteStyle(c)
+        for (t in listOf(true, false)) {
+            val c = gnotesColors(t, AccentColor.DEFAULT); val ns = NoteStyle(c)
             val src = "a `code` and #tag\n> quote\n- [x] done"
             val s = styled(src, t)
             fun has(style: androidx.compose.ui.text.SpanStyle) = s.spanStyles.any { it.item == style }
@@ -80,7 +80,7 @@ class NoteStyleTest {
 
     /** Boxes are drawn over a blank placeholder, so no glyph box can show through and differ from the round one. */
     @Test fun checkboxesAreNeverAGlyph() {
-        val s = styled("- [ ] a\n- [x] b", AppTheme.Oled)
+        val s = styled("- [ ] a\n- [x] b", true)
         assertTrue(RichText.BOX !in s.text)
         assertTrue("☑" !in s.text)
         assertEquals(2, s.text.count { it == RichStyle.PLACEHOLDER })

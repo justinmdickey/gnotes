@@ -7,14 +7,30 @@ import kotlinx.coroutines.flow.StateFlow
 /** Looks the person picks on this phone only. */
 class UiPrefs(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("ui", Context.MODE_PRIVATE)
-    private val _theme = MutableStateFlow(AppTheme.of(prefs.getString(THEME, null)))
+    private val _theme = MutableStateFlow(ThemeMode.of(prefs.getString(THEME, null)))
 
-    /** Adwaita (the libadwaita dark surfaces) or OLED (pure black). Dark either way; Adwaita unless chosen. */
-    val theme: StateFlow<AppTheme> = _theme
+    /** System, Light or Dark; Dark unless chosen. An older build saved `Adwaita` or `Oled` here: both read as Dark. */
+    val theme: StateFlow<ThemeMode> = _theme
 
-    fun setTheme(t: AppTheme) {
+    fun setTheme(t: ThemeMode) {
         prefs.edit().putString(THEME, t.name).apply()
         _theme.value = t
+    }
+
+    private val _accent = MutableStateFlow(AccentColor.byName(prefs.getString(ACCENT, null)))
+
+    /** The accent as an ARGB int: one of the eight swatches, Gold unless chosen. Saved by the swatch's name. */
+    val accent: StateFlow<Int> = _accent
+
+    fun setAccent(argb: Int) {
+        prefs.edit().putString(ACCENT, AccentColor.nameOf(argb)).apply()
+        _accent.value = argb
+    }
+
+    init {
+        // One-time tidy: rewrite a pre-suite theme name (Adwaita, Oled) as the Dark it now means. Reads already treat it as Dark.
+        val saved = prefs.getString(THEME, null)
+        if (saved != null && ThemeMode.entries.none { it.name == saved }) prefs.edit().putString(THEME, ThemeMode.Dark.name).apply()
     }
 
     private val _haptics = MutableStateFlow(prefs.getBoolean(HAPTICS, true))
@@ -69,6 +85,7 @@ class UiPrefs(context: Context) {
         private const val TREE_FOCUS = "tree_focus"
         private const val TASKS_SCOPE = "tasks_scope"
         private const val THEME = "theme"
+        private const val ACCENT = "accent"
         private const val HAPTICS = "haptics"
     }
 }

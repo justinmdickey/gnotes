@@ -66,7 +66,16 @@ class MainActivity : ComponentActivity() {
         ) askLocalNetwork.launch("android.permission.ACCESS_LOCAL_NETWORK")
         setContent {
             val theme by container.ui.theme.collectAsState()
-            GnotesTheme(theme) {
+            val accent by container.ui.accent.collectAsState()
+            GnotesTheme(theme, accent) {
+                // The system bars' icons follow the app's theme, not the phone's (Light on a dark phone, Dark on a light one).
+                val dark = com.erisdor.gnotes.ui.LocalIsDark.current
+                androidx.compose.runtime.SideEffect {
+                    enableEdgeToEdge(
+                        statusBarStyle = if (dark) androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+                        navigationBarStyle = if (dark) androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+                    )
+                }
                 // One root background and ONE safeDrawing padding; nothing below adds insets of its own.
                 val tint = androidx.compose.runtime.remember { com.erisdor.gnotes.ui.BarTint() }
                 val density = androidx.compose.ui.platform.LocalDensity.current
