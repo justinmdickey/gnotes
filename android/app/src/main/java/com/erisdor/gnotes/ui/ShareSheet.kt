@@ -53,7 +53,7 @@ fun ShareSheet(container: AppContainer, spec: DialogSpec.Share, onDismiss: () ->
                             if (sh.displayName.isNotBlank()) Text(sh.username, color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall)
                         }
                         Box {
-                            TextButton(onClick = { menu = true }) { Text(ShareLogic.roleLabel(sh.role)) }
+                            GTextButton(onClick = { menu = true }) { Text(ShareLogic.roleLabel(sh.role)) }
                             GMenu(menu, { menu = false }) {
                                 ShareLogic.ROLES.forEach { (r, l) ->
                                     DropdownMenuItem(text = { Text(l) }, onClick = { menu = false; scope.launch { try { container.tree.read { api, s -> api.setShareRole(s, sh.id, r) }; reload() } catch (e: GnotesException) { fail(e) } } })

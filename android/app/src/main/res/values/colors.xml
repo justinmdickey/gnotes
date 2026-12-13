@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="window_bg">#FAFAFB</color>
+    <color name="window_bg">#F1F1EE</color>
+    <color name="window_bg_light">#F1F1EE</color>
+    <color name="window_bg_dark">#000000</color>
     <color name="icon_bg">#303030</color>
 </resources>

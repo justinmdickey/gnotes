@@ -53,7 +53,7 @@ fun TrashScreen(container: AppContainer) {
     suspend fun load() { try { items = container.tree.read { api, s -> api.trash(s) } } catch (e: GnotesException) { toast.show(e.message ?: "Couldn't load the trash", null, null); if (items == null) items = emptyList() } }
     LaunchedEffect(Unit) { load() }
     val now = remember { System.currentTimeMillis() }
-    SimpleScreen("Trash", actions = { if (!items.isNullOrEmpty()) TextButton(onClick = { confirmEmpty = true }) { Text("Empty trash", color = Gnotes.colors.destructive) } }) {
+    SimpleScreen("Trash", actions = { if (!items.isNullOrEmpty()) GTextButton(onClick = { confirmEmpty = true }) { Text("Empty trash", color = Gnotes.colors.destructive) } }) {
         val list = items
         when {
             list == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
@@ -66,7 +66,7 @@ fun TrashScreen(container: AppContainer) {
                             Text(TreeLogic.displayTitle(t.name), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(TrashLogic.label(t.purgeAt, now), color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodySmall)
                         }
-                        TextButton(onClick = { scope.launch { try { container.tree.change { api, s -> api.restore(s, t.resourceType, t.id) }; toast.show("“${TreeLogic.displayTitle(t.name)}” restored", null, null); load() } catch (e: GnotesException) { toast.show(e.message ?: "Couldn't restore that", null, null) } } }) { Text("Restore") }
+                        GTextButton(onClick = { scope.launch { try { container.tree.change { api, s -> api.restore(s, t.resourceType, t.id) }; toast.show("“${TreeLogic.displayTitle(t.name)}” restored", null, null); load() } catch (e: GnotesException) { toast.show(e.message ?: "Couldn't restore that", null, null) } } }) { Text("Restore") }
                         IconButton(onClick = { confirm = t }) { GIconView("trash", tint = Gnotes.colors.destructive, desc = "Delete forever") }
                     }
                 }
@@ -76,14 +76,14 @@ fun TrashScreen(container: AppContainer) {
     confirm?.let { t ->
         AlertDialog(
             onDismissRequest = { confirm = null }, title = { Text("Delete “${TreeLogic.displayTitle(t.name)}” forever?") }, text = { Text("It can't be restored.") },
-            confirmButton = { TextButton(onClick = { haptics.confirm(); confirm = null; scope.launch { try { container.tree.read { api, s -> api.deleteForever(s, t.resourceType, t.id) }; toast.show("“${TreeLogic.displayTitle(t.name)}” deleted forever", null, null); load() } catch (e: GnotesException) { toast.show(e.message ?: "Couldn't delete that", null, null) } } }) { Text("Delete forever", color = Gnotes.colors.destructive) } },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } },
+            confirmButton = { GTextButton(onClick = { haptics.confirm(); confirm = null; scope.launch { try { container.tree.read { api, s -> api.deleteForever(s, t.resourceType, t.id) }; toast.show("“${TreeLogic.displayTitle(t.name)}” deleted forever", null, null); load() } catch (e: GnotesException) { toast.show(e.message ?: "Couldn't delete that", null, null) } } }) { Text("Delete forever", color = Gnotes.colors.destructive) } },
+            dismissButton = { GTextButton(onClick = { confirm = null }, tone = Tone.Quiet) { Text("Cancel") } },
         )
     }
     if (confirmEmpty) AlertDialog(
         onDismissRequest = { confirmEmpty = false }, title = { Text("Empty trash?") }, text = { Text("All ${items?.size ?: 0} items in the trash will be deleted forever. This can't be undone.") },
-        confirmButton = { TextButton(onClick = { haptics.confirm(); confirmEmpty = false; scope.launch { try { container.tree.read { api, s -> api.emptyTrash(s) }; toast.show("Trash emptied", null, null); load() } catch (e: GnotesException) { toast.show(e.message ?: "Couldn't empty the trash", null, null) } } }) { Text("Empty trash", color = Gnotes.colors.destructive) } },
-        dismissButton = { TextButton(onClick = { confirmEmpty = false }) { Text("Cancel") } },
+        confirmButton = { GTextButton(onClick = { haptics.confirm(); confirmEmpty = false; scope.launch { try { container.tree.read { api, s -> api.emptyTrash(s) }; toast.show("Trash emptied", null, null); load() } catch (e: GnotesException) { toast.show(e.message ?: "Couldn't empty the trash", null, null) } } }) { Text("Empty trash", color = Gnotes.colors.destructive) } },
+        dismissButton = { GTextButton(onClick = { confirmEmpty = false }, tone = Tone.Quiet) { Text("Cancel") } },
     )
 }
 

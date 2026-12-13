@@ -111,6 +111,26 @@ class AppContainer(private val context: Context, private val cipher: SecretCiphe
         com.erisdor.gnotes.reminders.ReminderWorker.enqueue(context.applicationContext)
     }
 
+    /**
+     * Points the signed-in account at another address of the same server (the LAN name instead of the tailnet one). Asks the new
+     * address who this key belongs to first and changes nothing unless it is the same account: a wrong address never signs anyone out.
+     */
+    suspend fun changeAddress(newBase: String): String? {
+        val s = currentSession() ?: return "Not signed in."
+        if (newBase == s.baseUrl) {
+            return com.erisdor.gnotes.ui.settings.connectThenSave({ runCatching { appApi.me(s); Unit } }, {})
+        }
+        return com.erisdor.gnotes.ui.settings.connectThenSave(
+            check = { runCatching { val me = appApi.me(s.copy(baseUrl = newBase)); if (me.username.isNotEmpty() && me.username != s.username) throw IllegalArgumentException("That address is a different account.") } },
+            save = {
+                val moved = s.copy(baseUrl = newBase)
+                sessionStore.save(moved)
+                offline.bind(who(moved))
+                _session.value = SessionState.SignedIn(moved)
+            },
+        )
+    }
+
     suspend fun signOut() {
         // Take this device's key off the server too, so sign-ins don't pile up keys there. Best effort: offline still signs out.
         val s = currentSession()

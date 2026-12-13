@@ -111,9 +111,9 @@ fun ListRow(
     val c = Gnotes.colors
     val haptics = rememberHaptics()
     val shape = RoundedCornerShape(12.dp)
-    val card = if (selected) c.accentSoft.compositeOver(c.cardBg) else c.cardBg
+    val card = if (selected) c.accentSoft.compositeOver(c.windowBg) else androidx.compose.ui.graphics.Color.Transparent
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp).clip(shape).background(card)
+        modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(shape).background(card)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick?.let { go -> { haptics.hold(); go() } }).heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -135,7 +135,7 @@ fun SearchField(value: String, onChange: (String) -> Unit, placeholder: String, 
     val c = Gnotes.colors
     androidx.compose.foundation.text.BasicTextField(
         value, onChange, modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(10.dp)).background(c.raised).then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
-        singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.fg), cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accentBg),
+        singleLine = true, textStyle = MaterialTheme.typography.bodyLarge.copy(color = c.fg), cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSearch() }),
     ) { inner ->
@@ -212,3 +212,14 @@ fun GMenu(expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modifier = 
         border = androidx.compose.foundation.BorderStroke(1.dp, Gnotes.colors.border),
         content = content,
     )
+
+/** What a dialog or sheet button means: the action in the accent, the way out quiet, the one that destroys in red. */
+enum class Tone { Accent, Quiet, Danger }
+
+/** Every text button in the app: Material's TextButton, but coloured from the theme (the accent as text, never the fill colour). */
+@Composable
+fun GTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, tone: Tone = Tone.Accent, contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding, content: @Composable RowScope.() -> Unit) {
+    val c = Gnotes.colors
+    val color = when (tone) { Tone.Accent -> c.accent; Tone.Quiet -> c.dimFg; Tone.Danger -> c.destructive }
+    TextButton(onClick = onClick, modifier = modifier, enabled = enabled, colors = ButtonDefaults.textButtonColors(contentColor = color, disabledContentColor = c.mutedFg), contentPadding = contentPadding, content = content)
+}

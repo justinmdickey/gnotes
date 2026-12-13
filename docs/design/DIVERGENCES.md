@@ -237,8 +237,7 @@ The web puts the Table/Board switch in the top bar; GTK puts it beside the count
 
 Android-only decisions that deliberately differ from the generated tokens; the shared tokens are untouched.
 
-- **Two themes, dark only.** Settings has one choice, Theme: Adwaita or OLED, default Adwaita. Light theme, wallpaper colours and the avatar are gone. Layout is identical in both.
-- **Adwaita** is the existing dark token set (libadwaita 1.6+ dark surfaces: window #222226, view #1d1d20, cards and header bar #2e2e32) with the accent text/icon colour #78aeed (libadwaita blue 2 on dark). Accent fill is #3584e4 (blue 3) with white on it (about 3.8:1, large and bold text only). Values are in `Theme.kt`, checked in `ThemeContrastTest`.
-- **OLED** is pure black with neutral dark greys (cards #141414, borders #262626, text #F2F2F2) in `Theme.kt`; it is not in `tokens.json` because only Android has it.
+- **Suite theme.** Android follows the suite design system, not the shared tokens: OLED black dark (default) or the suite light, set in Settings > Appearance as Theme (System, Light, Dark) and Accent (8 swatches, Gold default). Wallpaper colours and the avatar are gone. Values are in `Theme.kt` and `AccentColor.kt`, checked in `ThemeContrastTest`.
+- **Migration.** The old Adwaita and OLED choices both become Dark (key `theme`, stored by name); an unknown accent falls back to Gold. Settings follow the suite settings standard (section cards, Server screen that tests before saving, About with the update row).
 - **Editor.** One rich WYSIWYG mode over the unchanged Markdown string (`RichText`, `RichStyle`); tables are view-only there and shown as a text grid. "Edit as Markdown" (menu) and "Open notes in Markdown" (setting) switch to the raw view.
 - **Search** is one box: words and meaning run together and are merged on the client, exact titles first.

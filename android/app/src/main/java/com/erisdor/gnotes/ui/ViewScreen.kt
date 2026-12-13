@@ -406,7 +406,7 @@ fun ViewScreen(container: AppContainer, id: String) {
     if (deleting) AlertDialog(
         onDismissRequest = { deleting = false }, title = { Text("Delete “$name”?") },
         text = { Text("The view goes away. The notes it lists stay where they are.") },
-        confirmButton = { TextButton(onClick = { deleting = false; scope.launch { try { repo.delete(id); nav.back() } catch (e: GnotesException) { fail(e) } } }) { Text("Delete view", color = c.destructive) } },
-        dismissButton = { TextButton(onClick = { deleting = false }) { Text("Cancel") } },
+        confirmButton = { GTextButton(onClick = { deleting = false; scope.launch { try { repo.delete(id); nav.back() } catch (e: GnotesException) { fail(e) } } }) { Text("Delete view", color = c.destructive) } },
+        dismissButton = { GTextButton(onClick = { deleting = false }, tone = Tone.Quiet) { Text("Cancel") } },
     )
 }

@@ -1,6 +1,12 @@
 package com.erisdor.gnotes.ui
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.unit.dp
+import com.erisdor.gnotes.R
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -17,123 +23,155 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 
 /**
- * The gnotes colour roles (docs/design/DESIGN-SYSTEM.md 2.1). Every value comes from the generated [GnotesTokens];
- * nothing here or in a screen types a colour. Roles Material has a slot for are also on the scheme (table 3.3).
+ * The gnotes colour roles, on the suite's surface ladder (justin-design-system). Roles are named as before so screens did not
+ * change; the values now come from [Palette] (dark or light) and the chosen accent. This file and AccentColor.kt are the only
+ * places a colour literal may live (a test fails on one anywhere else).
  */
 data class GnotesColors(
     val windowBg: Color, val viewBg: Color, val sidebarBg: Color, val headerbarBg: Color, val dialogBg: Color, val popoverBg: Color, val cardBg: Color,
     val fg: Color, val dimFg: Color, val border: Color, val hover: Color, val active: Color, val buttonBg: Color, val entryBg: Color, val scrim: Color,
-    /** Blue as text or icon. */
+    /** The accent as text, an icon, a bar or a ring on the ground (`accent-text`). */
     val accent: Color,
-    /** Blue as a fill, under [accentFg]. */
+    /** The accent as a fill, under [accentFg]. */
     val accentBg: Color, val accentFg: Color, val accentSoft: Color,
-    val destructive: Color, val destructiveBg: Color, val success: Color, val warning: Color,
+    val destructive: Color, val destructiveBg: Color, val onDestructive: Color, val success: Color, val warning: Color,
     /** The shared badge and nothing else. */
     val shared: Color,
     val highlightBg: Color, val highlightFg: Color, val toastBg: Color, val toastFg: Color, val toastAction: Color, val codeBg: Color,
-    /** The plate under a row, the compose bar and a menu: one step above the page. */
-    val raised: Color = cardBg,
+    /** The plate under a compose bar, a field and a menu: one step above the page. */
+    val raised: Color,
     /** A 1 dp line: the tab bar's top edge and an outline. */
-    val hairline: Color = border,
+    val hairline: Color,
     /** Third text grey, under [dimFg]: values, captions, placeholders. */
-    val mutedFg: Color = dimFg,
+    val mutedFg: Color,
+    /** Tracks, switches that are off, chips at rest. */
+    val track: Color,
+    val dark: Boolean,
 )
 
-/** The two themes (Justin, 2026-12-10). Both dark, both libadwaita blue; only the surfaces change. */
-enum class AppTheme(val label: String) { Adwaita("Adwaita"), Oled("OLED");
-    companion object { fun of(name: String?) = entries.firstOrNull { it.name == name } ?: Adwaita }
+/** One theme's neutral and status values as ARGB ints, so JVM tests can pin them. */
+data class Palette(
+    val background: Int, val surface: Int, val raised: Int, val hairline: Int, val track: Int,
+    val text: Int, val textSecondary: Int, val textMuted: Int,
+    val error: Int, val success: Int, val warning: Int, val info: Int,
+    val scrim: Int, val destructive: Int, val onDestructive: Int,
+) {
+    companion object {
+        val DARK = Palette(
+            background = 0xFF000000.toInt(), surface = 0xFF0E0E0E.toInt(), raised = 0xFF141414.toInt(),
+            hairline = 0xFF1A1A1A.toInt(), track = 0xFF262626.toInt(),
+            text = 0xFFF2F2F2.toInt(), textSecondary = 0xFFA6A6A6.toInt(), textMuted = 0xFF8C8C8C.toInt(),
+            error = 0xFFCF6679.toInt(), success = 0xFF22C55E.toInt(), warning = 0xFFF59E0B.toInt(), info = 0xFF3B82F6.toInt(),
+            scrim = 0x99000000.toInt(), destructive = 0xFFB3261E.toInt(), onDestructive = 0xFFFFFFFF.toInt(),
+        )
+        val LIGHT = Palette(
+            background = 0xFFF1F1EE.toInt(), surface = 0xFFF9F9F7.toInt(), raised = 0xFFFFFFFF.toInt(),
+            hairline = 0xFFE4E4E0.toInt(), track = 0xFFD6D6D1.toInt(),
+            text = 0xFF161616.toInt(), textSecondary = 0xFF575757.toInt(), textMuted = 0xFF696969.toInt(),
+            error = 0xFFB3261E.toInt(), success = 0xFF157A3C.toInt(), warning = 0xFFA3530A.toInt(), info = 0xFF1F5FCC.toInt(),
+            scrim = 0x66000000.toInt(), destructive = 0xFFB3261E.toInt(), onDestructive = 0xFFFFFFFF.toInt(),
+        )
+        fun of(dark: Boolean) = if (dark) DARK else LIGHT
+    }
 }
 
-internal val ADWAITA_ACCENT_TEXT = Color(0xFF78AEED)
+/** accent-muted: the accent at 16 percent in dark, 20 in light (the wash behind a selected row). */
+internal fun accentMutedAlpha(dark: Boolean) = if (dark) 0.16f else 0.20f
 
-/**
- * Adwaita: the libadwaita 1.6+ dark palette (window #222226, view #1d1d20, header bar #2e2e32, dialogs and popovers #36363a,
- * accent text #78aeed on dark, accent fill #3584e4 under white; named-colors.scss of libadwaita 1.6, which `tokens.json`
- * already carries for the surfaces). Only the accent text differs from the shared dark tokens (they hold GNOME 46's #81d0ff).
- */
-private val Adwaita = GnotesTokens.Dark.run {
-    GnotesColors(
-        windowBg, viewBg, sidebarBg, headerbarBg, dialogBg, popoverBg, Color(0xFF313137), fg, dimFg, border, hover, active, buttonBg, entryBg, scrim,
-        ADWAITA_ACCENT_TEXT, accentBg, accentFg, accentSoft, destructive, destructiveBg, success, warning, shared, highlightBg, highlightFg, toastBg, toastFg, toastAction, codeBg,
-        raised = Color(0xFF313137), hairline = Color(0xFF3A3A3F), mutedFg = Color(0xA6FFFFFF),
+/** The colour roles for a theme and an accent. Pure: nothing here reads the phone. */
+fun gnotesColors(dark: Boolean, accent: Int = AccentColor.DEFAULT): GnotesColors {
+    val p = Palette.of(dark)
+    fun c(v: Int) = Color(v)
+    val acc = c(accent)
+    val onAcc = c(AccentColor.onAccent(accent))
+    val text = c(p.text)
+    return GnotesColors(
+        windowBg = c(p.background), viewBg = c(p.background), sidebarBg = c(p.surface), headerbarBg = c(p.background),
+        dialogBg = c(p.raised), popoverBg = c(p.raised), cardBg = c(p.surface),
+        fg = text, dimFg = c(p.textSecondary), border = c(p.hairline), hover = text.copy(alpha = 0.06f), active = text.copy(alpha = 0.12f),
+        buttonBg = c(p.track), entryBg = c(p.raised), scrim = c(p.scrim),
+        accent = c(AccentColor.textFor(accent, dark)), accentBg = acc, accentFg = onAcc, accentSoft = acc.copy(alpha = accentMutedAlpha(dark)),
+        destructive = c(p.error), destructiveBg = c(p.destructive), onDestructive = c(p.onDestructive), success = c(p.success), warning = c(p.warning),
+        shared = c(p.info),
+        highlightBg = acc.copy(alpha = 0.35f), highlightFg = text,
+        toastBg = if (dark) c(p.track) else c(p.text), toastFg = if (dark) c(p.text) else c(p.background), toastAction = if (dark) c(AccentColor.textFor(accent, true)) else acc,
+        codeBg = c(p.raised), raised = c(p.raised), hairline = c(p.hairline), mutedFg = c(p.textMuted), track = c(p.track), dark = dark,
     )
 }
 
-/** OLED: pure black with the design system's dark neutrals (surface #0e0e0e, raised #141414, hairline #1a1a1a, track #262626, text #f2f2f2 / #a6a6a6 / #8c8c8c). */
-private val Oled = GnotesTokens.Dark.run {
-    GnotesColors(
-        windowBg = Color.Black, viewBg = Color.Black, sidebarBg = Color(0xFF0E0E0E), headerbarBg = Color.Black, dialogBg = Color(0xFF1C1C1E), popoverBg = Color(0xFF1C1C1E),
-        cardBg = Color(0xFF141414), fg = Color(0xFFF2F2F2), dimFg = Color(0xFFA6A6A6), border = Color(0xFF262626), hover = hover, active = active,
-        buttonBg = Color(0xFF141414), entryBg = Color(0xFF141414), scrim = scrim,
-        accent = ADWAITA_ACCENT_TEXT, accentBg = accentBg, accentFg = accentFg, accentSoft = accentSoft, destructive = Color(0xFFCF6679), destructiveBg = destructiveBg,
-        success = success, warning = warning, shared = shared, highlightBg = highlightBg, highlightFg = highlightFg, toastBg = Color(0xFF1F1F1F), toastFg = Color(0xFFF2F2F2),
-        toastAction = toastAction, codeBg = Color(0xFF141414),
-        raised = Color(0xFF141414), hairline = Color(0xFF1A1A1A), mutedFg = Color(0xFF8C8C8C),
-    )
-}
-
-val LocalGnotes = staticCompositionLocalOf { Adwaita }
+val LocalGnotes = staticCompositionLocalOf { gnotesColors(true) }
 
 object Gnotes {
     val colors: GnotesColors @Composable get() = LocalGnotes.current
 }
 
-/** Every Material slot, from table 3.3, so nothing falls back to Material's purple. */
+/** Every Material slot, so nothing falls back to Material's purple. */
 internal fun schemeOf(c: GnotesColors) = ColorScheme(
     primary = c.accentBg, onPrimary = c.accentFg, primaryContainer = c.accentSoft, onPrimaryContainer = c.accent, inversePrimary = c.toastAction,
-    secondary = c.accentBg, onSecondary = c.accentFg, secondaryContainer = c.buttonBg, onSecondaryContainer = c.fg,
+    secondary = c.fg, onSecondary = c.windowBg, secondaryContainer = c.track, onSecondaryContainer = c.fg,
     tertiary = c.accent, onTertiary = c.accentFg, tertiaryContainer = c.accentSoft, onTertiaryContainer = c.accent,
-    background = c.windowBg, onBackground = c.fg, surface = c.viewBg, onSurface = c.fg, surfaceVariant = c.entryBg, onSurfaceVariant = c.dimFg,
+    background = c.windowBg, onBackground = c.fg, surface = c.viewBg, onSurface = c.fg, surfaceVariant = c.raised, onSurfaceVariant = c.dimFg,
     surfaceTint = Color.Transparent, inverseSurface = c.toastBg, inverseOnSurface = c.toastFg,
-    error = c.destructive, onError = c.viewBg, errorContainer = c.destructiveBg, onErrorContainer = Color.White,
-    outline = c.border, outlineVariant = c.border, scrim = c.scrim,
-    surfaceBright = c.viewBg, surfaceDim = c.windowBg, surfaceContainerLowest = c.viewBg, surfaceContainerLow = c.dialogBg,
-    surfaceContainer = c.headerbarBg, surfaceContainerHigh = c.popoverBg, surfaceContainerHighest = c.popoverBg,
+    error = c.destructive, onError = c.windowBg, errorContainer = c.destructiveBg, onErrorContainer = c.onDestructive,
+    outline = c.hairline, outlineVariant = c.hairline, scrim = c.scrim,
+    surfaceBright = c.raised, surfaceDim = c.windowBg, surfaceContainerLowest = c.windowBg, surfaceContainerLow = c.sidebarBg,
+    surfaceContainer = c.sidebarBg, surfaceContainerHigh = c.raised, surfaceContainerHighest = c.track,
 )
 
-private fun style(size: TextUnit, line: TextUnit, weight: Int) = TextStyle(fontSize = size, lineHeight = line, fontWeight = FontWeight(weight))
+/** Inter, bundled (SIL OFL 1.1), 400 / 500 / 600 / 700. */
+val Inter = FontFamily(
+    Font(R.font.inter_regular, FontWeight.Normal), Font(R.font.inter_medium, FontWeight.Medium),
+    Font(R.font.inter_semibold, FontWeight.SemiBold), Font(R.font.inter_bold, FontWeight.Bold),
+)
+
+private fun style(size: TextUnit, line: TextUnit, weight: Int) = TextStyle(fontFamily = Inter, fontSize = size, lineHeight = line, fontWeight = FontWeight(weight))
 
 private val Type = GnotesTokens.Text.run {
     Typography(
-        bodySmall = style(xs, xsLine, 400), labelSmall = style(xs, xsLine, 600), labelMedium = style(xs, xsLine, 600),
+        bodySmall = style(sm, smLine, 400), labelSmall = style(xs, xsLine, 600), labelMedium = style(xs, xsLine, 500),
         bodyMedium = style(sm, smLine, 400), bodyLarge = style(md, mdLine, 400),
-        titleSmall = style(sm, smLine, 700), titleMedium = style(md, mdLine, 600), labelLarge = style(md, mdLine, 600),
+        titleSmall = style(sm, smLine, 600), titleMedium = style(md, mdLine, 600), labelLarge = style(md, mdLine, 500),
         titleLarge = style(lg, lgLine, 700), headlineSmall = style(xl, xlLine, 700), headlineMedium = style(xl, xlLine, 700),
-        headlineLarge = style(display, displayLine, 800), displaySmall = style(display, displayLine, 800),
-        displayMedium = style(display, displayLine, 800), displayLarge = style(display, displayLine, 800),
+        headlineLarge = style(display, displayLine, 700), displaySmall = style(display, displayLine, 700),
+        displayMedium = style(display, displayLine, 700), displayLarge = style(display, displayLine, 700),
     )
 }
 
-private val AdwShapes = GnotesTokens.Radius.run {
-    Shapes(extraSmall = RoundedCornerShape(sm), small = RoundedCornerShape(base), medium = RoundedCornerShape(md), large = RoundedCornerShape(lg), extraLarge = RoundedCornerShape(lg))
-}
+private val SuiteShapes = Shapes(
+    extraSmall = RoundedCornerShape(6.dp), small = RoundedCornerShape(8.dp), medium = RoundedCornerShape(10.dp),
+    large = RoundedCornerShape(12.dp), extraLarge = RoundedCornerShape(16.dp),
+)
+
+/** True while the dark colours are on screen; the system bars follow it. */
+val LocalIsDark = staticCompositionLocalOf { true }
 
 @Composable
-fun GnotesTheme(theme: AppTheme = AppTheme.Adwaita, content: @Composable () -> Unit) {
-    val c = if (theme == AppTheme.Oled) Oled else Adwaita
-    CompositionLocalProvider(LocalGnotes provides c) {
-        MaterialTheme(colorScheme = schemeOf(c), typography = Type, shapes = AdwShapes, content = content)
+fun GnotesTheme(mode: ThemeMode = ThemeMode.Dark, accent: Int = AccentColor.DEFAULT, content: @Composable () -> Unit) {
+    val dark = when (mode) { ThemeMode.Dark -> true; ThemeMode.Light -> false; ThemeMode.System -> isSystemInDarkTheme() }
+    val c = remember(dark, accent) { gnotesColors(dark, accent) }
+    CompositionLocalProvider(LocalGnotes provides c, LocalIsDark provides dark, LocalContentColor provides c.fg) {
+        MaterialTheme(colorScheme = schemeOf(c), typography = Type, shapes = SuiteShapes, content = content)
     }
 }
 
-internal fun themeColors(theme: AppTheme) = if (theme == AppTheme.Oled) Oled else Adwaita
+internal fun themeColors(dark: Boolean, accent: Int = AccentColor.DEFAULT) = gnotesColors(dark, accent)
 
 /** How a note's text is set, for the reading view and the editor alike (6.3). */
 object MdType {
     private val T = GnotesTokens.Text
     private val M = GnotesTokens.Markdown
     private val centred = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
-    val body = TextStyle(fontSize = T.lg, lineHeight = T.lg * M.lineHeight, lineHeightStyle = centred)
+    val body = TextStyle(fontFamily = Inter, fontSize = T.lg, lineHeight = T.lg * M.lineHeight, lineHeightStyle = centred)
 
     fun heading(level: Int): TextStyle {
         val (scale, weight) = when (level) { 1 -> M.h1Scale to M.h1Weight; 2 -> M.h2Scale to M.h2Weight; else -> M.h3Scale to M.h3Weight }
-        return TextStyle(fontSize = T.lg * scale, lineHeight = T.lg * scale * 1.25f, fontWeight = FontWeight(weight), lineHeightStyle = centred)
+        return TextStyle(fontFamily = Inter, fontSize = T.lg * scale, lineHeight = T.lg * scale * 1.25f, fontWeight = FontWeight(weight), lineHeightStyle = centred)
     }
     val code = TextStyle(fontFamily = FontFamily.Monospace, fontSize = T.lg * M.codeScale, lineHeight = T.lg * M.codeScale * 1.6f)
     /** Inline code is a little larger than a block's. */
     val inlineCode = T.lg * 0.92f
     /** A table's cells, and the small pills for dates. */
-    val cell = TextStyle(fontSize = T.md, lineHeight = T.mdLine)
+    val cell = TextStyle(fontFamily = Inter, fontSize = T.md, lineHeight = T.mdLine)
     val pill = T.xs
     val bold = FontWeight(700)
 }

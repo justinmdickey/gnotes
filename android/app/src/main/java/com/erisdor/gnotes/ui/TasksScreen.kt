@@ -105,7 +105,7 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
                     }
                     if (board.done.isNotEmpty()) {
                         item(key = "done") {
-                            TextButton(onClick = { showDone = !showDone }, Modifier.padding(horizontal = GnotesTokens.Space.md, vertical = GnotesTokens.Space.md)) {
+                            GTextButton(onClick = { showDone = !showDone }, Modifier.padding(horizontal = GnotesTokens.Space.md, vertical = GnotesTokens.Space.md)) {
                                 Text(if (showDone) "Hide done" else "Show ${board.done.size} done", color = Gnotes.colors.accent)
                             }
                         }
@@ -211,7 +211,7 @@ internal fun AddTaskSheet(onDismiss: () -> Unit, onAdd: (String, String?, String
             }
             Text("Goes to your Inbox note.", color = Gnotes.colors.dimFg, style = MaterialTheme.typography.bodyMedium)
             Row(Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(GnotesTokens.Space.md)) {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                GTextButton(onClick = onDismiss, tone = Tone.Quiet) { Text("Cancel") }
                 Button(onClick = { onAdd(text.trim(), date?.toString(), time?.let { "%02d:%02d".format(it.hour, it.minute) }, repeat); onDismiss() }, enabled = text.isNotBlank()) { Text("Add") }
             }
         }
@@ -220,16 +220,16 @@ internal fun AddTaskSheet(onDismiss: () -> Unit, onAdd: (String, String?, String
         val s = rememberDatePickerState()
         DatePickerDialog(
             onDismissRequest = { pickDate = false },
-            confirmButton = { TextButton(onClick = { s.selectedDateMillis?.let { date = Instant.ofEpochMilli(it).atOffset(ZoneOffset.UTC).toLocalDate(); due = "pick" }; pickDate = false }) { Text("Set") } },
-            dismissButton = { TextButton(onClick = { pickDate = false }) { Text("Cancel") } },
+            confirmButton = { GTextButton(onClick = { s.selectedDateMillis?.let { date = Instant.ofEpochMilli(it).atOffset(ZoneOffset.UTC).toLocalDate(); due = "pick" }; pickDate = false }) { Text("Set") } },
+            dismissButton = { GTextButton(onClick = { pickDate = false }, tone = Tone.Quiet) { Text("Cancel") } },
         ) { DatePicker(s) }
     }
     if (pickTime) {
         val s = rememberTimePickerState(is24Hour = is24)
         AlertDialog(
             onDismissRequest = { pickTime = false },
-            confirmButton = { TextButton(onClick = { time = LocalTime.of(s.hour, s.minute); remind = "at"; if (date == null) { date = today; due = "today" }; pickTime = false }) { Text("Set") } },
-            dismissButton = { TextButton(onClick = { pickTime = false }) { Text("Cancel") } },
+            confirmButton = { GTextButton(onClick = { time = LocalTime.of(s.hour, s.minute); remind = "at"; if (date == null) { date = today; due = "today" }; pickTime = false }) { Text("Set") } },
+            dismissButton = { GTextButton(onClick = { pickTime = false }, tone = Tone.Quiet) { Text("Cancel") } },
             text = { TimePicker(s) },
         )
     }

@@ -200,8 +200,8 @@ internal fun LinkPopup(ed: BlockEditor, links: MdLinkHandler) {
     Popup(popupPositionProvider = pos, onDismissRequest = { ed.linkPop = null }) {
         Surface(shape = RoundedCornerShape(12.dp), shadowElevation = 6.dp, color = Gnotes.colors.cardBg) {
             Row {
-                TextButton(onClick = { ed.linkPop = null; links.open(lp.kind, lp.target) }) { Text("Open") }
-                if (lp.editable) TextButton(onClick = { ed.linkPop = null; ed.linkRequest = true }) { Text("Edit") }
+                GTextButton(onClick = { ed.linkPop = null; links.open(lp.kind, lp.target) }) { Text("Open") }
+                if (lp.editable) GTextButton(onClick = { ed.linkPop = null; ed.linkRequest = true }) { Text("Edit") }
             }
         }
     }

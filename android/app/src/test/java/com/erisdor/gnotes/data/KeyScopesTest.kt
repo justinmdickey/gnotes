@@ -1,6 +1,6 @@
 package com.erisdor.gnotes.data
 
-import com.erisdor.gnotes.ui.KeyScopes
+import com.erisdor.gnotes.ui.settings.KeyScopes
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

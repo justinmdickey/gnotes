@@ -1,5 +1,6 @@
 package com.erisdor.gnotes.ui
 
+import com.erisdor.gnotes.ui.settings.SettingsScreen
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -224,11 +225,11 @@ private fun TabBar(tabs: List<Tab>, active: Tab?, onTab: (Tab) -> Unit, onNew: (
     }
 }
 
-/** The New note button: a blue rounded plate with a white plus, the web's centre tab. */
+/** The New note button: an accent pill with an on-accent plus, the web's centre tab. */
 @Composable
 private fun NewNoteButton(onClick: () -> Unit) {
     Box(
-        Modifier.size(width = 56.dp, height = 40.dp).clip(RoundedCornerShape(12.dp)).background(Gnotes.colors.accentBg)
+        Modifier.size(width = 56.dp, height = 34.dp).clip(RoundedCornerShape(50)).background(Gnotes.colors.accentBg)
             .clickable(onClickLabel = "New note", role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
         Alignment.Center,
     ) { GIconView("plus", tint = Gnotes.colors.accentFg, size = 26, desc = "New note") }

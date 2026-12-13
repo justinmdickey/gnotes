@@ -54,8 +54,8 @@ fun NameDialog(title: String, initial: String = "", confirm: String = "Create", 
     AlertDialog(
         onDismissRequest = onDismiss, title = { Text(title) },
         text = { OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name") }) },
-        confirmButton = { TextButton(onClick = { onOk(name.trim()) }, enabled = name.isNotBlank()) { Text(confirm) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        confirmButton = { GTextButton(onClick = { onOk(name.trim()) }, enabled = name.isNotBlank()) { Text(confirm) } },
+        dismissButton = { GTextButton(onClick = onDismiss, tone = Tone.Quiet) { Text("Cancel") } },
     )
 }
 

@@ -30,17 +30,19 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.erisdor.gnotes.MainActivity
 import com.erisdor.gnotes.data.LaunchActions
+import com.erisdor.gnotes.ui.isDark
 
 /** Two big buttons on the home screen: a new note, and today's note. Needs no data, so it never shows stale words. */
 class GnotesWidget : GlanceAppWidget() {
-    private val T = com.erisdor.gnotes.ui.GnotesTokens.Light
-
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val prefs = com.erisdor.gnotes.ui.UiPrefs(context)
+        val night = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val T = com.erisdor.gnotes.ui.gnotesColors(prefs.theme.value.isDark(night), prefs.accent.value)
         provideContent {
             Row(GlanceModifier.fillMaxSize().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(context, "New note", LaunchActions.NEW_NOTE, T.accentBg, T.accentFg, GlanceModifier.defaultWeight())
                 Spacer(GlanceModifier.width(6.dp))
-                Button(context, "Today", LaunchActions.TODAY, T.popoverBg, T.accent, GlanceModifier.defaultWeight())
+                Button(context, "Today", LaunchActions.TODAY, T.raised, T.fg, GlanceModifier.defaultWeight())
             }
         }
     }
@@ -49,7 +51,7 @@ class GnotesWidget : GlanceAppWidget() {
     private fun Button(context: Context, label: String, action: String, bg: Color, fg: Color, modifier: GlanceModifier) {
         val intent = Intent(context, MainActivity::class.java).setAction(action)
         Box(
-            modifier.fillMaxWidth().height(48.dp).cornerRadius(com.erisdor.gnotes.ui.GnotesTokens.Radius.lg).background(ColorProvider(bg)).clickable(actionStartActivity(intent)),
+            modifier.height(48.dp).cornerRadius(com.erisdor.gnotes.ui.GnotesTokens.Radius.lg).background(ColorProvider(bg)).clickable(actionStartActivity(intent)),
             contentAlignment = Alignment.Center,
         ) { Text(label, style = TextStyle(color = ColorProvider(fg), fontSize = 15.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)) }
     }

@@ -102,7 +102,7 @@ fun HistorySheet(container: AppContainer, noteId: String, canRestore: Boolean, o
                     Text(o.second.ifBlank { "(empty)" }, Modifier.verticalScroll(rememberScrollState()).padding(12.dp), style = MaterialTheme.typography.bodyMedium)
                 }
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
-                    TextButton(onClick = { open = null }) { Text("Back") }
+                    GTextButton(onClick = { open = null }, tone = Tone.Quiet) { Text("Back") }
                     if (canRestore) Button(onClick = {
                         scope.launch {
                             try { container.tree.change { api, s -> api.restoreVersion(s, noteId, o.first.id) }; onRestored(); toast.show("Restored that version", null, null); onDismiss() } catch (e: GnotesException) { fail(e) }

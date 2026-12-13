@@ -9,7 +9,7 @@ import com.erisdor.gnotes.update.UpdateManager
 import com.erisdor.gnotes.update.UpdateState
 
 /**
- * The one menu at the top right of a tab: [extra] items for the place, then Settings, Check for updates and Sign out. It replaces the
+ * The one menu at the top right of a tab: [extra] items for the place, then Settings and Sign out. It replaces the
  * avatar menu (the redesign has no avatar in any header). [extra] gets a function that closes the menu.
  */
 @Composable
@@ -19,25 +19,18 @@ fun AccountMenu(
 ) {
     var menu by remember { mutableStateOf(false) }
     var confirmOut by remember { mutableStateOf(false) }
-    var showUpdates by remember { mutableStateOf(false) }
-    val updateState by updates.state.collectAsState()
     Box {
         HeaderIcon("more", "More") { menu = true }
         GMenu(expanded = menu, onDismissRequest = { menu = false }) {
             extra { menu = false }
             DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onSettings() })
-            DropdownMenuItem(
-                text = { Text(if (updateState is UpdateState.Available) "Update available" else "Check for updates") },
-                onClick = { menu = false; showUpdates = true; updates.checkNow() },
-            )
             DropdownMenuItem(text = { Text("Sign out") }, onClick = { menu = false; confirmOut = true })
         }
     }
     if (confirmOut) androidx.compose.material3.AlertDialog(
         onDismissRequest = { confirmOut = false }, title = { Text("Sign out?") },
         text = { Text("You will need your server address and password to sign in again.") },
-        confirmButton = { androidx.compose.material3.TextButton(onClick = { confirmOut = false; onSignOut() }) { Text("Sign out", color = Gnotes.colors.destructive) } },
-        dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmOut = false }) { Text("Cancel") } },
+        confirmButton = { GTextButton(onClick = { confirmOut = false; onSignOut() }) { Text("Sign out", color = Gnotes.colors.destructive) } },
+        dismissButton = { GTextButton(onClick = { confirmOut = false }, tone = Tone.Quiet) { Text("Cancel") } },
     )
-    if (showUpdates) UpdateDialog(updates, onDismiss = { showUpdates = false })
 }

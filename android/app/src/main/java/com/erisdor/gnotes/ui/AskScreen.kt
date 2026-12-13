@@ -142,7 +142,7 @@ private fun ActionCard(a: AskAction, openNote: (String) -> Unit, undo: (AskActio
                 Text(a.title.ifBlank { "New note" }, style = MaterialTheme.typography.labelLarge)
                 if (a.text.isNotBlank()) Text(a.text, style = MaterialTheme.typography.bodySmall, color = Gnotes.colors.dimFg, maxLines = 2)
             }
-            TextButton(onClick = { undo(a) }) { Text("Undo", color = Gnotes.colors.accent) }
+            GTextButton(onClick = { undo(a) }) { Text("Undo", color = Gnotes.colors.accent) }
         }
     }
 }

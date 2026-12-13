@@ -24,9 +24,11 @@ import androidx.compose.runtime.getValue
 import android.content.Intent
 import android.net.Uri
 import androidx.core.content.IntentCompat
+import androidx.glance.appwidget.updateAll
 import com.erisdor.gnotes.data.LaunchActions
 import com.erisdor.gnotes.ui.GnotesRoot
 import com.erisdor.gnotes.ui.GnotesTheme
+import com.erisdor.gnotes.ui.isDark
 
 class MainActivity : ComponentActivity() {
     private val askLocalNetwork = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -56,9 +58,14 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge(statusBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT), navigationBarStyle = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
-        super.onCreate(savedInstanceState)
         val container = (application as App).container
+        // Before anything draws: the window and the bar icons already follow the stored theme, so Light never flashes black (or Dark white).
+        val night = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val startDark = container.ui.theme.value.isDark(night)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(getColor(if (startDark) R.color.window_bg_dark else R.color.window_bg_light)))
+        val bars = if (startDark) androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+        super.onCreate(savedInstanceState)
         if (savedInstanceState == null) take(intent)
         // Android 17 only lets an app reach a LAN server once this is granted; older versions don't know the permission.
         if (Build.VERSION.SDK_INT >= 37 &&
@@ -66,7 +73,17 @@ class MainActivity : ComponentActivity() {
         ) askLocalNetwork.launch("android.permission.ACCESS_LOCAL_NETWORK")
         setContent {
             val theme by container.ui.theme.collectAsState()
-            GnotesTheme(theme) {
+            val accent by container.ui.accent.collectAsState()
+            androidx.compose.runtime.LaunchedEffect(theme, accent) { com.erisdor.gnotes.widget.GnotesWidget().updateAll(this@MainActivity) }
+            GnotesTheme(theme, accent) {
+                // The system bars' icons follow the app's theme, not the phone's (Light on a dark phone, Dark on a light one).
+                val dark = com.erisdor.gnotes.ui.LocalIsDark.current
+                androidx.compose.runtime.SideEffect {
+                    enableEdgeToEdge(
+                        statusBarStyle = if (dark) androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+                        navigationBarStyle = if (dark) androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT),
+                    )
+                }
                 // One root background and ONE safeDrawing padding; nothing below adds insets of its own.
                 val tint = androidx.compose.runtime.remember { com.erisdor.gnotes.ui.BarTint() }
                 val density = androidx.compose.ui.platform.LocalDensity.current

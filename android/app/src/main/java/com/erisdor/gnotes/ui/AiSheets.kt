@@ -51,7 +51,7 @@ fun SummarySheet(container: AppContainer, noteId: String, onDismiss: () -> Unit)
             }
             if (!busy && loaded) Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
                 if (sum?.stale == true) Text("The note has changed since.", color = Gnotes.colors.dimFg, modifier = Modifier.weight(1f).align(Alignment.CenterVertically))
-                TextButton(onClick = ::make) { Text(if (sum?.stale == true) "Update" else "Summarize again") }
+                GTextButton(onClick = ::make) { Text(if (sum?.stale == true) "Update" else "Summarize again") }
             }
         }
     }
@@ -100,7 +100,7 @@ fun AiNoteSheet(container: AppContainer, noteId: String, kind: AiKind, text: Str
                         MarkdownText(r, Modifier.verticalScroll(rememberScrollState()).padding(14.dp))
                     }
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = onDismiss) { Text("Discard") }
+                        GTextButton(onClick = onDismiss, tone = Tone.Quiet) { Text("Discard") }
                         Button(onClick = { apply(r); onDismiss() }) { Text("Apply") }
                     }
                 }
@@ -110,7 +110,7 @@ fun AiNoteSheet(container: AppContainer, noteId: String, kind: AiKind, text: Str
                         label = { Text(if (kind == AiKind.Edit) "What should change?" else "What should it write here?") },
                     )
                     Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = onDismiss) { Text("Cancel") }
+                        GTextButton(onClick = onDismiss, tone = Tone.Quiet) { Text("Cancel") }
                         Button(onClick = ::run, enabled = instruction.isNotBlank()) { Text(if (kind == AiKind.Edit) "Edit" else "Write") }
                     }
                 }
