@@ -152,7 +152,7 @@ fn tools_for(access: ScribeAccess) -> Value {
                         "type": "object",
                         "properties": {
                             "name": { "type": "string" },
-                            "kind": { "type": "string", "enum": ["text", "number", "date", "choice", "rating", "link"] },
+                            "kind": { "type": "string", "enum": ["text", "number", "date", "choice", "rating", "link", "daterange"] },
                             "options": { "type": "array", "items": { "type": "string" }, "description": "For a choice: its labels" },
                             "unit": { "type": "string", "description": "For a number, like min or $" },
                             "unit_before": { "type": "boolean" },
@@ -283,7 +283,7 @@ fn tools_for(access: ScribeAccess) -> Value {
             ),
             tool(
                 "set_note_props",
-                "Set a note's type and property values. `note` is the note's id. `type` is a type's name or id (null removes it). `properties` maps property names to values; null clears one. A choice takes its label, a rating 0-5, a date YYYY-MM-DD, a link a note id.",
+                "Set a note's type and property values. `note` is the note's id. `type` is a type's name or id (null removes it). `properties` maps property names to values; null clears one. A choice takes its label, a rating 0-5, a date YYYY-MM-DD, a daterange `{start, end}` as dates, either can be null, a link a note id.",
                 json!({
                     "type": "object",
                     "properties": { "note": { "type": "string" }, "type": { "type": ["string", "null"] }, "properties": { "type": "object" } },
