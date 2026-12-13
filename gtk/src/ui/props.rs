@@ -35,7 +35,7 @@ pub fn type_icon(name: &str) -> &'static str {
 fn kind_icon(kind: &str) -> &'static str {
     match kind {
         "number" => "accessories-calculator-symbolic",
-        "date" => "x-office-calendar-symbolic",
+        "date" | "daterange" => "x-office-calendar-symbolic",
         "choice" => "object-select-symbolic",
         "rating" => "starred-symbolic",
         "link" => "insert-link-symbolic",
@@ -43,8 +43,8 @@ fn kind_icon(kind: &str) -> &'static str {
     }
 }
 
-pub const KINDS: [(&str, &str); 6] =
-    [("text", "Text"), ("number", "Number"), ("date", "Date"), ("choice", "Choice"), ("rating", "Rating"), ("link", "Link to a note")];
+pub const KINDS: [(&str, &str); 7] =
+    [("text", "Text"), ("number", "Number"), ("date", "Date"), ("daterange", "Date range"), ("choice", "Choice"), ("rating", "Rating"), ("link", "Link to a note")];
 
 /// "25", "1,250", "2.5": whole numbers without decimals, others to at most two, with thousands separators.
 pub fn format_number(n: f64) -> String {
@@ -81,6 +81,56 @@ pub fn show_date(iso: &str) -> String {
     match MONTHS.get(m.wrapping_sub(1)) {
         Some(name) => format!("{name} {d}, {y}"),
         None => iso.to_owned(),
+    }
+}
+
+/// A day as "Dec 3", with the year when it isn't `this_year`.
+fn short_day(iso: &str, this_year: i32) -> String {
+    let full = show_date(iso);
+    match iso.split('-').next().and_then(|y| y.parse::<i32>().ok()) {
+        Some(y) if y == this_year => full.rsplit_once(", ").map_or(full.clone(), |(a, _)| a.to_owned()),
+        _ => full,
+    }
+}
+
+/// "Dec 3 \u{2192} Dec 12", "Started Dec 3" (still going), "Finished Dec 12"; `None` when neither is set.
+pub fn range_text(start: Option<&str>, end: Option<&str>, this_year: i32) -> Option<String> {
+    match (start, end) {
+        (Some(a), Some(b)) => Some(format!("{} \u{2192} {}", short_day(a, this_year), short_day(b, this_year))),
+        (Some(a), None) => Some(format!("Started {}", short_day(a, this_year))),
+        (None, Some(b)) => Some(format!("Finished {}", short_day(b, this_year))),
+        (None, None) => None,
+    }
+}
+
+/// A date range as the doc keeps it: two strings, "" for an end left open; `None` clears it.
+pub fn range_value(start: Option<String>, end: Option<String>) -> Option<PropValue> {
+    (start.is_some() || end.is_some()).then(|| PropValue::List(vec![start.unwrap_or_default(), end.unwrap_or_default()]))
+}
+
+/// The two ends of a stored range; a list that is not two strings, or holds neither end, reads as empty.
+pub fn range_ends(v: Option<&PropValue>) -> (Option<String>, Option<String>) {
+    match v {
+        Some(PropValue::List(l)) if l.len() == 2 => (Some(l[0].clone()).filter(|s| !s.is_empty()), Some(l[1].clone()).filter(|s| !s.is_empty())),
+        _ => (None, None),
+    }
+}
+
+fn this_year() -> i32 {
+    glib::DateTime::now_local().map_or(1970, |d| d.year())
+}
+
+/// The next state of a range after the day `iso` was tapped while setting its start (`finish` false) or its
+/// finish: start then finish; a finish before the start starts over from that day. Returns the range and
+/// whether the next tap sets the finish.
+pub fn pick_day(start: Option<String>, end: Option<String>, finish: bool, iso: &str) -> (Option<String>, Option<String>, bool) {
+    if !finish {
+        let end = end.filter(|e| e.as_str() >= iso);
+        return (Some(iso.to_owned()), end, true);
+    }
+    match &start {
+        Some(a) if iso >= a.as_str() => (start, Some(iso.to_owned()), false),
+        _ => (Some(iso.to_owned()), None, true),
     }
 }
 
@@ -319,6 +369,10 @@ fn summary_chips(ty: &NoteType, shown: &Shown) -> Vec<String> {
             ("rating", PropValue::Number(n)) => "★".repeat(*n as usize),
             ("number", PropValue::Number(n)) => show_number(*n, p),
             ("date", PropValue::Text(s)) => show_date(s),
+            ("daterange", PropValue::List(_)) => {
+                let (a, b) = range_ends(Some(v));
+                range_text(a.as_deref(), b.as_deref(), this_year()).unwrap_or_default()
+            }
             ("choice", PropValue::Text(id)) => p.options.iter().flatten().find(|o| &o.id == id).map(|o| o.label.clone()).unwrap_or_default(),
             ("link", PropValue::Text(id)) => title(id),
             ("link", PropValue::List(l)) => l.iter().map(|i| title(i)).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", "),
@@ -493,6 +547,11 @@ fn row(p: &PropDef, shown: &Shown, hooks: &Hooks) -> gtk::Widget {
             };
             summary = iso.as_deref().map(show_date).unwrap_or_default();
             row.append(&date_button(iso.as_deref(), edit, move |d| set(&id, d.map(PropValue::Text))));
+        }
+        "daterange" => {
+            let (a, b) = range_ends(value);
+            summary = range_text(a.as_deref(), b.as_deref(), this_year()).unwrap_or_default();
+            row.append(&range_button(a, b, edit, move |a, b| set(&id, range_value(a, b))));
         }
         "choice" => {
             let opts = p.options.clone().unwrap_or_default();
@@ -676,6 +735,158 @@ fn date_button(iso: Option<&str>, edit: bool, commit: impl Fn(Option<String>) + 
             commit(Some(format!("{:04}-{:02}-{:02}", now.year(), now.month(), now.day_of_month())));
         });
     }
+    button.upcast()
+}
+
+/// A start and a finish, either of which can stay empty. One calendar in a popover: two toggles say which of
+/// the two the next tapped day sets (start first, then finish); each has its own clear.
+fn range_button(start: Option<String>, end: Option<String>, edit: bool, commit: impl Fn(Option<String>, Option<String>) + 'static) -> gtk::Widget {
+    let text = range_text(start.as_deref(), end.as_deref(), this_year());
+    let label = pill_label(text.as_deref().unwrap_or(""), text.is_none());
+    if !edit {
+        label.set_xalign(0.0);
+        return label.upcast();
+    }
+    let button = gtk::MenuButton::builder().child(&label).css_classes(["flat", "prop-button"]).halign(gtk::Align::Start).tooltip_text("Choose dates").build();
+    let popover = gtk::Popover::new();
+    let col = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(8).margin_top(8).margin_bottom(8).margin_start(8).margin_end(8).build();
+    let state = Rc::new(RefCell::new((start.clone(), end.clone())));
+    let finish = Rc::new(std::cell::Cell::new(start.is_some() && end.is_none()));
+    let busy = Rc::new(std::cell::Cell::new(false));
+    let commit = Rc::new(commit);
+
+    let ends = gtk::Box::builder().spacing(6).homogeneous(true).build();
+    let make = |name: &str| {
+        let b = gtk::ToggleButton::builder().css_classes(["range-end"]).build();
+        b.update_property(&[gtk::accessible::Property::Label(name)]);
+        let clear = gtk::Button::builder().icon_name("window-close-symbolic").css_classes(["flat", "circular"]).tooltip_text(format!("Clear the {}", name.to_lowercase())).build();
+        let cell = gtk::Box::builder().spacing(2).build();
+        cell.append(&b);
+        cell.append(&clear);
+        ends.append(&cell);
+        (b, clear)
+    };
+    let (b_start, x_start) = make("Start");
+    let (b_end, x_end) = make("Finish");
+    col.append(&ends);
+    let cal = gtk::Calendar::new();
+    col.append(&cal);
+
+    let seen = Rc::new(std::cell::Cell::new((0i32, 0i32)));
+    let refresh: Rc<dyn Fn()> = {
+        let (state, finish, busy, cal) = (state.clone(), finish.clone(), busy.clone(), cal.clone());
+        let (b_start, b_end, x_start, x_end) = (b_start.clone(), b_end.clone(), x_start.clone(), x_end.clone());
+        Rc::new(move || {
+            let (a, b) = state.borrow().clone();
+            let year = this_year();
+            b_start.set_label(&format!("Start  {}", a.as_deref().map_or("not set".to_owned(), |d| short_day(d, year))));
+            b_end.set_label(&format!("Finish  {}", b.as_deref().map_or("not set".to_owned(), |d| short_day(d, year))));
+            busy.set(true);
+            b_start.set_active(!finish.get());
+            b_end.set_active(finish.get());
+            busy.set(false);
+            x_start.set_sensitive(a.is_some());
+            x_end.set_sensitive(b.is_some());
+            // Days of the range in the month shown.
+            cal.clear_marks();
+            let dt = cal.date();
+            let (y, m) = (dt.year(), dt.month());
+            for d in 1..=31u32 {
+                let iso = format!("{y:04}-{m:02}-{d:02}");
+                if parse_date(&iso).is_some() && a.as_deref().is_some_and(|a| iso.as_str() >= a) && b.as_deref().is_some_and(|b| iso.as_str() <= b) {
+                    cal.mark_day(d);
+                }
+            }
+        })
+    };
+    let show = |cal: &gtk::Calendar, iso: &str| {
+        if let Some(d) = parse_date(iso) {
+            let mut it = d.split('-').filter_map(|x| x.parse::<i32>().ok());
+            if let (Some(y), Some(m), Some(day)) = (it.next(), it.next(), it.next())
+                && let Ok(dt) = glib::DateTime::from_local(y, m, day, 0, 0, 0.0)
+            {
+                cal.select_day(&dt);
+            }
+        }
+    };
+    {
+        let (state, finish, busy, cal, refresh, seen) = (state.clone(), finish.clone(), busy.clone(), cal.clone(), refresh.clone(), seen.clone());
+        cal.connect_day_selected(move |c| {
+            let dt = c.date();
+            let key = (dt.year(), dt.month());
+            if busy.get() {
+                return;
+            }
+            // Paging to another month also selects a day there; only a tap inside the month shown picks.
+            if seen.get() != key {
+                seen.set(key);
+                refresh();
+                return;
+            }
+            let iso = format!("{:04}-{:02}-{:02}", dt.year(), dt.month(), dt.day_of_month());
+            let (a, b) = state.borrow().clone();
+            let (a, b, next) = pick_day(a, b, finish.get(), &iso);
+            *state.borrow_mut() = (a, b);
+            finish.set(next);
+            refresh();
+        });
+    }
+    for (b, is_finish) in [(&b_start, false), (&b_end, true)] {
+        let (finish, busy, refresh) = (finish.clone(), busy.clone(), refresh.clone());
+        b.connect_clicked(move |_| {
+            if !busy.get() {
+                finish.set(is_finish);
+                refresh();
+            }
+        });
+    }
+    {
+        let (state, finish, refresh) = (state.clone(), finish.clone(), refresh.clone());
+        x_start.connect_clicked(move |_| {
+            state.borrow_mut().0 = None;
+            finish.set(false);
+            refresh();
+        });
+    }
+    {
+        let (state, finish, refresh) = (state.clone(), finish.clone(), refresh.clone());
+        x_end.connect_clicked(move |_| {
+            state.borrow_mut().1 = None;
+            finish.set(true);
+            refresh();
+        });
+    }
+    let buttons = gtk::Box::builder().spacing(6).homogeneous(true).build();
+    let clear = gtk::Button::with_label("Clear");
+    let done = gtk::Button::builder().label("Done").css_classes(["suggested-action"]).build();
+    buttons.append(&clear);
+    buttons.append(&done);
+    col.append(&buttons);
+    {
+        let (commit, popover) = (commit.clone(), popover.clone());
+        clear.connect_clicked(move |_| {
+            popover.popdown();
+            commit(None, None);
+        });
+    }
+    {
+        let (commit, popover, state) = (commit.clone(), popover.clone(), state.clone());
+        done.connect_clicked(move |_| {
+            popover.popdown();
+            let (a, b) = state.borrow().clone();
+            commit(a, b);
+        });
+    }
+    popover.set_child(Some(&col));
+    button.set_popover(Some(&popover));
+    if let Some(d) = start.as_deref().or(end.as_deref()) {
+        busy.set(true);
+        show(&cal, d);
+        busy.set(false);
+    }
+    let dt = cal.date();
+    seen.set((dt.year(), dt.month()));
+    refresh();
     button.upcast()
 }
 
@@ -910,5 +1121,37 @@ mod tests {
         assert_eq!(parse_date("2026-2-30"), None);
         assert_eq!(parse_date("nope"), None);
         assert_eq!(parse_date("2024-02-29").as_deref(), Some("2024-02-29"));
+    }
+
+    #[test]
+    fn a_range_reads_and_shows_either_end() {
+        assert_eq!(range_text(Some("2026-12-03"), Some("2026-12-12"), 2026).as_deref(), Some("Dec 3 \u{2192} Dec 12"));
+        assert_eq!(range_text(Some("2026-12-03"), None, 2026).as_deref(), Some("Started Dec 3"));
+        assert_eq!(range_text(None, Some("2026-12-12"), 2026).as_deref(), Some("Finished Dec 12"));
+        assert_eq!(range_text(Some("2025-11-28"), Some("2026-01-02"), 2026).as_deref(), Some("Nov 28, 2025 \u{2192} Jan 2"));
+        assert_eq!(range_text(None, None, 2026), None);
+        // Stored as two strings, "" for an open end; neither end clears it.
+        assert_eq!(range_value(Some("2026-12-03".into()), None), Some(PropValue::List(vec!["2026-12-03".into(), String::new()])));
+        assert_eq!(range_value(None, None), None);
+        assert_eq!(range_ends(Some(&PropValue::List(vec!["2026-12-03".into(), String::new()]))), (Some("2026-12-03".into()), None));
+        assert_eq!(range_ends(Some(&PropValue::List(vec![String::new(), String::new()]))), (None, None));
+        assert_eq!(range_ends(Some(&PropValue::Text("x".into()))), (None, None));
+    }
+
+    #[test]
+    fn tapping_days_sets_the_start_then_the_finish() {
+        // Start first, then the finish.
+        let (a, b, next) = pick_day(None, None, false, "2026-12-03");
+        assert_eq!((a.as_deref(), b.as_deref(), next), (Some("2026-12-03"), None, true));
+        let (a, b, next) = pick_day(a, b, next, "2026-12-12");
+        assert_eq!((a.as_deref(), b.as_deref(), next), (Some("2026-12-03"), Some("2026-12-12"), false));
+        // A finish before the start starts over from that day.
+        let (a, b, next) = pick_day(Some("2026-12-03".into()), None, true, "2026-12-01");
+        assert_eq!((a.as_deref(), b.as_deref(), next), (Some("2026-12-01"), None, true));
+        // A new start after the old finish drops the finish; one before it keeps it.
+        let (a, b, _) = pick_day(Some("2026-12-03".into()), Some("2026-12-12".into()), false, "2026-12-20");
+        assert_eq!((a.as_deref(), b.as_deref()), (Some("2026-12-20"), None));
+        let (a, b, _) = pick_day(Some("2026-12-03".into()), Some("2026-12-12".into()), false, "2026-12-05");
+        assert_eq!((a.as_deref(), b.as_deref()), (Some("2026-12-05"), Some("2026-12-12")));
     }
 }

@@ -37,8 +37,24 @@ struct Field {
 }
 
 fn fields_of(ty: Option<&NoteType>) -> Vec<Field> {
-    let mut v: Vec<Field> =
-        ty.map(|t| t.properties.iter().map(|p| Field { id: p.id.clone(), name: p.name.clone(), kind: p.kind.clone(), prop: Some(p.clone()) }).collect()).unwrap_or_default();
+    // A date range is two dates to a view: its start (the property's id) and its finish (`<id>.end`).
+    let mut v: Vec<Field> = ty
+        .map(|t| {
+            t.properties
+                .iter()
+                .flat_map(|p| {
+                    if p.kind == "daterange" {
+                        vec![
+                            Field { id: p.id.clone(), name: format!("{} (start)", p.name), kind: "date".into(), prop: Some(p.clone()) },
+                            Field { id: format!("{}.end", p.id), name: format!("{} (end)", p.name), kind: "date".into(), prop: Some(p.clone()) },
+                        ]
+                    } else {
+                        vec![Field { id: p.id.clone(), name: p.name.clone(), kind: p.kind.clone(), prop: Some(p.clone()) }]
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     v.extend(BUILTIN.iter().map(|(id, name, kind)| Field { id: (*id).into(), name: (*name).into(), kind: (*kind).into(), prop: None }));
     v
 }
@@ -658,7 +674,7 @@ impl ViewPage {
         let Some(main) = self.main() else { return };
         let Some(ty) = main.store.type_by_id(tid) else { return };
         let ids: Vec<String> = ty.properties.iter().map(|p| p.id.clone()).collect();
-        let ok = |f: &str| BUILTIN.iter().any(|(b, _, _)| *b == f) || ids.iter().any(|i| i == f);
+        let ok = |f: &str| BUILTIN.iter().any(|(b, _, _)| *b == f) || ids.iter().any(|i| i == f.strip_suffix(".end").unwrap_or(f));
         {
             let mut q = self.query.borrow_mut();
             let Some(q) = q.as_mut() else { return };
@@ -1219,6 +1235,11 @@ fn cell(r: &ViewRow, col: &str, ty: Option<&NoteType>, links: &std::collections:
                 "number" => (v.as_f64().map(|n| show_number(n, p)).unwrap_or_default(), None),
                 "rating" => (v.as_f64().map(stars).unwrap_or_default(), Some("stars-cell")),
                 "date" => (v.as_str().map(short_date).unwrap_or_default(), None),
+                "daterange" => {
+                    let end = |k: &str| v.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
+                    let year = glib::DateTime::now_local().map(|d| d.year()).unwrap_or(0);
+                    (super::props::range_text(end("start").as_deref(), end("end").as_deref(), year).unwrap_or_default(), None)
+                }
                 "choice" => match p.options.as_ref().and_then(|os| os.iter().find(|o| Some(o.id.as_str()) == v.as_str())) {
                     Some(o) => (o.label.clone(), Some(match o.style.as_str() { "accent" => "pill-accent", "strong" => "pill-strong", _ => "pill-plain" })),
                     None => (String::new(), None),

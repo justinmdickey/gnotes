@@ -8,7 +8,7 @@
   import StatusPage from "./lib/StatusPage.svelte";
   import LinkPicker from "./LinkPicker.svelte";
   import { app, composeNote, goBack, navigate, pathOf } from "./lib/store.svelte";
-  import { formatDate, formatNumber, KIND_ICON, myTypes, typeById, typeIcon, typesState } from "./lib/types.svelte";
+  import { formatDate, formatNumber, formatRange, KIND_ICON, myTypes, typeById, typeIcon, typesState } from "./lib/types.svelte";
   import { media, scrollEdge, toast } from "./lib/ui.svelte";
   import { refreshViews, viewsState } from "./lib/views.svelte";
   import { unreachable } from "./lib/offline";
@@ -160,7 +160,18 @@
     { id: "updated", name: "Edited", kind: "updated" },
     { id: "pinned", name: "Pinned", kind: "pinned" },
   ];
-  const fields = $derived<Field[]>([...(type?.properties ?? []).map((p) => ({ id: p.id, name: p.name, kind: p.kind as Kind, prop: p })), ...BUILTIN]);
+  // A date range is two dates to a view: its start (the property's id) and its finish (`<id>.end`).
+  const fields = $derived<Field[]>([
+    ...(type?.properties ?? []).flatMap((p): Field[] =>
+      p.kind === "daterange"
+        ? [
+            { id: p.id, name: `${p.name} (start)`, kind: "date", prop: p },
+            { id: `${p.id}.end`, name: `${p.name} (end)`, kind: "date", prop: p },
+          ]
+        : [{ id: p.id, name: p.name, kind: p.kind as Kind, prop: p }],
+    ),
+    ...BUILTIN,
+  ]);
   const fieldOf = (fid: string) => fields.find((f) => f.id === fid);
 
   const WORDS: Record<string, string> = {
@@ -272,7 +283,7 @@
   function changeType(tid: string) {
     if (!query || query.type_id === tid) return;
     const props = new Set(typeById(tid)?.properties.map((p) => p.id));
-    const ok = (f: string) => BUILTIN.some((b) => b.id === f) || props.has(f);
+    const ok = (f: string) => BUILTIN.some((b) => b.id === f) || props.has(f.replace(/\.end$/, ""));
     query = { type_id: tid, where: query.where.filter((c) => ok(c.field)), sort: query.sort.filter((s) => ok(s.field)) };
     layout = defaultLayout(tid);
     lastColumns = null;
@@ -631,6 +642,8 @@
                       <td role="cell" class="num stars pills" data-label={c.name} aria-label="{v} of 5">{stars(v as number)}</td>
                     {:else if p.kind === "date"}
                       <td role="cell" class="meta" data-label={c.name}>{shortDate(v as string)}</td>
+                    {:else if p.kind === "daterange"}
+                      <td role="cell" class="meta" data-label={c.name}>{formatRange(v) ?? ""}</td>
                     {:else if p.kind === "choice"}
                       {@const o = p.options?.find((x) => x.id === v)}
                       <td role="cell" class="pills" data-label={c.name}>{#if o}<span class="status {o.style}">{o.label}</span>{/if}</td>

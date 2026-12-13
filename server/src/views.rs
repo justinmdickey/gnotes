@@ -83,6 +83,8 @@ fn bad<T>(msg: impl Into<String>) -> ApiResult<T> {
 /// What a condition or sort key names.
 enum Field<'a> {
     Prop(&'a Property),
+    /// The finish of a date range property, named `<id>.end`; the bare id is its start.
+    PropEnd(&'a Property),
     Title,
     Tag,
     Notebook,
@@ -98,6 +100,11 @@ fn resolve<'a>(t: &'a TypeRow, name: &str, lenient: bool) -> ApiResult<Option<Fi
         "notebook" => Field::Notebook,
         "updated" => Field::Updated,
         "pinned" => Field::Pinned,
+        id if id.ends_with(".end") => match t.live().find(|p| p.kind == "daterange" && p.id == id[..id.len() - 4]) {
+            Some(p) => Field::PropEnd(p),
+            None if lenient => return Ok(None),
+            None => return bad(format!("{id} is not a field of {}", t.name)),
+        },
         id => match t.live().find(|p| p.id == id) {
             Some(p) => Field::Prop(p),
             None if lenient => return Ok(None),
@@ -187,6 +194,27 @@ fn cond_sql(sql: &mut Sql, f: &Field, c: &Cond, tz: &jiff::tz::TimeZone) -> ApiR
         _ => None,
     };
     Ok(match f {
+        Field::Prop(p) | Field::PropEnd(p) if p.kind == "daterange" => {
+            // Row 0 holds the start, row 1 the finish; an end left open is an empty string.
+            let ord = i64::from(matches!(f, Field::PropEnd(_)));
+            let set = " AND p.text_value IS NOT NULL AND p.text_value != ''";
+            match op {
+                "empty" => exists(sql, &p.id, &format!(" AND p.ord = {ord}{set}"), true),
+                "not_empty" => exists(sql, &p.id, &format!(" AND p.ord = {ord}{set}"), false),
+                "is" | "before" | "after" => {
+                    let cmp = match op {
+                        "is" => "=",
+                        "before" => "<",
+                        _ => ">",
+                    };
+                    let d = date_value(need_str(c)?, tz)?.to_string();
+                    let b = sql.s(&d);
+                    exists(sql, &p.id, &format!(" AND p.ord = {ord}{set} AND p.text_value {cmp} {b}"), false)
+                }
+                _ => return unfit(c),
+            }
+        }
+        Field::PropEnd(_) => return unfit(c),
         Field::Prop(p) => {
             if let Some(s) = empties(sql, p) {
                 return Ok(s);
@@ -397,6 +425,12 @@ pub async fn run(state: &AppState, me: &User, notebooks: Option<&HashSet<String>
             Some(Field::Updated) => order.push(format!("n.updated_at {dir}")),
             Some(Field::Pinned) => order.push(format!("n.pinned {dir}")),
             Some(Field::Tag | Field::Notebook) => return bad(format!("A view can't sort by {}", s.field)),
+            Some(Field::Prop(p) | Field::PropEnd(p)) if p.kind == "daterange" => {
+                let (b, ord) = (sql.s(&p.id), i64::from(matches!(resolve(&t, &s.field, lenient)?, Some(Field::PropEnd(_)))));
+                joins.push_str(&format!(" LEFT JOIN note_props s{i} ON s{i}.note_id = n.id AND s{i}.prop_id = {b} AND s{i}.ord = {ord}"));
+                order.push(format!("NULLIF(s{i}.text_value, '') IS NULL, s{i}.text_value {dir}"));
+            }
+            Some(Field::PropEnd(_)) => return bad(format!("A view can't sort by {}", s.field)),
             Some(Field::Prop(p)) => {
                 let b = sql.s(&p.id);
                 joins.push_str(&format!(" LEFT JOIN note_props s{i} ON s{i}.note_id = n.id AND s{i}.prop_id = {b} AND s{i}.ord = 0"));
@@ -467,9 +501,16 @@ pub async fn run(state: &AppState, me: &User, notebooks: Option<&HashSet<String>
     .bind(&ids_json)
     .fetch_all(&state.db)
     .await?;
-    for (note, prop, _, text, num) in stored {
+    for (note, prop, ord, text, num) in stored {
         let Some(p) = kinds.get(prop.as_str()) else { continue };
         let slot = props.entry(note).or_default();
+        if p.kind == "daterange" {
+            // `{ start, end }`, an open end as null; a range with both ends open isn't stored at all.
+            let text = text.filter(|s| !s.is_empty()).map_or(Value::Null, Value::String);
+            let o = slot.entry(prop).or_insert_with(|| json!({ "start": null, "end": null }));
+            o[if ord == 0 { "start" } else { "end" }] = text;
+            continue;
+        }
         match (p.kind.as_str(), text, num) {
             ("link", Some(id), _) => {
                 targets.insert(id.clone());

@@ -10,7 +10,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import java.text.NumberFormat
 import java.time.LocalDate
@@ -39,7 +38,41 @@ object PropsLogic {
 
     fun number(v: PropertyValue): Double? = (v.value as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
 
-    fun rating(v: PropertyValue): Int = (v.value as? JsonPrimitive)?.intOrNull?.coerceIn(0, 5) ?: 0
+    /** Whole stars. A rating written by another client as 4.0 reads as 4, never as none. */
+    fun rating(v: PropertyValue): Int {
+        val n = (v.value as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull ?: return 0
+        return Math.round(n).toInt().coerceIn(0, 5)
+    }
+
+    /** A date range's start and finish as ISO days; an end left open is null. Both null when it holds neither. */
+    data class DateRange(val start: String?, val end: String?) {
+        val isEmpty get() = start == null && end == null
+    }
+
+    fun range(v: PropertyValue): DateRange {
+        fun end(e: JsonElement?) = (e as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotEmpty() }
+        return when (val x = v.value) {
+            is JsonObject -> DateRange(end(x["start"]), end(x["end"]))
+            is JsonArray -> DateRange(end(x.getOrNull(0)), end(x.getOrNull(1)))
+            else -> DateRange(null, null)
+        }
+    }
+
+    /** "Dec 3 → Dec 12", "Started Dec 3" (still going), "Finished Dec 12"; null when empty. Days of other years carry the year. */
+    fun formatRange(r: DateRange, today: LocalDate = LocalDate.now(), locale: Locale = Locale.getDefault()): String? {
+        fun day(iso: String): String = try {
+            val d = LocalDate.parse(iso)
+            val f = if (d.year == today.year) "MMM d" else "MMM d, yyyy"
+            d.format(DateTimeFormatter.ofPattern(f, locale))
+        } catch (_: Exception) { iso }
+        val (a, b) = r
+        return when {
+            a != null && b != null -> "${day(a)} \u2192 ${day(b)}"
+            a != null -> "Started ${day(a)}"
+            b != null -> "Finished ${day(b)}"
+            else -> null
+        }
+    }
 
     fun links(v: PropertyValue): List<LinkRef> {
         fun one(e: JsonElement): LinkRef? {
@@ -73,6 +106,7 @@ object PropsLogic {
             "rating" -> "★".repeat(rating(v)).ifEmpty { null }
             "number" -> number(v)?.let { formatNumber(it, def, locale) }
             "date" -> text(v)?.let { formatDate(it, locale) }
+            "daterange" -> formatRange(range(v), locale = locale)
             "choice" -> text(v)
             "link" -> links(v).joinToString(", ") { it.title.ifBlank { "New Note" } }.ifEmpty { null }
             "text" -> text(v)
@@ -114,6 +148,15 @@ object PropsLogic {
     fun setDate(v: PropertyValue, iso: String?): PropChange? {
         if (iso == text(v)) return null
         return if (iso == null) cleared(v) else PropChange(v.copy(value = json(iso)), json(iso))
+    }
+
+    /** Sets both ends at once from the picker; either can be null. Both null clears. Sent as `{start, end}` with null for an open end. */
+    fun setDateRange(v: PropertyValue, start: String?, end: String?): PropChange? {
+        val now = range(v)
+        if (now == DateRange(start, end)) return null
+        if (start == null && end == null) return cleared(v)
+        val obj = JsonObject(mapOf("start" to (start?.let(::json) ?: JsonNull), "end" to (end?.let(::json) ?: JsonNull)))
+        return PropChange(v.copy(value = obj), obj)
     }
 
     /** Tapping the star that is already the rating clears it, as on the web. */

@@ -39,7 +39,7 @@
   let draft = $state<Draft[]>(seed());
   let busy = $state(false);
   let error = $state("");
-  const kinds: PropKind[] = ["text", "number", "date", "choice", "rating", "link"];
+  const kinds: PropKind[] = ["text", "number", "date", "daterange", "choice", "rating", "link"];
   const styles: OptStyle[] = ["plain", "accent", "strong"];
   const offline = $derived(app.status !== "online");
 

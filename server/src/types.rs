@@ -29,7 +29,7 @@ const MAX_PROPERTIES: usize = 30;
 const MAX_NAME: usize = 40;
 const MAX_OPTIONS: usize = 30;
 const MAX_UNIT: usize = 8;
-const KINDS: &[&str] = &["text", "number", "date", "choice", "rating", "link"];
+const KINDS: &[&str] = &["text", "number", "date", "choice", "rating", "link", "daterange"];
 /// A multi link holds at most this many notes.
 const MAX_LINKS: usize = 50;
 const ICONS: &[&str] = &["note", "book", "recipe", "car", "plant", "person", "place", "project", "money", "health", "home", "star"];
@@ -623,10 +623,58 @@ fn coerce(p: &Property, v: &Value) -> ApiResult<Option<Value>> {
         "rating" => match v.as_i64().filter(|_| v.is_number()) {
             Some(0) => Ok(None),
             Some(n) if (1..=5).contains(&n) => Ok(Some(json!(n))),
-            _ => bad(format!("{name} takes a whole number from 1 to 5")),
+            // 4.0 is a whole number too (the Linux client used to write ratings that way).
+            _ => match v.as_f64().filter(|f| f.fract() == 0.0 && (1.0..=5.0).contains(f)) {
+                Some(f) => Ok(Some(json!(f as i64))),
+                None if v.as_f64() == Some(0.0) => Ok(None),
+                None => bad(format!("{name} takes a whole number from 1 to 5")),
+            },
         },
+        "daterange" => coerce_range(name, v),
         _ => bad(format!("{name} can't be set here")),
     }
+}
+
+/// A date range as the two strings stored: `[start, end]`, `""` for an end left open. Takes `{ "start", "end" }`
+/// (either `null` or empty) or a list of two. Both ends open clears it; an end before the start is refused.
+fn coerce_range(name: &str, v: &Value) -> ApiResult<Option<Value>> {
+    let end = |x: Option<&Value>| -> ApiResult<String> {
+        match x {
+            None | Some(Value::Null) => Ok(String::new()),
+            Some(Value::String(s)) if s.is_empty() => Ok(String::new()),
+            Some(Value::String(s)) if valid_date(s) => Ok(s.clone()),
+            _ => bad(format!("{name} takes dates as YYYY-MM-DD")),
+        }
+    };
+    let (a, b) = match v {
+        Value::Object(o) => {
+            if o.keys().any(|k| k != "start" && k != "end") {
+                return bad(format!("{name} takes start and end"));
+            }
+            (end(o.get("start"))?, end(o.get("end"))?)
+        }
+        Value::Array(l) if l.len() == 2 => (end(l.first())?, end(l.get(1))?),
+        // "2026-12-03/2026-12-12", "2026-12-03/" or "/2026-12-12": how a Markdown copy's header writes it.
+        Value::String(t) if t.contains('/') => {
+            let (a, b) = t.split_once('/').unwrap_or_default();
+            (end(Some(&json!(a.trim())))?, end(Some(&json!(b.trim())))?)
+        }
+        _ => return bad(format!("{name} takes a start and an end date")),
+    };
+    if a.is_empty() && b.is_empty() {
+        return Ok(None);
+    }
+    if !a.is_empty() && !b.is_empty() && b < a {
+        return bad(format!("{name} can't end before it starts"));
+    }
+    Ok(Some(json!([a, b])))
+}
+
+/// A stored range as `(start, end)`, `None` for an end left open; `None` overall when it isn't a range.
+pub fn range_ends(v: &Value) -> Option<(Option<String>, Option<String>)> {
+    let l = v.as_array()?;
+    let end = |i: usize| l.get(i).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
+    (l.len() == 2 && l.iter().all(Value::is_string)).then(|| (end(0), end(1)))
 }
 
 /// A link value as the note ids to store: an id, or a list of ids for a multi link. Each must be
@@ -901,6 +949,19 @@ fn shown(p: &Property, v: Option<&Value>) -> (Value, Option<String>) {
             None => (Value::Null, None),
         };
     }
+    if p.kind == "daterange" {
+        return match range_ends(v) {
+            Some((a, b)) => (json!({ "start": a, "end": b }), None),
+            None => (Value::Null, None),
+        };
+    }
+    if p.kind == "rating" {
+        // Whole stars as an integer, whoever wrote them (a client may have stored 4.0).
+        return match v.as_f64() {
+            Some(f) => (json!(f.round() as i64), None),
+            None => (Value::Null, None),
+        };
+    }
     (v.clone(), None)
 }
 
@@ -1018,6 +1079,10 @@ pub fn front_matter(t: &TypeRow, props: &Props, titles: &HashMap<String, String>
         let text = match (&value, p.kind.as_str()) {
             (Value::Null, _) => continue,
             (Value::String(s), "date") => s.clone(),
+            (Value::Object(o), "daterange") => {
+                let end = |k: &str| o.get(k).and_then(Value::as_str).unwrap_or_default().to_owned();
+                serde_json::to_string(&format!("{}/{}", end("start"), end("end"))).unwrap_or_default()
+            }
             (Value::String(s), _) => serde_json::to_string(s).unwrap_or_default(),
             (v, _) => v.to_string(),
         };

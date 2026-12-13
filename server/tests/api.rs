@@ -5279,3 +5279,118 @@ async fn import_reads_typed_headers_and_drops_what_it_cannot_use() {
     let run = alice.post("/query", json!({ "query": { "type_id": idv(&b) } })).await;
     assert_eq!(run["total"], 4);
 }
+
+/// The Linux client wrote a rating as the float 4.0, which the agent API passed on as `4.0`: Android read
+/// no stars from that. A rating always reads as a whole number now, whoever wrote it, and 4.0 is accepted.
+#[tokio::test]
+async fn a_rating_stored_as_a_float_reads_as_whole_stars() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let b = book(&alice).await;
+    let rating = idv(prop(&b, "Rating"));
+    let agent = Agent::new(&alice, "write").await;
+    let note = idv(&alice.post("/notes", json!({})).await);
+    agent.ok(M::PATCH, &format!("/notes/{note}/props"), Some(json!({ "type": idv(&b) }))).await;
+
+    // A float written into the doc, as props_update does (and the GTK client).
+    let mut ws = alice.ws().await;
+    ws.join_and_sync(&note, None).await;
+    let doc = LoroDoc::new();
+    ws.send_frame(0x01, &note, &props_update(&doc, &[(&format!("p.{rating}"), json!(4))])).await;
+    let mut seen = Value::Null;
+    for _ in 0..50 {
+        let n = agent.ok(M::GET, &format!("/notes/{note}"), None).await;
+        seen = n["properties"].as_array().unwrap().iter().find(|p| p["kind"] == "rating").unwrap()["value"].clone();
+        if !seen.is_null() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(seen.to_string(), "4", "a stored 4.0 shows as 4");
+
+    // Writing the same stars again changes nothing and still answers 4; a float over REST is accepted as whole stars.
+    let n = agent.ok(M::PATCH, &format!("/notes/{note}"), Some(json!({ "properties": { "Rating": 4 } }))).await;
+    assert_eq!(n["properties"].as_array().unwrap().iter().find(|p| p["kind"] == "rating").unwrap()["value"].to_string(), "4");
+    let n = agent.ok(M::PATCH, &format!("/notes/{note}"), Some(json!({ "properties": { "Rating": 2.0 } }))).await;
+    assert_eq!(n["properties"].as_array().unwrap().iter().find(|p| p["kind"] == "rating").unwrap()["value"].to_string(), "2");
+    assert_eq!(agent.call(M::PATCH, &format!("/notes/{note}"), Some(json!({ "properties": { "Rating": 2.5 } }))).await.0, 400);
+}
+
+#[tokio::test]
+async fn a_date_range_property_holds_a_start_and_an_optional_finish() {
+    use reqwest::Method as M;
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let t = alice.post("/types", json!({ "name": "Read", "properties": [ { "name": "Author", "kind": "text" }, { "name": "Dates", "kind": "daterange" } ] })).await;
+    assert_eq!(prop(&t, "Dates")["kind"], "daterange");
+    let (tid, dates) = (idv(&t), idv(prop(&t, "Dates")));
+    // The kind can't change later, like any other.
+    let ps = t["properties"].clone();
+    let again = alice.send(M::PATCH, &format!("/types/{tid}"), json!({ "properties": [ { "id": idv(&ps[0]), "name": "Author", "kind": "text" }, { "id": dates, "name": "Dates", "kind": "date" } ] })).await;
+    assert_eq!(again.status(), 400);
+
+    let agent = Agent::new(&alice, "write").await;
+    let mk = |title: &str, v: Value| {
+        let (agent, tid, title) = (&agent, tid.clone(), title.to_owned());
+        async move {
+            let n = agent.ok(M::POST, "/notes", Some(json!({ "text": format!("# {title}\n"), "type": tid, "properties": { "Dates": v } }))).await;
+            idv(&n)
+        }
+    };
+    let shown = |n: &Value| n["properties"].as_array().unwrap().iter().find(|p| p["kind"] == "daterange").unwrap()["value"].clone();
+    let done = mk("Done", json!({ "start": "2026-12-03", "end": "2026-12-12" })).await;
+    let _reading = mk("Reading", json!({ "start": "2026-12-05", "end": null })).await;
+    let _early = mk("Early", json!(["2026-11-01", "2026-11-09"])).await;
+    let _undated = mk("Undated", Value::Null).await;
+    let n = agent.ok(M::GET, &format!("/notes/{done}"), None).await;
+    assert_eq!(shown(&n), json!({ "start": "2026-12-03", "end": "2026-12-12" }));
+    let n = agent.ok(M::GET, &format!("/notes/{}", _undated), None).await;
+    assert!(shown(&n).is_null());
+
+    // Either end can be cleared on its own; both gone clears the value; bad ranges are 400.
+    let n = agent.ok(M::PATCH, &format!("/notes/{done}"), Some(json!({ "properties": { "Dates": { "start": "2026-12-03", "end": null } } }))).await;
+    assert_eq!(shown(&n), json!({ "start": "2026-12-03", "end": null }));
+    let n = agent.ok(M::PATCH, &format!("/notes/{done}"), Some(json!({ "properties": { "Dates": { "start": null, "end": "2026-12-12" } } }))).await;
+    assert_eq!(shown(&n), json!({ "start": null, "end": "2026-12-12" }));
+    let n = agent.ok(M::PATCH, &format!("/notes/{done}"), Some(json!({ "properties": { "Dates": "2026-12-03/2026-12-12" } }))).await;
+    assert_eq!(shown(&n), json!({ "start": "2026-12-03", "end": "2026-12-12" }), "the Markdown header's text form");
+    for bad in [json!({ "start": "2026-12-12", "end": "2026-12-03" }), json!({ "start": "soon" }), json!({ "from": "2026-12-03" }), json!(5), json!(["2026-12-03"])] {
+        assert_eq!(agent.call(M::PATCH, &format!("/notes/{done}"), Some(json!({ "properties": { "Dates": bad } }))).await.0, 400, "{bad}");
+    }
+    let n = agent.ok(M::PATCH, &format!("/notes/{done}"), Some(json!({ "properties": { "Dates": { "start": "", "end": null } } }))).await;
+    assert!(shown(&n).is_null(), "both ends open clears it");
+    agent.ok(M::PATCH, &format!("/notes/{done}"), Some(json!({ "properties": { "Dates": { "start": "2026-12-03", "end": "2026-12-12" } } }))).await;
+
+    // Sort and filter by either end; an open end sorts last, and `end is empty` finds what is still being read.
+    let run = |q: Value| {
+        let alice = &alice;
+        async move {
+            let r = alice.send(M::POST, "/query", json!({ "query": q })).await;
+            assert!(r.status().is_success(), "{q}: {}", r.status());
+            r.json::<Value>().await.unwrap()
+        }
+    };
+    let by_start = run(json!({ "type_id": tid, "sort": [ { "field": dates, "dir": "desc" } ] })).await;
+    assert_eq!(titles(&by_start), ["Reading", "Done", "Early", "Undated"]);
+    let end = format!("{dates}.end");
+    let by_end = run(json!({ "type_id": tid, "sort": [ { "field": end, "dir": "asc" } ] })).await;
+    assert_eq!(titles(&by_end)[..2], ["Early", "Done"], "{by_end}");
+    let by_end = run(json!({ "type_id": tid, "sort": [ { "field": end, "dir": "desc" } ] })).await;
+    assert_eq!(titles(&by_end)[..2], ["Done", "Early"], "open ends stay last either way");
+    let ongoing = run(json!({ "type_id": tid, "where": [ { "field": dates, "op": "not_empty" }, { "field": end, "op": "empty" } ] })).await;
+    assert_eq!(titles(&ongoing), ["Reading"]);
+    let finished = run(json!({ "type_id": tid, "where": [ { "field": end, "op": "after", "value": "2026-12-01" } ] })).await;
+    assert_eq!(titles(&finished), ["Done"]);
+    let started = run(json!({ "type_id": tid, "where": [ { "field": dates, "op": "before", "value": "2026-12-04" } ] })).await;
+    let mut got = titles(&started);
+    got.sort();
+    assert_eq!(got, ["Done", "Early"]);
+    let rows = &run(json!({ "type_id": tid, "sort": [ { "field": dates, "dir": "asc" } ] })).await["rows"];
+    assert_eq!(rows[0]["props"][&dates], json!({ "start": "2026-11-01", "end": "2026-11-09" }));
+    assert_eq!(rows[2]["props"][&dates], json!({ "start": "2026-12-05", "end": null }));
+    assert_eq!(alice.send(M::POST, "/query", json!({ "query": { "type_id": tid, "where": [ { "field": format!("{}.end", idv(prop(&t, "Author"))), "op": "is", "value": "x" } ] } })).await.status(), 400, ".end only exists on ranges");
+    assert_eq!(alice.send(M::POST, "/query", json!({ "query": { "type_id": tid, "where": [ { "field": dates, "op": "contains", "value": "x" } ] } })).await.status(), 400);
+}

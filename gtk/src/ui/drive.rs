@@ -394,6 +394,11 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
                     let v = match p.kind.as_str() {
                         _ if value.is_empty() => None,
                         "number" | "rating" => value.parse().ok().map(PropValue::Number),
+                        // A range takes "start/end"; either side may be empty.
+                        "daterange" => {
+                            let (a, b) = value.split_once('/').unwrap_or((value, ""));
+                            super::props::range_value(Some(a.trim().to_owned()).filter(|s| !s.is_empty()), Some(b.trim().to_owned()).filter(|s| !s.is_empty()))
+                        }
                         // A link takes the titles of the notes it points at, separated by "|".
                         "link" => {
                             let ids: Vec<String> = value

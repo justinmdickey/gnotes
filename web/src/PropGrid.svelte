@@ -4,7 +4,8 @@
   import Menu from "./lib/Menu.svelte";
   import { app, openNote } from "./lib/store.svelte";
   import LinkPicker from "./LinkPicker.svelte";
-  import { formatDate, formatNumber, KIND_ICON, KIND_LABEL, refreshTypes, typeById, typesState } from "./lib/types.svelte";
+  import DateRangeDialog from "./DateRangeDialog.svelte";
+  import { formatDate, formatNumber, formatRange, KIND_ICON, KIND_LABEL, rangeEnds, refreshTypes, typeById, typesState } from "./lib/types.svelte";
   import { setValue, type NoteProps, type PropValue } from "./lib/props";
   import { toast } from "./lib/ui.svelte";
   import type { LoroDoc } from "loro-crdt";
@@ -80,7 +81,8 @@
     }
   }
   const offline = $derived(app.status !== "online");
-  const kinds: PropKind[] = ["text", "number", "date", "choice", "rating", "link"];
+  const kinds: PropKind[] = ["text", "number", "date", "daterange", "choice", "rating", "link"];
+  let ranging = $state<PropDef | null>(null);
   let newMulti = $state(false);
 
   // Links: a note id, or a list of them. A target missing from your tree (trashed, deleted, not
@@ -142,6 +144,14 @@
               <button class="clear flat icon" aria-label="Clear {p.name}" title="Clear" onclick={() => put(p, undefined)}><Icon name="close" size={12} /></button>
             {/if}
           {:else if typeof values[p.id] === "string"}{formatDate(values[p.id] as string)}{:else}<span class="dim">Empty</span>{/if}
+        {:else if p.kind === "daterange"}
+          {@const r = rangeEnds(values[p.id])}
+          {#if ctx.canEdit}
+            <button class="datebtn" class:dim={!r} aria-label="{p.name}: choose dates" onclick={() => (ranging = p)}>{formatRange(values[p.id]) ?? "Empty"}</button>
+            {#if r}
+              <button class="clear flat icon" aria-label="Clear {p.name}" title="Clear" onclick={() => put(p, undefined)}><Icon name="close" size={12} /></button>
+            {/if}
+          {:else if r}{formatRange(values[p.id])}{:else}<span class="dim">Empty</span>{/if}
         {:else if p.kind === "choice"}
           {@const o = optionOf(p)}
           {#if ctx.canEdit}
@@ -239,6 +249,18 @@
     {/if}
   </div>
   {#if !panel}<div class="props-rule"></div>{/if}
+{/if}
+
+{#if ranging}
+  {@const rp = ranging}
+  {@const cur = rangeEnds(values[rp.id])}
+  <DateRangeDialog
+    name={rp.name}
+    start={cur?.[0] ?? null}
+    end={cur?.[1] ?? null}
+    onclose={() => (ranging = null)}
+    onset={(a, b) => put(rp, a || b ? [a ?? "", b ?? ""] : undefined)}
+  />
 {/if}
 
 {#if linking}

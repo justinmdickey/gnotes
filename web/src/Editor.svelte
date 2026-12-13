@@ -47,7 +47,7 @@
   import PropGrid from "./PropGrid.svelte";
   import TypePicker from "./TypePicker.svelte";
   import { readProps, setType, PROPS_ORIGIN, type NoteProps } from "./lib/props";
-  import { formatDate, formatNumber, refreshTypes, typeById, typeIcon } from "./lib/types.svelte";
+  import { formatDate, formatNumber, formatRange, refreshTypes, typeById, typeIcon } from "./lib/types.svelte";
 
   const props: { noteId: string } = $props();
   const noteId = $derived(props.noteId);
@@ -175,6 +175,7 @@
       if (p.kind === "rating") text = "★".repeat(Number(v));
       else if (p.kind === "number") text = formatNumber(Number(v), p);
       else if (p.kind === "date") text = formatDate(String(v));
+      else if (p.kind === "daterange") text = formatRange(v) ?? "";
       else if (p.kind === "choice") text = p.options?.find((o) => o.id === v)?.label ?? "";
       else if (p.kind === "link") text = (Array.isArray(v) ? v : [v]).map((x) => app.tree.notes.find((n) => n.id === x)?.title || "").filter(Boolean).join(", ");
       else text = String(v);

@@ -31,6 +31,9 @@ impl PropValue {
     fn to_loro(&self) -> LoroValue {
         match self {
             PropValue::Text(s) => LoroValue::from(s.as_str()),
+            // A whole number goes in as an integer: every other client writes ratings and counts that way, and
+            // the server shows a double as `4.0`, which a client reading whole numbers takes for no value.
+            PropValue::Number(n) if n.fract() == 0.0 && n.abs() < 9.0e15 => LoroValue::from(*n as i64),
             PropValue::Number(n) => LoroValue::from(*n),
             PropValue::List(l) => LoroValue::from(l.iter().map(|s| LoroValue::from(s.as_str())).collect::<Vec<_>>()),
         }
@@ -727,6 +730,19 @@ mod tests {
         sync(&a, &mut b);
         assert_eq!(b.props().values.len(), 1);
         assert_eq!(b.props().type_id, None);
+    }
+
+    #[test]
+    fn a_whole_number_is_written_as_an_integer() {
+        let a = NoteDoc::new();
+        let (r, n) = ("019b0000-0000-7000-8000-000000000001", "019b0000-0000-7000-8000-000000000002");
+        a.set_value(r, Some(PropValue::Number(4.0)));
+        a.set_value(n, Some(PropValue::Number(2.5)));
+        let v = serde_json::to_value(a.doc.get_deep_value()).unwrap();
+        let props = &v["props"];
+        assert!(props[format!("p.{r}")].is_i64(), "a rating must be an integer, not 4.0: {props}");
+        assert!(props[format!("p.{n}")].is_f64());
+        assert_eq!(a.props().values.get(r), Some(&PropValue::Number(4.0)));
     }
 
     #[test]

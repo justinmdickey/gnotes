@@ -4,7 +4,7 @@
   import type { NoteType, PropDef, ViewRow } from "./lib/api";
   import Icon from "./lib/Icon.svelte";
   import Menu from "./lib/Menu.svelte";
-  import { formatNumber } from "./lib/types.svelte";
+  import { formatNumber, formatRange } from "./lib/types.svelte";
   import { media } from "./lib/ui.svelte";
 
   let {
@@ -55,6 +55,7 @@
       case "rating": return { text: "★".repeat(Math.max(0, Math.min(5, Math.round(+v)))), stars: true };
       case "number": return { text: formatNumber(+v, p) };
       case "date": return { text: shortDate(String(v)) };
+      case "daterange": { const t = formatRange(v); return t ? { text: t } : null; }
       case "choice": return { text: p.options?.find((o) => o.id === v)?.label ?? "" };
       case "link": return { text: (Array.isArray(v) ? v : [v]).map((x) => links[x as string] ?? "").filter(Boolean).join(", ") };
       default: return { text: String(v) };

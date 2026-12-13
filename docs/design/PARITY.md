@@ -49,6 +49,7 @@ The ledger of DESIGN-SYSTEM.md section 8: one row per feature, one column per cl
 | Properties grid (collapsed summary, grid) | ✓ | ✓ | ✓ (per-device open state) |
 | Side panel on wide screens | ✓ | ✓ | ✓ (340 dp at 1040 dp and wider) |
 | Editors: text, number, choice, date, rating, link | ✓ | ✓ | ✓ |
+| Date range property (start and finish, either may be empty; two-month picker / calendar popover / Material range picker; views sort and filter each end) | ✓ | ✓ | ✓ |
 | Add property under the grid (own types) | ✓ | ✓ | ✓ |
 | Link properties and Linked by Property | ✓ | ✓ (reverse list under the text, or in the panel) | ✓ (read, opens the note) |
 | Notebook default type | ✓ | ✓ | ✓ |
