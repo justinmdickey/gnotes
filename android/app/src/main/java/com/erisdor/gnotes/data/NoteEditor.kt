@@ -83,10 +83,18 @@ class NoteEditor(
     private val onWaiting: (Boolean) -> Unit = {},
     /** The copy of the note kept on this phone (text and the version it was read at), if there is one: shown at once, then refreshed. */
     private val cached: suspend (String) -> Note? = { null },
+    /** Removes a note made here from the server for good (no trash, no toast); used by [discardIfUntouched]. */
+    private val remove: suspend (String) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(EditorState(id = noteId))
     private var noteId = noteId
     private var created = create == null
+    /** True for a note made in this session; it stays so after a discard, because typing again makes the note afresh. */
+    private val isNew = create != null
+    /** Set by any change from the user (typing, an AI result, a type or property); an untouched new note is thrown away on leaving. */
+    private var touched = false
+    private var discarded = false
+    private var creating = false
     val state: StateFlow<EditorState> = _state
     private var version = ""
     /** The server's text at [version]: what typing was based on. A save the server can't place is merged against it here. */
@@ -99,7 +107,7 @@ class NoteEditor(
     private suspend fun ensureCreated() {
         if (created) return
         lock.withLock {
-            if (created) return
+            if (created || discarded) return
             val n = create!!()
             noteId = n.id; version = n.version; created = true
             _state.update { it.copy(id = n.id, canEdit = n.canEdit, type = n.type ?: it.type) }
@@ -110,18 +118,7 @@ class NoteEditor(
         if (create != null) {
             // A new note: no wait for the server. Typing is kept and saved once the note exists.
             _state.update { it.copy(loading = false, error = null, canEdit = true, revision = it.revision + 1) }
-            scope.launch {
-                withContext(NonCancellable) {
-                    while (!created) {
-                        try { ensureCreated() } catch (e: GnotesException) {
-                            if (e.unauthorized || e.status == 401) { _state.update { it.copy(saveBlocked = SaveBlock.SignedOut) }; return@withContext }
-                            _state.update { it.copy(saveFailed = true) }; report(); delay(retryMs)
-                        }
-                    }
-                    _state.update { it.copy(saveFailed = false) }; report()
-                    if (_state.value.dirty) schedule(0)
-                }
-            }
+            startCreating()
             return
         }
         val copy = cached(noteId)
@@ -154,8 +151,59 @@ class NoteEditor(
         }
     }
 
+    /** Makes the note on the server in the background, retrying until it exists (or the note is discarded). */
+    private fun startCreating() {
+        if (creating || created) return
+        creating = true
+        scope.launch {
+            withContext(NonCancellable) {
+                try {
+                    while (!created && !discarded) {
+                        try { ensureCreated() } catch (e: GnotesException) {
+                            if (e.unauthorized || e.status == 401) { _state.update { it.copy(saveBlocked = SaveBlock.SignedOut) }; return@withContext }
+                            _state.update { it.copy(saveFailed = true) }; report(); delay(retryMs)
+                        }
+                    }
+                    if (created) {
+                        _state.update { it.copy(saveFailed = false) }; report()
+                        if (_state.value.dirty) schedule(0)
+                    }
+                } finally { creating = false }
+            }
+        }
+    }
+
+    private fun touch() {
+        touched = true
+        if (isNew && discarded) { discarded = false; startCreating() }
+    }
+
+    /**
+     * Leaving a note that was made in this session and never touched (no typing, type or property): it is removed instead of left
+     * as an empty note. Not yet on the server (offline) it is just dropped. A note that existed before, or one with any content, is kept.
+     * After this the editor makes the note again if the user comes back and types. Returns true when something was discarded.
+     */
+    suspend fun discardIfUntouched(): Boolean {
+        if (!isNew || touched || discarded) return false
+        val st = _state.value
+        if (st.text.isNotBlank() || st.dirty) return false
+        return lock.withLock {
+            if (touched || _state.value.text.isNotBlank()) return@withLock false
+            pending?.cancel()
+            discarded = true
+            if (created) {
+                val id = noteId
+                try { remove(id) } catch (_: GnotesException) { /* leave it; an empty note is better than a lost one */ discarded = false; return@withLock false }
+                created = false
+                _state.update { it.copy(id = id) }
+            }
+            true
+        }
+    }
+
     fun edit(text: String) {
         if (!_state.value.canEdit || text == _state.value.text) return
+        touch()
         _state.update { it.copy(text = text, dirty = true) }
         schedule(debounceMs)
     }
@@ -163,6 +211,7 @@ class NoteEditor(
     /** Puts new text in the note from outside the keyboard (an AI result), shown at once and saved like typing. */
     fun replace(text: String) {
         if (!_state.value.canEdit || text == _state.value.text) return
+        touch()
         _state.update { it.copy(text = text, dirty = true, revision = it.revision + 1) }
         schedule(debounceMs)
     }
@@ -195,6 +244,7 @@ class NoteEditor(
     /** Gives the note a type, or none with null. It shows at once; a refusal puts the note back as the server has it. */
     fun setType(typeId: String?, ref: TypeRef?) {
         if (!_state.value.canEdit || ref?.id == _state.value.type?.id) return
+        touch()
         _state.update { it.copy(type = ref, properties = if (ref == null) emptyList() else it.properties) }
         sendProps { saveType(noteId, typeId) }
     }
@@ -202,6 +252,7 @@ class NoteEditor(
     /** Changes one property; the new value shows at once and goes to the server in order with the other changes. */
     fun setProperty(change: PropChange) {
         if (!_state.value.canEdit) return
+        touch()
         _state.update { st -> st.copy(properties = st.properties.map { if (it.id == change.shown.id) change.shown else it }) }
         sendProps { saveProps(noteId, mapOf(change.shown.id to change.send)) }
     }
@@ -254,7 +305,8 @@ class NoteEditor(
 
     private suspend fun saveNow() = lock.withLock {
         val sent = _state.value
-        if (!sent.dirty || !created) return
+        if (!sent.dirty) return
+        if (!created) { startCreating(); return }  // the creating loop saves once the note exists
         try { saveOnce(sent) } finally { report() }
     }
 
