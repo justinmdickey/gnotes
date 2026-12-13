@@ -80,6 +80,14 @@ class TreeRepository(
         _state.update { st -> st.copy(notes = st.notes.filterNot { it.id == noteId }) }
     }
 
+    /** Removes an untouched new note for good: trashed then deleted from the trash, so it leaves no trace and no toast. */
+    suspend fun discard(noteId: String) {
+        guarded { api.trashNote(it, noteId) }
+        try { guarded { app.deleteForever(it, "note", noteId) } } catch (_: GnotesException) { /* stays in the trash, purged by the server in time */ }
+        cache?.remove(noteId)
+        _state.update { st -> st.copy(notes = st.notes.filterNot { it.id == noteId }) }
+    }
+
     /** Runs a change on the app's own routes, then refreshes the lists. Unauthorized answers sign the app out. */
     suspend fun <T> change(block: suspend (AppApi, Session) -> T): T = guarded { block(app, it) }.also { refreshQuietly() }
 

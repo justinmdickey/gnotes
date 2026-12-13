@@ -119,7 +119,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     // Save when the app goes to the background.
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
-        val o = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) vm.editor.flush() }
+        val o = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_STOP) { vm.editor.flush(); vm.discardIfEmpty() } }
         owner.lifecycle.addObserver(o)
         onDispose { owner.lifecycle.removeObserver(o) }
     }

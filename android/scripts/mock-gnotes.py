@@ -18,6 +18,7 @@ import difflib, json, sys, threading, time, urllib.parse, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LOCK = threading.Lock()
+DELETED = []                                            # ids the app trashed or deleted, newest last (GET /_mock/deleted)
 HISTORY = ["# Shopping\nmilk\neggs\nbread\n"]          # HISTORY[i] is the note's text at version "v<i>"
 STATE = {"status": 0, "delay_ms": 0}
 NOTE_ID = "11111111-1111-1111-1111-111111111111"
@@ -146,6 +147,7 @@ class H(BaseHTTPRequestHandler):
                 hits = [(i, t, x) for i, t, x in pool if q and (q in t.lower() or q in x.lower())]
                 kind = "meaning" if "meaning" in p else "text"
                 return self.send(200, {"results": [{"note": i, "title": t, "snippet": snip(x, q), "source": kind} for i, t, x in hits]})
+            if p == "/_mock/deleted": return self.send(200, {"deleted": DELETED})
             if p == "/api/health": return self.send(200, {"ok": True})
             if p == "/_mock/note":
                 nid = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("id", [None])[0]
@@ -185,6 +187,14 @@ class H(BaseHTTPRequestHandler):
             if p == "/_mock/delay": STATE["delay_ms"] = int(b["ms"]); return self.send(200, STATE)
             if p == "/api/types/starter": return self.send(200, {"types": []})
             return self.send(200, {})
+
+    def do_DELETE(self):
+        # Trashing a note (DELETE /api/v1/notes/<id>) or deleting it for good (DELETE /api/trash/note/<id>): either way it leaves the lists.
+        m = self.path.split("?")[0].rsplit("/", 1)[-1]
+        with LOCK:
+            CREATED[:] = [(i, b) for i, b in CREATED if i != m]
+            DELETED.append(m)
+        return self.send(200, {})
 
     def do_PATCH(self):
         b = self.body()
