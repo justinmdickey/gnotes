@@ -132,7 +132,8 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
 
     val toastShowing = remember { derivedStateOf { snackbar.currentSnackbarData != null } }
     // One tap, a new note in the notebook you are in; it opens at once.
-    fun newNote() = ops.newNote(Routes.folderId(top)) { set(stack.openNote(it)) }
+    // On the Notes tree it files into the open notebook you last tapped, else the top level.
+    fun newNote() = ops.newNote(Routes.folderId(top) ?: if (top == Routes.NOTES) container.ui.treeNewTarget else null) { set(stack.openNote(it)) }
     val syncState by container.sync.state.collectAsState()
     val sync = remember(syncState) { SyncUi(com.erisdor.gnotes.data.SyncLine.text(syncState)) { scope.launch { runCatching { container.tree.refresh() } } } }
     CompositionLocalProvider(LocalNavigator provides nav, LocalToast provides toaster, LocalOps provides ops, LocalToastShowing provides toastShowing, LocalSync provides sync) {

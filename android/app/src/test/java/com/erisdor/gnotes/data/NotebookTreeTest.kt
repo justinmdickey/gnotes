@@ -64,4 +64,23 @@ class NotebookTreeTest {
     }
 
     @Test fun sortParsing() { assertEquals(TreeSort.Modified, TreeSort.of("Modified")); assertEquals(TreeSort.Name, TreeSort.of(null)) }
+
+    private val shared = nbs + listOf(Notebook("ro", null, "Library", role = "viewer"), Notebook("rw", null, "Team", role = "editor"), Notebook("rokid", "rw", "Sub", role = "viewer"))
+
+    @Test fun plusOnlyWhereYouCanWrite() {
+        assertEquals(listOf("home", "kit", "deep", "rw"), shared.filter { it.canEdit && it.id in setOf("home", "kit", "deep", "rw", "ro", "rokid") }.map { it.id })
+        assertFalse(shared.first { it.id == "ro" }.canEdit); assertFalse(shared.first { it.id == "rokid" }.canEdit)
+    }
+
+    @Test fun centrePlusFilesIntoTheOpenTappedNotebook() {
+        assertEquals("deep", NotebookTree.newNoteTarget(shared, setOf("home", "kit", "deep"), "deep"))
+        assertEquals("rw", NotebookTree.newNoteTarget(shared, setOf("rw"), "rw"))
+    }
+
+    @Test fun centrePlusFallsBackToTopLevel() {
+        assertEquals(null, NotebookTree.newNoteTarget(shared, setOf("home"), "kit"))   // tapped but collapsed
+        assertEquals(null, NotebookTree.newNoteTarget(shared, setOf("ro"), "ro"))     // read-only
+        assertEquals(null, NotebookTree.newNoteTarget(shared, setOf("gone"), "gone")) // no longer exists
+        assertEquals(null, NotebookTree.newNoteTarget(shared, setOf("home"), null))
+    }
 }

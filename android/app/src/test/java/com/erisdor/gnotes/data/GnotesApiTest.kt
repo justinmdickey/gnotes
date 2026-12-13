@@ -62,6 +62,12 @@ class GnotesApiTest {
         assertEquals("POST", r.method); assertEquals("""{"notebook_id":"kitchen","text":""}""", r.body!!.utf8())
     }
 
+    @Test fun createNoteInNestedNotebookSendsItsId() = runTest {
+        server.enqueue(json(fixture("note.json")))
+        api.createNote(com.erisdor.gnotes.model.Session(base, "k", "u", "U"), "deep")
+        assertTrue(server.takeRequest().body!!.utf8().contains(""""notebook_id":"deep""""))
+    }
+
     @Test fun revokedKeyMeansUnauthorized() = runTest {
         server.enqueue(MockResponse.Builder().code(401).body("""{"error":"unauthorized","message":"bad key"}""").build())
         val e = runCatching { api.note(com.erisdor.gnotes.model.Session(base, "k", "u", "U"), "n1") }.exceptionOrNull() as GnotesException

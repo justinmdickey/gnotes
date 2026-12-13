@@ -73,6 +73,9 @@ class UiPrefs(context: Context) {
         get() = prefs.getBoolean(TREE_VIEW, true)
         set(v) { prefs.edit().putBoolean(TREE_VIEW, v).apply() }
 
+    /** Not saved: where the centre + files a new note while the Notes tree is on screen (see NotebookTree.newNoteTarget). */
+    var treeNewTarget: String? = null
+
     /** The notebook last tapped in the tree: the strip's New note goes there. Null is the top level. */
     var treeFocus: String?
         get() = prefs.getString(TREE_FOCUS, null)

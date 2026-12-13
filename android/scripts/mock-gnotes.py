@@ -102,6 +102,8 @@ def tree_json():
              for k, (i, b, t, x) in enumerate(EXTRA_NOTES)]
     notes += [{"id": i, "notebook_id": b, "title": title_of(TEXTS[i]), "preview": "", "owner": "demo", "role": "owner", "updated_at": int(time.time() * 1000),
                "shared": False, "shared_with": [], "hide_tasks": False, "pinned": False} for i, b in CREATED]
+    # One notebook someone else shared read-only: the tree must not offer a + on it.
+    books.append({"id": "33333333-0000-0000-0000-000000000099", "parent_id": None, "name": "Library", "owner": "sam", "role": "viewer", "updated_at": 1, "shared": True})
     return {"notebooks": [{"id": BOOK_ID, "parent_id": None, "name": "Lists", "owner": "demo", "role": "owner", "updated_at": 1}] + books,
             "notes": notes + [{"id": NOTE_ID, "notebook_id": BOOK_ID, "title": note_json()["title"], "preview": "milk", "owner": "demo", "role": "owner",
                        "updated_at": int(time.time() * 1000), "shared": False, "shared_with": [], "hide_tasks": False, "pinned": False}],

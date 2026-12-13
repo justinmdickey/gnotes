@@ -19,7 +19,10 @@ data class Notebook(
     @SerialName("shared_with") val sharedWith: List<String> = emptyList(),
     /** New notes made here start with this type (its owner's live type). */
     @SerialName("default_type_id") val defaultTypeId: String? = null,
-)
+) {
+    /** Notes can be made here: you own it, or it was shared with you as an editor. */
+    val canEdit: Boolean get() = role == "owner" || role == "editor"
+}
 
 /** A note as `GET /api/tree` lists it. */
 @Serializable

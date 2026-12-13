@@ -60,6 +60,13 @@ object NotebookTree {
         return out
     }
 
+    /**
+     * Where the centre + puts a new note while the Notes tree is showing: the notebook last tapped, if it is still open and you can write
+     * to it; otherwise null, the top level as before.
+     */
+    fun newNoteTarget(notebooks: List<Notebook>, expanded: Set<String>, focus: String?): String? =
+        focus?.takeIf { it in expanded }?.let { id -> notebooks.firstOrNull { it.id == id } }?.takeIf { it.canEdit }?.id
+
     /** "199 files, 24 folders" (singular when one). */
     fun footer(notebooks: List<Notebook>, notes: List<NoteSummary>): String {
         val f = notes.size; val d = notebooks.size
