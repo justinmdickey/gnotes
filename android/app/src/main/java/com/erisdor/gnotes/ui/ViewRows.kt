@@ -110,7 +110,7 @@ fun ViewCardSlice(card: ViewCard, first: Boolean, last: Boolean, onOpen: () -> U
 
 /** The width a column takes in the table, in dp. The title takes what is left, at least [TITLE_MIN]. */
 fun columnWidth(c: ViewColumn): Dp = when (c.kind) {
-    "choice" -> 124.dp; "rating" -> 112.dp; "number" -> 104.dp; "date", "updated" -> 108.dp
+    "choice" -> 124.dp; "rating" -> 112.dp; "number" -> 104.dp; "date", "updated" -> 108.dp; "daterange" -> 168.dp
     "tags" -> 150.dp; "notebook" -> 170.dp; else -> 180.dp
 }
 val TITLE_MIN = 220.dp

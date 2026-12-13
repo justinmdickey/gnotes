@@ -73,6 +73,25 @@ class ViewsLogicTest {
         assertEquals(listOf("tag"), moved.conds.map { it.field }); assertTrue(moved.sort.isEmpty())
     }
 
+    @Test fun aDateRangeIsTwoDateFieldsToAView() {
+        val read = PropDef("rd", "Read", "daterange")
+        val t = NoteType("t1", "Book", "book", mine = true, properties = listOf(author, read))
+        val f = ViewsLogic.fields(t)
+        assertEquals(listOf("a", "rd", "rd.end"), f.take(3).map { it.id })
+        assertEquals(listOf("Read (start)", "Read (end)"), f.filter { it.id.startsWith("rd") }.map { it.name })
+        assertTrue(f.filter { it.id.startsWith("rd") }.all { it.kind == "date" })
+        assertEquals(listOf("Oldest first", "Newest first"), ViewsLogic.sortable(f).first { it.id == "rd.end" }.let { listOf(ViewsLogic.sortWord(it, "asc"), ViewsLogic.sortWord(it, "desc")) })
+        // A condition or sort on the finish survives staying on the same type, and goes with a type that lacks the property.
+        val kept = ViewsLogic.changeType(q(ViewCond("rd.end", "before", JsonPrimitive("today")), sort = listOf(ViewSort("rd.end", "asc"))), t)
+        assertEquals(listOf("rd.end"), kept.conds.map { it.field }); assertEquals(listOf("rd.end"), kept.sort.map { it.field })
+        val gone = ViewsLogic.changeType(q(ViewCond("rd.end", "before", JsonPrimitive("today")), sort = listOf(ViewSort("rd", "asc"))), other)
+        assertTrue(gone.conds.isEmpty() && gone.sort.isEmpty())
+        // The cell and the card say the range in words.
+        val r = row(mapOf("rd" to JsonObject(mapOf("start" to JsonPrimitive("2026-12-03"), "end" to JsonNull))))
+        val col = ViewsLogic.allColumns(t).first { it.id == "rd" }
+        assertEquals(listOf<ViewCell>(ViewCell.Meta("Started Dec 3")), ViewsLogic.cells(r, col, ViewRun(), nbs, today, L))
+    }
+
     @Test fun columnsToggleAndCapAtTwelve() {
         val layout = ViewsLogic.defaultLayout(book)
         assertEquals(listOf("a", "s", "r", "p", "d", "tags"), ViewsLogic.columnIds(layout))

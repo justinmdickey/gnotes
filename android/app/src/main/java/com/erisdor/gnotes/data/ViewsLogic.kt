@@ -63,7 +63,11 @@ object ViewsLogic {
         ViewField("updated", "Edited", "updated"), ViewField("pinned", "Pinned", "pinned"),
     )
 
-    fun fields(type: NoteType?): List<ViewField> = (type?.properties.orEmpty().map { ViewField(it.id, it.name, it.kind, it) }) + BUILTIN
+    /** A date range is two dates to a view: its start (the property's id) and its finish (`<id>.end`). */
+    fun fields(type: NoteType?): List<ViewField> = type?.properties.orEmpty().flatMap {
+        if (it.kind == "daterange") listOf(ViewField(it.id, "${it.name} (start)", "date", it), ViewField("${it.id}.end", "${it.name} (end)", "date", it))
+        else listOf(ViewField(it.id, it.name, it.kind, it))
+    } + BUILTIN
 
     val OPS: Map<String, List<String>> = mapOf(
         "text" to listOf("contains", "is", "empty", "not_empty"),
@@ -155,7 +159,7 @@ object ViewsLogic {
     /** Changing the type drops conditions and sorts whose field is not on the new one. */
     fun changeType(q: ViewQuery, to: NoteType): ViewQuery {
         val ok = (to.properties.map { it.id } + BUILTIN.map { it.id }).toSet()
-        return ViewQuery(to.id, q.conds.filter { it.field in ok }, q.sort.filter { it.field in ok })
+        return ViewQuery(to.id, q.conds.filter { it.field.removeSuffix(".end") in ok }, q.sort.filter { it.field.removeSuffix(".end") in ok })
     }
 
     fun allColumns(type: NoteType?): List<ViewColumn> =
@@ -292,6 +296,7 @@ object ViewsLogic {
             "number" -> (v as? JsonPrimitive)?.doubleOrNull?.let { listOf(ViewCell.Number(p.name, PropsLogic.formatNumber(it, p, locale))) }.orEmpty()
             "rating" -> (v as? JsonPrimitive)?.doubleOrNull?.toInt()?.coerceIn(0, 5)?.takeIf { it > 0 }?.let { listOf(ViewCell.Stars(it)) }.orEmpty()
             "date" -> str(v)?.takeIf { it.isNotEmpty() }?.let { listOf(ViewCell.Meta(shortDate(it, today, locale))) }.orEmpty()
+            "daterange" -> PropsLogic.formatRange(PropsLogic.range(PropertyValue(p.id, p.name, "daterange", v)), today, locale)?.let { listOf(ViewCell.Meta(it)) }.orEmpty()
             "choice" -> p.options.firstOrNull { it.id == str(v) }?.let { listOf(ViewCell.Choice(it)) }.orEmpty()
             "link" -> {
                 val ids = if (v is JsonArray) v.mapNotNull { str(it) } else listOfNotNull(str(v))
@@ -353,6 +358,7 @@ object ViewsLogic {
             return when (p.kind) {
                 "number" -> (v as? JsonPrimitive)?.doubleOrNull?.let { PropsLogic.formatNumber(it, p, locale) }
                 "date" -> str(v)?.takeIf { it.isNotEmpty() }?.let { shortDate(it, today, locale) }
+                "daterange" -> PropsLogic.formatRange(PropsLogic.range(PropertyValue(p.id, p.name, "daterange", v)), today, locale)
                 "choice" -> p.options.firstOrNull { it.id == str(v) }?.label
                 "link" -> (if (v is JsonArray) v.mapNotNull { str(it) } else listOfNotNull(str(v))).mapNotNull { run.links[it] }.joinToString(", ")
                 else -> str(v)

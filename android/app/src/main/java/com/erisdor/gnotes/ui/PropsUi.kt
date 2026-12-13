@@ -56,7 +56,7 @@ fun typeIconName(name: String): String = when {
 }
 
 private fun kindIcon(kind: String) = when (kind) {
-    "text" -> "kind_text"; "number" -> "kind_number"; "date" -> "calendar"; "choice" -> "kind_choice"; "rating" -> "star"; else -> "link"
+    "text" -> "kind_text"; "number" -> "kind_number"; "date" -> "calendar"; "daterange" -> "kind_daterange"; "choice" -> "kind_choice"; "rating" -> "star"; else -> "link"
 }
 
 /** Everything the properties UI needs from the open note; the screen builds it, the composables only draw it. */
@@ -163,7 +163,7 @@ fun PropGrid(host: PropsHost, panel: Boolean = false, modifier: Modifier = Modif
     }
 }
 
-private val ADD_KINDS = listOf("text" to "Text", "number" to "Number", "date" to "Date", "choice" to "Choice", "rating" to "Rating", "link" to "Link to a note")
+private val ADD_KINDS = listOf("text" to "Text", "number" to "Number", "date" to "Date", "daterange" to "Date range", "choice" to "Choice", "rating" to "Rating", "link" to "Link to a note")
 
 /** "Add property": a name and a kind, added to the type for every note that uses it (the web's add popover). */
 @Composable
@@ -239,6 +239,33 @@ private fun PropValueEditor(host: PropsHost, v: PropertyValue, d: PropDef?, pane
                     confirmButton = { GTextButton(onClick = { ds.selectedDateMillis?.let { ms -> PropsLogic.setDate(v, Instant.ofEpochMilli(ms).atOffset(ZoneOffset.UTC).toLocalDate().toString())?.let(host.onChange) }; picking = false }) { Text("Set") } },
                     dismissButton = { GTextButton(onClick = { picking = false }, tone = Tone.Quiet) { Text("Cancel") } },
                 ) { DatePicker(ds) }
+            }
+        }
+        "daterange" -> {
+            val r = PropsLogic.range(v)
+            var picking by remember { mutableStateOf(false) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val shown = PropsLogic.formatRange(r)
+                val base = Modifier.heightIn(min = 48.dp).wrapContentHeight(Alignment.CenterVertically)
+                Box(if (edit) base.clickable(role = Role.Button, onClickLabel = "Choose dates") { picking = true }.semantics { contentDescription = "${v.name}: choose dates" } else base, contentAlignment = Alignment.CenterStart) {
+                    if (shown != null) Text(shown, style = MaterialTheme.typography.bodyLarge) else Empty()
+                }
+                if (edit && !r.isEmpty) IconButton(onClick = { PropsLogic.setDateRange(v, null, null)?.let(host.onChange) }, Modifier.size(48.dp)) { GIconView("close", tint = c.dimFg, size = 14, desc = "Clear ${v.name}") }
+            }
+            if (picking) {
+                fun ms(iso: String?) = iso?.let { runCatching { java.time.LocalDate.parse(it).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli() }.getOrNull() }
+                fun day(ms: Long?) = ms?.let { Instant.ofEpochMilli(it).atOffset(ZoneOffset.UTC).toLocalDate().toString() }
+                val ds = rememberDateRangePickerState(initialSelectedStartDateMillis = ms(r.start), initialSelectedEndDateMillis = ms(r.end), initialDisplayedMonthMillis = ms(r.start ?: r.end))
+                DatePickerDialog(
+                    onDismissRequest = { picking = false },
+                    confirmButton = { GTextButton(onClick = { PropsLogic.setDateRange(v, day(ds.selectedStartDateMillis), day(ds.selectedEndDateMillis))?.let(host.onChange); picking = false }) { Text("Set") } },
+                    dismissButton = {
+                        Row {
+                            if (ds.selectedEndDateMillis != null) GTextButton(onClick = { ds.setSelection(ds.selectedStartDateMillis, null) }, tone = Tone.Quiet) { Text("Clear finish") }
+                            GTextButton(onClick = { picking = false }, tone = Tone.Quiet) { Text("Cancel") }
+                        }
+                    },
+                ) { DateRangePicker(ds, Modifier.weight(1f, fill = false), title = null, showModeToggle = false) }
             }
         }
         "choice" -> {

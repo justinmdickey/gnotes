@@ -81,6 +81,37 @@ class PropsLogicTest {
         assertNull(PropsLogic.setRating(v, 0))
     }
 
+    @Test fun aRatingAnotherClientWroteAsADoubleStillReadsAsStars() {
+        // The Linux app used to write 4.0; the server sends it back as 4.0, which intOrNull read as no rating at all.
+        val v = empty("rating").copy(value = JsonPrimitive(4.0))
+        assertEquals(4, PropsLogic.rating(v))
+        assertEquals("\u2605\u2605\u2605\u2605", PropsLogic.display(v, null))
+        assertEquals(5, PropsLogic.rating(empty("rating").copy(value = JsonPrimitive(4.6))))
+        assertEquals("tapping the star that is already lit clears it, whichever way it was written", JsonNull, PropsLogic.setRating(v, 4)!!.send)
+        assertEquals(JsonPrimitive(5), PropsLogic.setRating(v, 5)!!.send)
+    }
+
+    @Test fun aDateRangeReadsShowsAndSetsEitherEnd() {
+        val today = java.time.LocalDate.of(2026, 12, 13)
+        val v = empty("daterange")
+        assertTrue(PropsLogic.range(v).isEmpty); assertNull(PropsLogic.display(v, null))
+        val obj = { s: String?, e: String? -> v.copy(value = JsonObject(mapOf("start" to (s?.let(::JsonPrimitive) ?: JsonNull), "end" to (e?.let(::JsonPrimitive) ?: JsonNull)))) }
+        assertEquals("Dec 3 \u2192 Dec 12", PropsLogic.formatRange(PropsLogic.range(obj("2026-12-03", "2026-12-12")), today, Locale.US))
+        assertEquals("Started Dec 3", PropsLogic.formatRange(PropsLogic.range(obj("2026-12-03", null)), today, Locale.US))
+        assertEquals("Finished Dec 12", PropsLogic.formatRange(PropsLogic.range(obj(null, "2026-12-12")), today, Locale.US))
+        assertEquals("Nov 28, 2025 \u2192 Jan 2", PropsLogic.formatRange(PropsLogic.range(obj("2025-11-28", "2026-01-02")), today, Locale.US))
+        // The stored two-item list reads the same as the API's object.
+        assertEquals(PropsLogic.range(obj("2026-12-03", null)), PropsLogic.range(v.copy(value = JsonArray(listOf(JsonPrimitive("2026-12-03"), JsonPrimitive(""))))))
+        // Setting: both ends, only the start, and clearing; the same range again sends nothing.
+        val both = PropsLogic.setDateRange(v, "2026-12-03", "2026-12-12")!!
+        assertEquals(JsonObject(mapOf("start" to JsonPrimitive("2026-12-03"), "end" to JsonPrimitive("2026-12-12"))), both.send)
+        assertNull(PropsLogic.setDateRange(both.shown, "2026-12-03", "2026-12-12"))
+        val startOnly = PropsLogic.setDateRange(both.shown, "2026-12-03", null)!!
+        assertEquals(JsonObject(mapOf("start" to JsonPrimitive("2026-12-03"), "end" to JsonNull)), startOnly.send)
+        assertEquals(JsonNull, PropsLogic.setDateRange(startOnly.shown, null, null)!!.send)
+        assertNull(PropsLogic.setDateRange(v, null, null))
+    }
+
     @Test fun aChoiceIsSentByOptionIdAndShownByLabel() {
         val status = book.properties.first { it.name == "Status" }
         val reading = status.options.first { it.label == "Reading" }
