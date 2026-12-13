@@ -50,11 +50,11 @@ private val TREE_PAD = 12.dp
 /** The rows of the notebook tree, then the "N files, M folders" line. */
 fun LazyListScope.notebookTreeItems(
     rows: List<TreeRow>, footer: String, focus: String?, selectedNote: String?,
-    onFolder: (Notebook) -> Unit, onFolderMenu: (Notebook) -> Unit, onNote: (NoteSummary) -> Unit, onNoteMenu: (NoteSummary) -> Unit,
+    onFolder: (Notebook) -> Unit, onNewNote: (Notebook) -> Unit, onFolderMenu: (Notebook) -> Unit, onNote: (NoteSummary) -> Unit, onNoteMenu: (NoteSummary) -> Unit,
 ) {
     items(rows, key = { it.key }) { r ->
         when (r) {
-            is TreeRow.Folder -> FolderRow(r, focus == r.notebook.id, { onFolder(r.notebook) }, { onFolderMenu(r.notebook) })
+            is TreeRow.Folder -> FolderRow(r, focus == r.notebook.id, { onFolder(r.notebook) }, { onNewNote(r.notebook) }, { onFolderMenu(r.notebook) })
             is TreeRow.Leaf -> NoteLeaf(r, selectedNote == r.note.id, { onNote(r.note) }, { onNoteMenu(r.note) })
         }
     }
@@ -72,7 +72,7 @@ private fun Modifier.guides(depth: Int, color: Color) = if (depth == 0) this els
 }
 
 @Composable
-private fun FolderRow(r: TreeRow.Folder, focused: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun FolderRow(r: TreeRow.Folder, focused: Boolean, onClick: () -> Unit, onNewNote: () -> Unit, onLongClick: () -> Unit) {
     val c = Gnotes.colors
     val turn by animateFloatAsState(if (r.expanded) 0f else -90f, tween(GnotesTokens.Motion.fastMs, easing = GnotesTokens.Motion.easeOut), label = "chevron")
     val name = r.notebook.name
@@ -81,7 +81,7 @@ private fun FolderRow(r: TreeRow.Folder, focused: Boolean, onClick: () -> Unit, 
             .guides(r.depth, c.border).heightIn(min = GnotesTokens.Size.touch)
             .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
             .semantics { contentDescription = name; stateDescription = if (r.expanded) "Expanded" else "Collapsed" }
-            .padding(start = TREE_PAD + TREE_INDENT * r.depth, end = GnotesTokens.Space.xl),
+            .padding(start = TREE_PAD + TREE_INDENT * r.depth),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(24.dp).rotate(turn), Alignment.Center) {
@@ -89,6 +89,9 @@ private fun FolderRow(r: TreeRow.Folder, focused: Boolean, onClick: () -> Unit, 
         }
         Text(name, Modifier.weight(1f).padding(vertical = 10.dp), color = c.fg, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (r.noteCount > 0) Text("${r.noteCount}", color = c.mutedFg, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp), maxLines = 1)
+        // Same width with or without the +, so the counts line up down the list.
+        if (r.notebook.canEdit) IconButton(onNewNote, Modifier.size(GnotesTokens.Size.touch)) { GIconView("plus", tint = c.mutedFg, size = 18, desc = "New note in $name") }
+        else Spacer(Modifier.width(GnotesTokens.Size.touch))
     }
 }
 

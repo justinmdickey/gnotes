@@ -102,6 +102,8 @@ fun NoteListScreen(
     val treeRows = remember(tree.notebooks, tree.notes, expanded, treeSort, treeMode) {
         if (treeMode) com.erisdor.gnotes.data.NotebookTree.flatten(tree.notebooks, tree.notes, expanded, treeSort) else emptyList()
     }
+    SideEffect { ui.treeNewTarget = if (treeMode) com.erisdor.gnotes.data.NotebookTree.newNoteTarget(tree.notebooks, expanded, focusId) else null }
+    DisposableEffect(Unit) { onDispose { ui.treeNewTarget = null } }
     fun setExpanded(v: Set<String>) { expanded = v; ui.treeExpanded = v }
     fun focusOn(id: String?) { focus = id; ui.treeFocus = id }
     val scribeTab = container.ui.scribe
@@ -154,6 +156,7 @@ fun NoteListScreen(
                                 focusOn(nb.id)
                                 if (open) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
                             },
+                            onNewNote = { nb -> focusOn(nb.id); setExpanded(expanded + nb.id); ops.newNote(nb.id) { nav.openNote(it) } },
                             onFolderMenu = { nb ->
                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                 sheet = nb.name to (treeFolderActions(nb, nav, ops) { focusOn(nb.id); setExpanded(expanded + nb.id) } + notebookActions(nb, nav, ops))
