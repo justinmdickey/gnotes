@@ -47,7 +47,7 @@ export interface TreeNote {
   type_id?: string | null;
 }
 
-export type PropKind = "text" | "number" | "date" | "choice" | "rating" | "link";
+export type PropKind = "text" | "number" | "date" | "choice" | "rating" | "link" | "daterange";
 export type OptStyle = "plain" | "accent" | "strong";
 export interface PropOption {
   id: string;

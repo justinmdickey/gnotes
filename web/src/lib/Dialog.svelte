@@ -8,7 +8,8 @@
     children,
     actions,
     wide = false,
-  }: { title?: string; onclose: () => void; children: Snippet; actions?: Snippet; wide?: boolean } = $props();
+    wider = false,
+  }: { title?: string; onclose: () => void; children: Snippet; actions?: Snippet; wide?: boolean; wider?: boolean } = $props();
   let dialog: HTMLDialogElement;
   let panel: HTMLDivElement;
 
@@ -33,7 +34,7 @@
 <dialog bind:this={dialog} oncancel={cancel}>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="scrim" transition:fadeIn onclick={onclose}></div>
-  <div bind:this={panel} class="panel" class:wide tabindex="-1" transition:sheet>
+  <div bind:this={panel} class="panel" class:wide class:wider tabindex="-1" transition:sheet>
     <div class="handle" aria-hidden="true"></div>
     <div class="body">
       {#if title}<h2>{title}</h2>{/if}
@@ -92,6 +93,10 @@
     width: min(480px, 100%);
   }
 
+  .panel.wider {
+    width: min(600px, 100%);
+  }
+
   .handle {
     display: none;
   }
@@ -126,7 +131,8 @@
     }
 
     .panel,
-    .panel.wide {
+    .panel.wide,
+    .panel.wider {
       width: 100%;
       max-height: calc(100dvh - 48px - var(--safe-top));
       border-radius: 18px 18px 0 0;

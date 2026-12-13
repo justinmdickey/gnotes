@@ -40,8 +40,8 @@ export function loadSavedTypes() {
   });
 }
 
-export const KIND_ICON = { text: "kind_text", number: "kind_number", date: "calendar", choice: "kind_choice", rating: "star", link: "link" } as const;
-export const KIND_LABEL: Record<PropKind, string> = { text: "Text", number: "Number", date: "Date", choice: "Choice", rating: "Rating", link: "Link to a note" };
+export const KIND_ICON = { text: "kind_text", number: "kind_number", date: "calendar", daterange: "kind_daterange", choice: "kind_choice", rating: "star", link: "link" } as const;
+export const KIND_LABEL: Record<PropKind, string> = { text: "Text", number: "Number", date: "Date", choice: "Choice", rating: "Rating", link: "Link to a note", daterange: "Date range" };
 export const TYPE_ICONS = ["note", "book", "recipe", "car", "plant", "person_type", "place", "project", "money", "health", "home", "star"] as const;
 /** The server's icon names; `person` there is `person_type` here (the other is a filled avatar). */
 export const typeIcon = (name: string) => (name === "person" ? "person_type" : (TYPE_ICONS as readonly string[]).includes(name) ? name : "note") as (typeof TYPE_ICONS)[number];
@@ -61,4 +61,34 @@ export function formatDate(iso: string): string {
   if (!m) return iso;
   const d = new Date(+m[1], +m[2] - 1, +m[3]);
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+/**
+ * A date range's value as `[start, end]`, an end left open as null; null when it holds neither. A note's own value is a
+ * list of two strings; a view's row (and the agent API) says `{ start, end }`.
+ */
+export function rangeEnds(v: unknown): [string | null, string | null] | null {
+  let a: unknown, b: unknown;
+  if (Array.isArray(v) && v.length === 2) [a, b] = v;
+  else if (v && typeof v === "object" && !Array.isArray(v)) ({ start: a, end: b } = v as { start?: unknown; end?: unknown });
+  else return null;
+  const s = (x: unknown) => (typeof x === "string" && x ? x : null);
+  return s(a) || s(b) ? [s(a), s(b)] : null;
+}
+
+/** A day as "Dec 3", with the year when it isn't this one. */
+export function shortDate(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!m) return iso;
+  const d = new Date(+m[1], +m[2] - 1, +m[3]);
+  return d.toLocaleDateString(undefined, d.getFullYear() === new Date().getFullYear() ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
+}
+
+/** "Dec 3 → Dec 12", "Started Dec 3" (still going), "Finished Dec 12"; null when empty. */
+export function formatRange(v: unknown): string | null {
+  const r = rangeEnds(v);
+  if (!r) return null;
+  const [a, b] = r;
+  if (a && b) return `${shortDate(a)} \u2192 ${shortDate(b)}`;
+  return a ? `Started ${shortDate(a)}` : `Finished ${shortDate(b!)}`;
 }

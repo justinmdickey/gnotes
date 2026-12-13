@@ -3207,6 +3207,56 @@ try {
   await hal.waitForFunction(() => [...document.querySelectorAll(".propgrid .prop-label")].some((l) => l.textContent.includes("Pages")), { timeout: 8000 });
   check(true, "a property added from a note appears on every Book, live");
 
+  // A date range: start only, then both ends, then a clear, and it survives a reload.
+  await alice.click(".propgrid .add-prop");
+  await alice.waitForSelector(".propgrid .add-pop input");
+  await alice.type(".propgrid .add-pop input", "Read");
+  await alice.evaluate(() => [...document.querySelectorAll(".propgrid .add-pop .menu-item")].find((b) => b.textContent.includes("Date range")).click());
+  await alice.click(".propgrid .add-pop .suggested");
+  await alice.waitForSelector(".propgrid button[aria-label='Read: choose dates']", { timeout: 8000 });
+  const rangeText = () => alice.$eval(".propgrid button[aria-label='Read: choose dates']", (e) => e.textContent.trim());
+  const rangeApi = async () => {
+    const r = await noteState(bookId);
+    const v = Object.values(r.props ?? {}).find((x) => Array.isArray(x) && x.length === 2);
+    return v ? { start: v[0] || null, end: v[1] || null } : null;
+  };
+  const clickDone = () => alice.evaluate(() => [...document.querySelectorAll("dialog .actions button")].find((b) => b.textContent === "Done").click());
+  check((await rangeText()) === "Empty", "a new date range is empty");
+  await alice.click(".propgrid button[aria-label='Read: choose dates']");
+  await alice.waitForSelector(".month button[data-day]");
+  check((await alice.$$(".month")).length === 2, "the range picker shows two months");
+  const dayBtn = (n) => alice.evaluate((n) => { const b = [...document.querySelectorAll(".month button[data-day]")][n]; b.click(); return b.dataset.day; }, n);
+  const d1 = await dayBtn(2);
+  await clickDone();
+  await alice.waitForFunction(() => document.querySelector(".propgrid button[aria-label='Read: choose dates']")?.textContent.startsWith("Started"), { timeout: 5000 });
+  check(true, `a start alone reads as Started (${await rangeText()})`);
+  await alice.click(".propgrid button[aria-label='Read: choose dates']");
+  await alice.waitForSelector(".month button[data-day]");
+  const d2 = await dayBtn(9);
+  await clickDone();
+  await alice.waitForFunction(() => document.querySelector(".propgrid button[aria-label='Read: choose dates']")?.textContent.includes("→"), { timeout: 5000 });
+  check(true, `start then finish reads as a range (${await rangeText()})`);
+  let rv;
+  for (let i = 0; i < 40; i++) {
+    rv = await rangeApi();
+    if (rv?.end) break;
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  check(rv?.start === d1 && rv?.end === d2, `the server holds the range (${JSON.stringify(rv)} vs ${d1}, ${d2})`);
+  await alice.reload();
+  await alice.waitForFunction(() => document.querySelector(".propgrid button[aria-label='Read: choose dates']")?.textContent.includes("→"), { timeout: 8000 });
+  check(true, "a date range survives a reload");
+  await alice.click(".propgrid button[aria-label='Read: choose dates']");
+  await alice.waitForSelector("button[aria-label='Clear the finish']");
+  await alice.click("button[aria-label='Clear the finish']");
+  await clickDone();
+  await alice.waitForFunction(() => document.querySelector(".propgrid button[aria-label='Read: choose dates']")?.textContent.startsWith("Started"), { timeout: 5000 });
+  check(true, "clearing the finish leaves the start");
+  await alice.waitForFunction(() => !document.querySelector("dialog"), { timeout: 5000 });
+  await alice.click(".propgrid button[aria-label='Clear Read']");
+  await alice.waitForFunction(() => document.querySelector(".propgrid button[aria-label='Read: choose dates']")?.textContent.trim() === "Empty", { timeout: 5000 });
+  check(true, "clearing the range empties it");
+
   // ---- Relationships (phase 2): a Car service belongs to a car, the car lists its services ----
   const api2 = (method, path, body) => alice.evaluate((method, path, body) => fetch(`/api${path}`, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }).then((r) => r.json().catch(() => ({}))), method, path, body);
   const titled = async (text) => {
