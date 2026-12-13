@@ -716,6 +716,56 @@ check("a new server's first account is made from sign-in", code === 0 && setupDu
   }
 }
 
+// A date range property: a range set through the API shows in the app, a start alone set in the app reaches the
+// server as a range with an open finish, and clearing it removes the value.
+{
+  const year = new Date().getFullYear();
+  await ann.call("POST", "/types", { name: "Reading log", properties: [{ name: "Dates", kind: "daterange" }] });
+  const logNote = await ann.note();
+  await demo.write(ann, logNote, "# Piranesi\n\nMirrors.");
+  await ann.call("PATCH", `/notes/${logNote}/props`, { type: "Reading log", properties: { Dates: { start: `${year}-03-03`, end: `${year}-03-09` } } });
+  const runRange = demo.runApp({
+    env: {
+      GNOTES_DRIVE: [
+        "wait-tree",
+        "open note:Piranesi",
+        "wait-loaded",
+        "wait-type Reading log",
+        "wait-prop Dates: Mar 3 \u2192 Mar 9",
+        `set-prop Dates=${year}-04-01/`,
+        "wait-prop Dates: Started Apr 1",
+        `signal ${f("range-set")}`,
+        `wait-file ${f("range-api")}`,
+        "wait-prop Dates: Finished Apr 20",
+        `set-prop Dates=`,
+        `signal ${f("range-cleared")}`,
+        "sleep 800",
+        "quit",
+      ].join("\n"),
+    },
+  });
+  await waitFile("range-set");
+  let ranged;
+  for (let t = 0; t < 8000; t += 200) {
+    ranged = await ann.call("PATCH", `/notes/${logNote}/props`, { properties: {} });
+    if (Object.values(ranged.props ?? {}).some((v) => Array.isArray(v) && v[1] === "")) break;
+    await sleep(200);
+  }
+  check("a start set in the app is kept with an open finish", JSON.stringify(Object.values(ranged.props)) === JSON.stringify([[`${year}-04-01`, ""]]), ranged.props);
+  await ann.call("PATCH", `/notes/${logNote}/props`, { properties: { Dates: { start: null, end: `${year}-04-20` } } });
+  signal("range-api");
+  await waitFile("range-cleared");
+  let gone;
+  for (let t = 0; t < 8000; t += 200) {
+    gone = await ann.call("PATCH", `/notes/${logNote}/props`, { properties: {} });
+    if (Object.keys(gone.props ?? {}).length === 0) break;
+    await sleep(200);
+  }
+  check("clearing the range in the app removes it", Object.keys(gone.props ?? {}).length === 0, gone.props);
+  ({ code, stderr } = await runRange);
+  check("a date range shows in the app, whichever end is set", code === 0, { code, stderr });
+}
+
 // Saved views: a table of one type's notes, filtered, sorted, saved, copied, renamed and deleted in the
 // app, with the server holding the views.
 {
