@@ -332,10 +332,11 @@ private suspend fun readShared(context: android.content.Context, address: String
     Ops.SharedFile(name, resolver.getType(uri) ?: "image/jpeg", data)
 }
 
-/** True while a toast is up; floating + buttons rise out of its way instead of sitting under it. */
 /** The open note screen's "find in note" action, so Ctrl+F reaches it from the app root before any line has focus (#101). */
 class FindHook { var onFind: (() -> Unit)? = null }
 val LocalFindHook = compositionLocalOf { FindHook() }
+
+/** True while a toast is up; floating + buttons rise out of its way instead of sitting under it. */
 val LocalToastShowing = compositionLocalOf<State<Boolean>> { mutableStateOf(false) }
 
 /** Lifts a floating button above the toast (about its height) and drops it back when the toast goes. */
