@@ -79,10 +79,19 @@ object MarkdownEdit {
     }
 
     /**
-     * What the Markdown text field does with one change the keyboard made: [EmbedGuard] keeps collapsed attachment links whole,
-     * then a newline continues a list ([afterEnter]). [before] is the text and selection before the change, [after] as the keyboard left them.
+     * What the Markdown text field does with one change the keyboard made: a URL pasted over selected text becomes a Markdown link
+     * ([LinkPaste]), attachment links stay whole ([EmbedGuard]), and a newline continues a list ([afterEnter]). [before] is the text and
+     * selection before the change, [after] as the keyboard left them.
      */
     fun typed(before: Edit, after: Edit): Edit {
+        val a = minOf(before.start, before.end); val b = maxOf(before.start, before.end)
+        if (b > a) {
+            val sel = before.text.substring(a, b)
+            val ins = after.text.substring(a, after.text.length - (before.text.length - b))
+            if (ins.length > 1 && !ins.contains('\n')) LinkPaste.wrap(sel, ins)?.let { link ->
+                return Edit(before.text.substring(0, a) + link + before.text.substring(b), a + link.length)
+            }
+        }
         val g = EmbedGuard.apply(before.text, after.text, after.start, after.end)
         val guarded = if (g.text == after.text && g.start == after.start && g.end == after.end) after else Edit(g.text, g.start, g.end)
         val fixed = afterEnter(Edit(before.text, before.start), Edit(guarded.text, guarded.start))

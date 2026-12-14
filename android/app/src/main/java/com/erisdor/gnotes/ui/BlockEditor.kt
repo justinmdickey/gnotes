@@ -106,6 +106,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.unit.Density
 import com.erisdor.gnotes.data.Edit
+import com.erisdor.gnotes.data.LinkPaste
 import com.erisdor.gnotes.data.MdBlock
 import com.erisdor.gnotes.data.Marks
 import com.erisdor.gnotes.data.Parsed
@@ -1164,6 +1165,18 @@ private class EditFilter(val eb: EBlock, val ed: BlockEditor) : InputTransformat
             if (!leave) {
                 revertAllChanges()
                 ed.scope.launch { ed.enter(eb, full, cuts, caret) }
+                return
+            }
+        }
+
+        // A URL pasted over selected text becomes a Markdown link over it, read as any other mark (the web and Linux apps do the same).
+        if (eb.styled && kind != BKind.Code && ch.to > ch.from && ch.ins.length > 1 && !ch.ins.contains('\n') && !ch.ins.contains('[') && !ch.ins.contains(']') && !oldVis.contains('\n')) {
+            val sel = oldVis.substring(ch.from, ch.to)
+            LinkPaste.wrap(sel, ch.ins)?.let { link ->
+                val a = ch.from; val z = ch.from + link.length
+                replace(0, length, SENT + oldVis.substring(0, a) + link + oldVis.substring(ch.to))
+                selection = TextRange(z + 1)
+                eb.runs = (Styles.parse(oldVis.substring(0, a) + link + oldVis.substring(ch.to))).runs
                 return
             }
         }
