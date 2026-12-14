@@ -3,6 +3,8 @@
     label: string;
     icon?: IconName;
     destructive?: boolean;
+    /** Draws a thin line above the item, splitting the menu into sections. */
+    separator?: boolean;
     /** A choice among several: shows a check when on, and a blank where the check goes when off. */
     checked?: boolean;
     onselect: () => void;
@@ -82,6 +84,7 @@
 
 {#snippet list()}
   {#each items as item (item.label)}
+    {#if item.separator}<div class="separator" role="separator"></div>{/if}
     <button
       class="flat item"
       class:destructive={item.destructive}
@@ -156,6 +159,12 @@
     padding: 0 12px;
     font-weight: 400;
     border-radius: var(--radius-sm);
+  }
+
+  .separator {
+    height: 1px;
+    margin: 4px 0;
+    background: var(--border);
   }
 
   .check {

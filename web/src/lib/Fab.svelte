@@ -95,6 +95,8 @@
     flex-direction: column;
     align-items: flex-end;
     gap: 10px;
+    max-height: calc(100dvh - 160px);
+    overflow-y: auto;
   }
 
   /* Labeled pills, their icons lined up over the button's. */

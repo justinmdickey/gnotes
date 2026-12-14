@@ -256,17 +256,19 @@ const closed = (page) => page.waitForFunction(() => !document.querySelector("dia
 
 const text = (page) => page.$eval(".cm-content", (el) => el.innerText);
 
-/** The labels in the note's actions, opened from its floating button. */
+/** The labels in the note's actions: a ⋮ menu in the header on wide screens, the floating button on phones. */
 async function openNoteActions(page) {
-  await page.click(".editor button[aria-label='Note actions']");
-  await page.waitForSelector(".editor [role=menuitem]");
-  return page.evaluate(() => [...document.querySelectorAll(".editor [role=menuitem]")].map((b) => b.textContent.trim()));
+  const trigger = ".editor header button[aria-label='More'], .editor button[aria-label='Note actions']";
+  await page.waitForSelector(trigger);
+  await page.click(trigger);
+  await page.waitForSelector("[role=menuitem]");
+  return page.evaluate(() => [...document.querySelectorAll("[role=menuitem]")].map((b) => b.textContent.trim()));
 }
 
 /** Picks one of the note's actions. */
 async function noteAction(page, label) {
   await openNoteActions(page);
-  await page.evaluate((l) => [...document.querySelectorAll(".editor [role=menuitem]")].find((b) => b.textContent.includes(l)).click(), label);
+  await page.evaluate((l) => [...document.querySelectorAll("[role=menuitem]")].find((b) => b.textContent.includes(l)).click(), label);
 }
 
 /** The note with a table and a kanban board, for screenshots. */
@@ -998,15 +1000,18 @@ try {
   await alice.click(".pane.list .search .clear");
   await alice.evaluate((h) => (location.hash = h), noteHash);
   await alice.waitForFunction(() => document.querySelector(".cm-content")?.innerText.includes("bread"));
-  // The note's actions are in a floating button now, not the headerbar; the AI ones need the AI chat model.
-  check(await alice.evaluate(() => !document.querySelector(".editor header button[aria-label='Note menu']")), "the headerbar has no note menu");
+  // On wide screens the note's actions are a ⋮ menu in the headerbar, not a floating button; the AI ones need the AI chat model.
+  check(
+    await alice.evaluate(() => !!document.querySelector(".editor header button[aria-label='More']") && !document.querySelector(".editor .fab-box")),
+    "on a wide screen the note's actions are in a headerbar menu, with no floating button",
+  );
   check(
     await alice.evaluate(() => {
-      const fab = getComputedStyle(document.querySelector(".editor button[aria-label='Note actions']")).backgroundColor;
-      const probe = document.body.appendChild(Object.assign(document.createElement("div"), { style: "background: var(--popover-bg)" }));
-      const neutral = getComputedStyle(probe).backgroundColor;
+      const menu = getComputedStyle(document.querySelector(".editor header button[aria-label='More']")).backgroundColor;
+      const probe = document.body.appendChild(Object.assign(document.createElement("div"), { style: "background: var(--accent)" }));
+      const accent = getComputedStyle(probe).backgroundColor;
       probe.remove();
-      return fab === neutral;
+      return menu !== accent;
     }),
     "the note's actions button is neutral, leaving blue to the main action",
   );
@@ -1015,7 +1020,7 @@ try {
   check(plain.join(",") === "Photo,Voice Memo,File,Hide from Tasks,Clear Done,History,Pin,Move to…,Move to Trash", `without AI, the note's actions are Photo, Voice Memo, File, its Tasks actions, History, Pin, Move to… and Move to Trash (${plain})`);
   await alice.keyboard.press("Escape");
   await alice.waitForFunction(() => !document.querySelector("[role=menuitem]"));
-  check(await alice.evaluate(() => document.activeElement?.matches("button[aria-label='Note actions']")), "Escape closes the note's actions, back on their button");
+  check(await alice.evaluate(() => document.activeElement?.matches("button[aria-label='More']")), "Escape closes the note's actions, back on their button");
 
   // Settings: an admin resets Bob's password, and Bob's open app drops to the login screen.
   await alice.click("nav button[aria-label='Settings']");
@@ -1164,7 +1169,7 @@ try {
   // Summarize, in the note's actions, makes a summary in a sheet the first time, and says when the note has moved on.
   check(await alice.evaluate(() => !document.querySelector(".editor [role=tablist]")), "the note has no Note / Summary row of its own");
   check((await openNoteActions(alice)).includes("Summarize"), "with no summary yet, the note's actions offer to Summarize");
-  await alice.evaluate(() => [...document.querySelectorAll(".editor [role=menuitem]")].find((b) => b.textContent.includes("Summarize")).click());
+  await alice.evaluate(() => [...document.querySelectorAll("[role=menuitem]")].find((b) => b.textContent.includes("Summarize")).click());
   await alice.waitForSelector("dialog .summary-state .spinner");
   await alice.waitForFunction(() => document.querySelector("dialog .summary-page .cm-content")?.innerText.includes("Things to buy this week."), { timeout: 5000 });
   check(
@@ -1692,10 +1697,10 @@ try {
   for (let i = 0; i < 20; i++) {
     if ((await openNoteActions(alice)).includes("Pin")) break;
     await alice.keyboard.press("Escape");
-    await alice.waitForFunction(() => !document.querySelector(".editor [role=menuitem]"));
+    await alice.waitForFunction(() => !document.querySelector("[role=menuitem]"));
     await new Promise((r) => setTimeout(r, 250));
   }
-  await alice.evaluate(() => [...document.querySelectorAll(".editor [role=menuitem]")].find((b) => b.textContent.trim() === "Pin").click());
+  await alice.evaluate(() => [...document.querySelectorAll("[role=menuitem]")].find((b) => b.textContent.trim() === "Pin").click());
   await alice.click(".pane.editor header button[aria-label='Back to Packing']");
   await alice.waitForFunction(() => {
     const rows = [...document.querySelectorAll(".pane.list .note")];
@@ -2119,7 +2124,7 @@ try {
   // Voice Memo in the note's actions starts recording, without the keyboard or format bar.
   await noteAction(alice, "Voice Memo");
   await alice.waitForSelector(".recorder .stop:not([disabled])");
-  check(await alice.evaluate(() => !document.querySelector(".editor button[aria-label='Note actions']")), "Voice Memo in the note's actions starts recording, and the actions button steps aside");
+  check(await alice.evaluate(() => !document.querySelector(".editor header button[aria-label='More']")), "Voice Memo in the note's actions starts recording, and the actions button steps aside");
   await alice.click(".recorder button[aria-label='Discard recording']");
   await alice.waitForFunction(() => !document.querySelector(".recorder") && !document.querySelector(".cm-listening"));
   // A voice memo records, embeds a player, and gets its transcript underneath.

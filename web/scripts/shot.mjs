@@ -375,9 +375,9 @@ async function go(page, target) {
     await page.waitForFunction(() => !document.querySelector("dialog"));
   }
   // Nor open note actions or an AI Prompt block.
-  if (await page.$(".editor [role=menuitem], .cm-ai-prompt")) {
+  if (await page.$("[role=menuitem], .cm-ai-prompt")) {
     await page.keyboard.press("Escape");
-    await page.waitForFunction(() => !document.querySelector(".editor [role=menuitem], .cm-ai-prompt"));
+    await page.waitForFunction(() => !document.querySelector("[role=menuitem], .cm-ai-prompt"));
   }
   await page.evaluate((h) => (location.hash = h), hash);
   if (kind === "search") {
@@ -437,12 +437,12 @@ async function go(page, target) {
     }
   }
   // Typing: the cursor in the note, with the format bar (on phones, the keyboard bar) up.
-  // The note's actions: its floating button, opened.
+  // The note's actions: the floating button on phones, the headerbar's ⋮ menu on wide screens.
   if (kind === "fab" || kind === "tidy" || kind === "editai" || kind === "history") {
-    await page.waitForSelector(".editor button[aria-label='Note actions']");
+    await page.waitForSelector(".editor button[aria-label='Note actions'], .editor header button[aria-label='More']");
     await settle(300);
-    await page.click(".editor button[aria-label='Note actions']");
-    await page.waitForSelector(".editor [role=menuitem]");
+    await page.click(".editor button[aria-label='Note actions'], .editor header button[aria-label='More']");
+    await page.waitForSelector("[role=menuitem]");
   }
   // A note's type picker, opened from its chip.
   if (kind === "picktype") {
@@ -451,7 +451,7 @@ async function go(page, target) {
     await page.click(".type-chip");
     await settle(500);
   }
-  const action = (label) => page.evaluate((l) => [...document.querySelectorAll(".editor [role=menuitem]")].find((b) => b.textContent.includes(l)).click(), label);
+  const action = (label) => page.evaluate((l) => [...document.querySelectorAll("[role=menuitem]")].find((b) => b.textContent.includes(l)).click(), label);
   if (kind === "history") {
     await action("History");
     await page.waitForSelector("dialog .boxed-list .row");

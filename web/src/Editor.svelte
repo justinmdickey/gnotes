@@ -29,6 +29,7 @@
   import { sync, type NoteHandler } from "./lib/sync";
   import { cache, dropQueued, editing, flush, isQueued, whenCreated } from "./lib/offline";
   import Fab from "./lib/Fab.svelte";
+  import Menu from "./lib/Menu.svelte";
   import type { MenuItem } from "./lib/Menu.svelte";
   import StatusPage from "./lib/StatusPage.svelte";
   import { app, colorFor, composeNote, goBack, importable, navigate, openNote, pathOf, pinNote, refreshTree, retitle, saveTree, trashNote, twoPane, viewTitle, type View } from "./lib/store.svelte";
@@ -540,6 +541,15 @@
   ]);
 
   /**
+   * The same actions in the header's ⋮ menu on wide screens, where the floating button is not:
+   * the GTK app's sections — media, AI, tasks, then the rest — get a line between them.
+   */
+  const menuActions = $derived.by<MenuItem[]>(() => {
+    const sections = new Set(["Summary", "Summarize", "Hide from Tasks", "Show in Tasks", "History"]);
+    return actions.map((a, i) => (i > 0 && sections.has(a.label) ? { ...a, separator: true } : a));
+  });
+
+  /**
    * The Reminder sheet for the cursor's line, from the format bar or a tap on a task's date chip:
    * when it's due, its time and its repeat. `had` is what the line said when it opened.
    */
@@ -980,6 +990,10 @@
           <Icon name="share" />{#if !media.phone}<span>Share</span>{/if}
         </button>
       {/if}
+      {#if !media.phone && actions.length && loaded && !lost && !recording}
+        <!-- Wide screens keep the note's actions in a ⋮ menu here, as the Linux and Android apps do. -->
+        <Menu label="More" items={menuActions} />
+      {/if}
       {#if twoPane()}
         <!-- The folder's New note button is hidden under the note, so it moves up here. -->
         <button class="suggested icon new" title="New Note" aria-label="New Note" onclick={() => composeNote()}>
@@ -1117,8 +1131,8 @@
       onclose={discardRecording}
     />
   {/if}
-  <!-- The note's actions. On phones it steps aside while you type. -->
-  {#if actions.length && loaded && !lost && !recording && !(focused && media.phone)}
+  <!-- The note's actions: a floating button on phones, which steps aside while you type; wide screens carry them in the header's menu. -->
+  {#if media.phone && actions.length && loaded && !lost && !recording && !focused}
     <Fab label="Note actions" icon="more" items={actions} />
   {/if}
 </section>
