@@ -9,10 +9,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 
 /** How one screen replaces another: Material's shared axis for going deeper and back, a fade through between places. */
@@ -39,3 +41,10 @@ class BarTint {
 }
 
 val LocalBarTint = staticCompositionLocalOf { BarTint() }
+
+/** Motion for list rows when items are added, removed or moved: fade in/out quickly, slide placement smoothly. */
+fun LazyItemScope.rowMotion(): Modifier = Modifier.animateItem(
+    fadeInSpec = tween(GnotesTokens.Motion.fastMs),
+    placementSpec = tween(GnotesTokens.Motion.slideMs, easing = GnotesTokens.Motion.easeOut),
+    fadeOutSpec = tween(GnotesTokens.Motion.fastMs),
+)

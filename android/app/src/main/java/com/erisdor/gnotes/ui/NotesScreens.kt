@@ -169,20 +169,20 @@ fun NoteListScreen(
                         )
                         if (!treeMode) items(shownFolders, key = { "f" + it.id }) { nb ->
                             ListRow(
-                                nb.name, leadingIcon = if (isRoot) "folder" else null, trailing = "${TreeLogic.noteCount(tree.notes, tree.notebooks, nb.id)}",
+                                nb.name, Modifier.rowMotion(), leadingIcon = if (isRoot) "folder" else null, trailing = "${TreeLogic.noteCount(tree.notes, tree.notebooks, nb.id)}",
                                 trailingIcon = if (nb.shared || nb.owner != displayName) "person" else null,
                                 onLongClick = { sheet = nb.name to notebookActions(nb, nav, ops) }, onClick = { nav.openFolder(nb.id) },
                             )
                         }
-                        if (isRoot && !recent && !treeMode) items(notes, key = { "n" + it.id }) { n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, false) { sheet = it } }
+                        if (isRoot && !recent && !treeMode) items(notes, key = { "n" + it.id }) { n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, false, Modifier.rowMotion()) { sheet = it } }
                         if (isRoot && !recent) viewsGroup(views.list, allTypes.any { it.mine && !it.deleted }, viewsOffline, onNew = { nav.go(Routes.NEW_VIEW) }) { v -> container.views.keepDraft(v.id, null); nav.go(Routes.view(v.id)) }
                         if (showRecent) {
                             NoteGroups.group(notes, today).forEach { (label, group) ->
-                                item(key = "h$label") { SectionHeader(label) }
-                                items(group, key = { "n" + it.id }) { n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, place is Place.SharedWithYou) { sheet = it } }
+                                item(key = "h$label") { SectionHeader(label, Modifier.rowMotion()) }
+                                items(group, key = { "n" + it.id }) { n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, place is Place.SharedWithYou, Modifier.rowMotion()) { sheet = it } }
                             }
                         } else if (!isRoot) {
-                            items(notes, key = { "n" + it.id }) { n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, place is Place.SharedWithYou) { sheet = it } }
+                            items(notes, key = { "n" + it.id }) { n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, place is Place.SharedWithYou, Modifier.rowMotion()) { sheet = it } }
                         }
                     }
                 }
@@ -206,9 +206,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.viewsGroup(
     if (list.isEmpty() && !hasType) return
     item(key = "views-head") { SectionHeader("Views") }
     items(list, key = { "v" + it.id }) { v ->
-        ListRow(v.name, Modifier.then(if (offline) Modifier.alpha(0.5f) else Modifier), leadingIcon = "table", trailing = v.count?.toString()) { onOpen(v) }
+        ListRow(v.name, Modifier.rowMotion().then(if (offline) Modifier.alpha(0.5f) else Modifier), leadingIcon = "table", trailing = v.count?.toString()) { onOpen(v) }
     }
-    if (list.isEmpty()) item(key = "views-new") { ListRow("New view", leadingIcon = "plus") { onNew() } }
+    if (list.isEmpty()) item(key = "views-new") { ListRow("New view", Modifier.rowMotion(), leadingIcon = "plus") { onNew() } }
 }
 
 /** What's shared with you: notebooks and notes you don't own whose parent you can't see, so they show at the top of Shared. */
@@ -232,7 +232,8 @@ private fun notebookActions(nb: Notebook, nav: Navigator, ops: Ops): List<SheetA
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NoteRowSwipe(
-    n: NoteSummary, me: String, today: LocalDate, selected: Boolean, ops: Ops, nav: Navigator, showOwner: Boolean, openSheet: (Pair<String, List<SheetAction>>) -> Unit,
+    n: NoteSummary, me: String, today: LocalDate, selected: Boolean, ops: Ops, nav: Navigator, showOwner: Boolean,
+    modifier: Modifier = Modifier, openSheet: (Pair<String, List<SheetAction>>) -> Unit,
 ) {
     val canTrash = n.role == "owner"
     val haptics = rememberHaptics()
@@ -244,6 +245,7 @@ private fun NoteRowSwipe(
         }
     })
     SwipeToDismissBox(
+        modifier = modifier,
         state = state,
         enableDismissFromEndToStart = canTrash,
         backgroundContent = {
