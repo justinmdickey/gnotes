@@ -9,7 +9,7 @@
   import Shortcuts from "./lib/Shortcuts.svelte";
   import StatusPage from "./lib/StatusPage.svelte";
   import { addableView, app, composeNote, goBack, importable, importNotes, openSettings, parentView, readHash, startSession, twoPane, viewTitle } from "./lib/store.svelte";
-  import { easeOut, fadeIn, media, motion, ms, page, standalone } from "./lib/ui.svelte";
+  import { easeOut, fadeIn, media, motion, page, standalone } from "./lib/ui.svelte";
   import Ask from "./Ask.svelte";
   import Editor from "./Editor.svelte";
   import Join from "./Join.svelte";
@@ -333,9 +333,7 @@
     </div>
   {/if}
   {#if media.phone && !app.typing}
-    <div transition:slide={{ duration: ms(motion.fast), axis: "y" }}>
-      <TabBar />
-    </div>
+    <TabBar />
   {/if}
   </div>
 
