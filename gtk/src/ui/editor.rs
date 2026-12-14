@@ -1836,14 +1836,14 @@ impl Editor {
                         let selected = e.buffer.text(&sel_start_it, &sel_end_it, true).to_string();
                         if let Some(link) = markdown::link_paste(&selected, &pasted) {
                             e.edit(|b| {
-                                let (s, end) = b.selection_bounds().unwrap();
+                                let (mut s, mut end) = b.selection_bounds().unwrap();
                                 b.delete(&mut s, &mut end);
                                 b.insert(&mut end, &link);
                             });
                         } else {
                             // Not a link: plain paste over the selection.
                             e.edit(|b| {
-                                let (s, end) = b.selection_bounds().unwrap();
+                                let (mut s, mut end) = b.selection_bounds().unwrap();
                                 b.delete(&mut s, &mut end);
                                 b.insert(&mut end, &pasted);
                             });

@@ -568,7 +568,7 @@ mod tests {
         assert_eq!(link_paste("a\nb", "https://example.com"), None);
         assert_eq!(link_paste("x", "hello"), None);
         assert_eq!(link_paste("a]b", "https://example.com").as_deref(), Some("[a\\]b](https://example.com)"));
-        assert_eq!(link_paste("x", "http://a.com"), Some("[x](http://a.com)"));
+        assert_eq!(link_paste("x", "http://a.com").as_deref(), Some("[x](http://a.com)"));
         assert_eq!(link_paste("x", "  https://a.com  ").as_deref(), Some("[x](https://a.com)"));
         assert_eq!(link_paste("x", "ftp://a.com"), None);
         assert_eq!(link_paste("x", "https://a.com b"), None);
