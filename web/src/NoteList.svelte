@@ -248,13 +248,22 @@
     return out;
   });
 
+  /** Skip row transitions for bulk changes: only run reveal when the list changed by at most 3 rows. */
+  let lastCount = 0;
+  const animate = $derived.by(() => {
+    const count = notes.length;
+    const result = Math.abs(count - lastCount) <= 3;
+    lastCount = count;
+    return result;
+  });
+
   async function rename(e: SubmitEvent) {
     e.preventDefault();
     if (notebook && newName.trim()) await renameNotebook(notebook.id, newName.trim());
     renaming = false;
   }
 
-  const reveal = (node: Element) => slide(node, { duration: media.reduced ? 0 : 200, easing: cubicOut });
+  const reveal = (node: Element) => slide(node, { duration: animate && !media.reduced ? 200 : 0, easing: cubicOut });
 </script>
 
 <section>
@@ -733,6 +742,9 @@
     border-radius: 0;
     font-weight: 400;
     text-align: left;
+    /* Layout hint only, not a design value: tells the browser to skip off-screen row rendering. */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 64px;
   }
 
   .note:active:not(:disabled) {

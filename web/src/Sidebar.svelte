@@ -120,25 +120,45 @@
     });
   });
 
-  /** A folder's own notes, A–Z so rows don't jump while you type. Not on phones, where the list shows them. */
-  function notesIn(view: View): TreeNote[] {
-    if (media.phone) return [];
-    return notesFor(view, app.tree).toSorted((a, b) => (a.title || "New Note").localeCompare(b.title || "New Note"));
-  }
+  /** A folder's own notes, A–Z so rows don't jump while you type. Not on phones, where the list shows them.
+   *  Built once per tree change; the template reads it by notebook id. */
+  const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+  const notesByNotebook = $derived.by(() => {
+    if (media.phone) return new Map<string | null, TreeNote[]>();
+    const map = new Map<string | null, TreeNote[]>();
+    // Root notes (notebook_id === null)
+    const root = notesFor({ kind: "root" }, app.tree).toSorted((a, b) => collator.compare(a.title || "New Note", b.title || "New Note"));
+    map.set(null, root);
+    // Each notebook's notes
+    for (const nb of app.tree.notebooks) {
+      const notes = notesFor({ kind: "notebook", id: nb.id }, app.tree).toSorted((a, b) => collator.compare(a.title || "New Note", b.title || "New Note"));
+      map.set(nb.id, notes);
+    }
+    return map;
+  });
+  /** Shared notes, sorted once with the same collator. */
+  const sharedNotes = $derived.by(() => {
+    if (media.phone) return [] as TreeNote[];
+    return notesFor({ kind: "shared-notes" }, app.tree).toSorted((a, b) => collator.compare(a.title || "New Note", b.title || "New Note"));
+  });
 
-  const rootNotes = $derived(notesIn({ kind: "root" }));
-  const sharedNotes = $derived(notesIn({ kind: "shared-notes" }));
+  const rootNotes = $derived(notesByNotebook.get(null) ?? []);
 
   /** Notes whose rows are on screen, i.e. no folder above them is folded. */
   const shownNotes = $derived.by(() => {
     const out = new Set<string>();
-    const walk = (view: View, fold: string, kids: TreeNotebook[]) => {
+    const walk = (fold: string, kids: TreeNotebook[], nbId: string | null) => {
       if (folded(fold)) return;
-      for (const n of notesIn(view)) out.add(n.id);
-      for (const nb of kids) walk({ kind: "notebook", id: nb.id }, nb.id, byParent.get(nb.id) ?? []);
+      for (const n of notesByNotebook.get(nbId) ?? []) out.add(n.id);
+      for (const nb of kids) walk(nb.id, byParent.get(nb.id) ?? [], nb.id);
     };
-    walk({ kind: "root" }, ROOT, ownRoots);
-    walk({ kind: "shared-notes" }, SHARED, sharedRoots);
+    // Root level: root notes + owned root notebooks
+    walk(ROOT, ownRoots, null);
+    // Shared level: shared notes (no notebook id) + shared root notebooks
+    if (!folded(SHARED)) {
+      for (const n of sharedNotes) out.add(n.id);
+      for (const nb of sharedRoots) walk(nb.id, byParent.get(nb.id) ?? [], nb.id);
+    }
     return out;
   });
 
@@ -315,7 +335,7 @@
 {#snippet notebookRows(nb: TreeNotebook, depth: number)}
   {@const view = { kind: "notebook", id: nb.id } as View}
   {@const kids = byParent.get(nb.id) ?? []}
-  {@const notes = notesIn(view)}
+  {@const notes = notesByNotebook.get(nb.id) ?? []}
   {@render row(view, "folder", nb.name, nb.role !== "owner" ? nb.owner : "", depth, kids.length || notes.length ? nb.id : null, nb.shared)}
   {#if !folded(nb.id)}
     <div transition:slide={{ duration: ms(motion.fast) }}>
