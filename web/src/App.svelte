@@ -1,15 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { fade, slide } from "svelte/transition";
-  import { api, ApiError } from "./lib/api";
-  import { cachedUser, closeCache, unreachable } from "./lib/offline";
+  import { api } from "./lib/api";
+  import { cachedUser, unreachable } from "./lib/offline";
   import Icon from "./lib/Icon.svelte";
   import Overlays from "./lib/Overlays.svelte";
   import QuickOpen from "./lib/QuickOpen.svelte";
   import Shortcuts from "./lib/Shortcuts.svelte";
   import StatusPage from "./lib/StatusPage.svelte";
-  import { addableView, app, composeNote, goBack, importable, importNotes, openSettings, parentView, readHash, setUser, startSession, twoPane, viewTitle } from "./lib/store.svelte";
-  import { sync } from "./lib/sync";
+  import { addableView, app, composeNote, goBack, importable, importNotes, openSettings, parentView, readHash, startSession, twoPane, viewTitle } from "./lib/store.svelte";
   import { easeOut, fadeIn, media, motion, ms, page, standalone } from "./lib/ui.svelte";
   import Ask from "./Ask.svelte";
   import Editor from "./Editor.svelte";
@@ -249,38 +248,15 @@
   }
 
   onMount(() => {
-    // A returning user opens at once from the session saved on the device; the server is asked in
-    // the background and corrects the view if the saved one is stale.
-    const cached = cachedUser();
-    if (cached) {
-      startSession(cached);
-      checked = true;
-      api
-        .me()
-        .then(setUser)
-        .catch((err) => {
-          if (err instanceof ApiError && err.status === 401) {
-            // The session ended server-side (password reset, account disabled): the signed-out path
-            // the connection check in startSession takes.
-            sync.disconnect();
-            // Saved notes stay, in case edits made offline haven't reached the server.
-            void closeCache(false);
-            app.user = null;
-            app.signedOutReason = "You were signed out. Sign in again to continue.";
-          }
-          // Unreachable: the saved session stands until the connection check hears otherwise.
-        });
-    } else {
-      api
-        .me()
-        .then(startSession)
-        .catch((err) => {
-          // No network: open as whoever was signed in last, from what's saved on the device.
-          const user = unreachable(err) ? cachedUser() : null;
-          if (user) startSession(user);
-        })
-        .finally(() => (checked = true));
-    }
+    api
+      .me()
+      .then(startSession)
+      .catch((err) => {
+        // No network: open as whoever was signed in last, from what's saved on the device.
+        const user = unreachable(err) ? cachedUser() : null;
+        if (user) startSession(user);
+      })
+      .finally(() => (checked = true));
     window.addEventListener("popstate", readHash);
     return () => window.removeEventListener("popstate", readHash);
   });
