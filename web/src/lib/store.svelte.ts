@@ -1,4 +1,5 @@
 import { api, ApiError, type Features, type Tree, type TreeNote, type TreeNotebook, type User } from "./api";
+import { UNREACHABLE } from "./errors";
 import { refreshViews, viewsState } from "./views.svelte";
 import { loadSavedTypes, refreshTypes, typeById, typesState } from "./types.svelte";
 import { sync, type Status } from "./sync";
@@ -161,7 +162,7 @@ export async function openToday() {
     navigate(view, id);
     void refreshTree();
   } catch (err) {
-    toast(err instanceof ApiError ? err.message : "Couldn't reach the server");
+    toast(err instanceof ApiError ? err.message : UNREACHABLE);
   }
 }
 
@@ -205,7 +206,7 @@ export async function importNotes(files: File[], view: View = { kind: "root" }) 
     const skipped = r.skipped.length ? ` · ${r.skipped.length} skipped` : "";
     toast(`Imported ${r.notes} ${r.notes === 1 ? "note" : "notes"}${skipped}`, { label: "Show", run: () => navigate(where) });
   } catch (err) {
-    toast(err instanceof ApiError ? err.message : "Couldn't reach the server");
+    toast(err instanceof ApiError ? err.message : UNREACHABLE);
   }
 }
 
@@ -648,7 +649,7 @@ export async function moveTo(item: Movable, target: string | null): Promise<bool
     toast(`Moved to ${label}`, { label: "Undo", run: () => void send(from).then(() => refreshTree()) });
     return true;
   } catch (err) {
-    toast(err instanceof ApiError ? err.message : "Couldn't move it");
+    toast(err instanceof ApiError ? err.message : UNREACHABLE);
     return false;
   }
 }

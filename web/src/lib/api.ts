@@ -1,4 +1,5 @@
 import { today, type Repeat, type When } from "./dates";
+import { messageFor } from "./errors";
 export type Role = "viewer" | "editor" | "owner";
 
 export interface User {
@@ -451,7 +452,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       if (ctrl?.signal.aborted) throw err;
       return {};
     });
-    if (!res.ok) throw new ApiError(res.status, data.error ?? "unknown", data.message ?? res.statusText);
+    if (!res.ok) throw new ApiError(res.status, data.error ?? "unknown", messageFor(res.status, data.message));
     return data as T;
   } catch (err) {
     // A timeout has to surface as what a failed connection is, so `unreachable` accepts it.
@@ -481,7 +482,7 @@ async function ask(
   });
   if (!res.ok || !res.body) {
     const data = await res.json().catch(() => ({}));
-    throw new ApiError(res.status, data.error ?? "unknown", data.message ?? res.statusText);
+    throw new ApiError(res.status, data.error ?? "unknown", messageFor(res.status, data.message));
   }
   // Server-sent events: blocks of "event: <name>" and "data: <json>" lines, a blank line apart.
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -633,7 +634,7 @@ export const api = {
     form.append("file", file, file.name);
     const res = await fetch("/api/attachments", { method: "POST", body: form, credentials: "same-origin" });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new ApiError(res.status, data.error ?? "unknown", data.message ?? res.statusText);
+    if (!res.ok) throw new ApiError(res.status, data.error ?? "unknown", messageFor(res.status, data.message));
     return data as AttachmentMeta;
   },
   /** Markdown files, zips of them or Evernote exports; a zip or an export becomes a notebook. `notebookId` null is the top folder. */
@@ -644,7 +645,7 @@ export const api = {
     const res = await fetch("/api/import", { method: "POST", body: form, credentials: "same-origin" });
     const data = await res.json().catch(() => ({}));
     if (res.status === 413) throw new ApiError(413, "too_large", "Imports can be up to 200 MB at a time");
-    if (!res.ok) throw new ApiError(res.status, data.error ?? "unknown", data.message ?? res.statusText);
+    if (!res.ok) throw new ApiError(res.status, data.error ?? "unknown", messageFor(res.status, data.message));
     return data as ImportResult;
   },
   trash: () => request<TrashItem[]>("GET", "/trash"),
