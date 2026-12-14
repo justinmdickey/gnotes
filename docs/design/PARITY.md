@@ -34,6 +34,7 @@ The ledger of DESIGN-SYSTEM.md section 8: one row per feature, one column per cl
 | Tables | ✓ (grid editor) | ✓ (grid editor) | partial (drawn read-only in the reading view; edited as text) |
 | Kanban blocks (```kanban) | ✓ | ✓ | ✓ (board in reading view and editor; tick, add, edit, move via long-press menu, add/rename column; no drag) |
 | Slash menu | ✓ | ✓ | planned (the format bar covers its text styles and adds) |
+| Slash menu: Divider, Today's Date | ✓ | planned | planned |
 | Emoji by name | ✓ | ✓ | n/a (system keyboard emoji) |
 | Drag handles | ✓ | planned | n/a (not on a phone) |
 | Undo / redo | ✓ | ✓ | n/a (system text field undo) |

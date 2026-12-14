@@ -8,6 +8,7 @@ import { emojiSource, startEmoji, type EmojiOption } from "./emoji";
 import { setBlock, type Block } from "./format";
 import { iconSvg, type IconName } from "./icons";
 import { insertBoard } from "./kanban";
+import { todayTitle } from "./store.svelte";
 import { insertTable } from "./tables";
 
 interface SlashItem extends Completion {
@@ -51,6 +52,37 @@ function codeBlock(view: EditorView) {
   view.focus();
 }
 
+/** A `---` rule on its own line, with the cursor on the empty line under it. */
+function divider(view: EditorView) {
+  const { state } = view;
+  const head = state.selection.main.head;
+  const line = state.doc.lineAt(head);
+  // On a line with text, the rule goes under it, after a newline.
+  const before = line.text.trim() ? "\n" : "";
+  const from = before ? line.to : line.from;
+  view.dispatch({
+    changes: { from, to: line.to, insert: `${before}---\n` },
+    selection: EditorSelection.cursor(from + before.length + 4),
+    scrollIntoView: true,
+    userEvent: "input",
+  });
+  view.focus();
+}
+
+/** Today's date as plain text, in the format the Today note's title uses. */
+function todayDate(view: EditorView) {
+  const { state } = view;
+  const head = state.selection.main.head;
+  const text = todayTitle();
+  view.dispatch({
+    changes: { from: head, insert: text },
+    selection: EditorSelection.cursor(head + text.length),
+    scrollIntoView: true,
+    userEvent: "input",
+  });
+  view.focus();
+}
+
 const TEXT = { name: "Text", rank: 0 };
 const ADD = { name: "Add", rank: 1 };
 const AI = { name: "AI", rank: 2 };
@@ -58,7 +90,13 @@ const AI = { name: "AI", rank: 2 };
 const TIDY = "Tidy Up";
 const PROMPT = "AI Prompt";
 /** Other words for the AI items: typing the start of one finds it too. */
-const ALIASES: Record<string, string[]> = { [TIDY]: ["clean up", "format", "improve"], [PROMPT]: ["ai", "prompt", "write"], File: ["attach", "attachment"] };
+const ALIASES: Record<string, string[]> = {
+  [TIDY]: ["clean up", "format", "improve"],
+  [PROMPT]: ["ai", "prompt", "write"],
+  File: ["attach", "attachment"],
+  Divider: ["rule", "line", "hr"],
+  "Today's Date": ["date", "today"],
+};
 
 /** The other word each AI item is found under for what was typed, when its own name doesn't start that way. */
 function aliasesFor(typed: string): Record<string, string> {
@@ -87,6 +125,8 @@ function items(actions: SlashActions): SlashItem[] {
     { label: "Code Block", icon: "code", apply: pick(codeBlock), section: ADD },
     { label: "Table", icon: "table", apply: pick(insertTable), section: ADD },
     { label: "Kanban Board", icon: "board", apply: pick(insertBoard), section: ADD },
+    { label: "Divider", icon: "rule", apply: pick(divider), section: ADD },
+    { label: "Today's Date", icon: "calendar", apply: pick(todayDate), section: ADD },
     { label: "Emoji", icon: "emoji", apply: pick(startEmoji), section: ADD },
     { label: "Photo", icon: "camera", apply: pick(actions.photo), section: ADD },
     { label: "File", icon: "file", apply: pick(actions.file), section: ADD },

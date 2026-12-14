@@ -1853,6 +1853,25 @@ try {
     await alice.waitForSelector(widget, { timeout: 5000 });
   }
   check(true, "the slash menu adds a table and a board");
+  // The Divider writes a rule on its own line, with the caret on the empty line under it.
+  await alice.evaluate(() => document.activeElement?.blur());
+  await (await alice.evaluateHandle(() => [...document.querySelectorAll(".cm-line")].find((l) => l.textContent === "end"))).click();
+  await alice.keyboard.down("Control");
+  await alice.keyboard.press("End");
+  await alice.keyboard.up("Control");
+  await alice.keyboard.type("\n/div");
+  await alice.waitForFunction(() => document.querySelector(".cm-slash li[aria-selected]")?.textContent === "Divider");
+  await new Promise((r) => setTimeout(r, 150));
+  await alice.keyboard.press("Enter");
+  await alice.waitForFunction(
+    () => {
+      const view = document.querySelector(".cm-content").cmTile.root.view;
+      const line = view.state.doc.lineAt(view.state.selection.main.head);
+      return view.state.doc.line(line.number - 1).text === "---" && line.text === "";
+    },
+    { timeout: 3000 },
+  );
+  check(await alice.evaluate(() => !document.querySelector(".cm-slash")), "/div leaves a rule on its own line with the caret on the empty line under it, and closes the menu");
   // Emoji by name: ":tac" opens a list, and a whole ":thumbsup:" turns into the emoji as you type it.
   await alice.evaluate(() => document.activeElement?.blur());
   await (await alice.evaluateHandle(() => [...document.querySelectorAll(".cm-line")].find((l) => l.textContent === "end"))).click();

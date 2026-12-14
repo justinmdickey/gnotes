@@ -2534,6 +2534,14 @@
     border-radius: var(--radius-md);
     background: var(--popover-bg);
     box-shadow: var(--shadow-lg);
+    animation: slash-in var(--fast) var(--ease-out);
+  }
+
+  @keyframes slash-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.98);
+    }
   }
 
   .page :global(.cm-slash > ul) {
@@ -2567,6 +2575,11 @@
   .page :global(.cm-slash li svg) {
     flex: none;
     color: var(--dim-fg);
+  }
+
+  /* A row under the mouse lights up; the selected row below keeps its own background. */
+  .page :global(.cm-slash li:hover) {
+    background: var(--hover);
   }
 
   .page :global(.cm-slash li[aria-selected]) {
