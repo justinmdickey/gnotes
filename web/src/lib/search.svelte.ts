@@ -40,31 +40,48 @@ function offlineHits(q: string): Map<string, SearchResult> {
  */
 export function liveSearch(query: () => string) {
   let found = $state<{ q: string; results: Map<string, SearchResult> } | null>(null);
+  let pending = $state(false);
   $effect(() => {
     const text = query();
     void app.tree; // Edits that change the list can change what matches, too.
     void app.status;
-    if (!text) return;
+    if (!text) {
+      pending = false;
+      return;
+    }
+    pending = true;
     const timer = setTimeout(async () => {
       if (app.status !== "online") {
-        if (query() === text) found = { q: text, results: offlineHits(text) };
+        if (query() === text) {
+          found = { q: text, results: offlineHits(text) };
+          pending = false;
+        }
         return;
       }
       try {
         const { results } = await api.search(text);
-        if (query() === text) found = { q: text, results: new Map(results.map((r) => [r.note, r])) };
+        if (query() === text) {
+          found = { q: text, results: new Map(results.map((r) => [r.note, r])) };
+          pending = false;
+        }
       } catch {
         // Offline or the server is down.
+        if (query() === text) pending = false;
       }
     }, 150);
     return () => clearTimeout(timer);
   });
 
-  const hits = $derived(found && found.q === query() ? found.results : new Map<string, SearchResult>());
+  // While a new query is pending, the matches for the previous one stay, dimmed in the list.
+  const hits = $derived(found && (found.q === query() || pending) ? found.results : new Map<string, SearchResult>());
   return {
     /** Full-text matches for the current query, by note id, best first. */
     get hits() {
       return hits;
+    },
+    /** True from the moment the query changes to non-empty until the matching answer (or error) arrives. */
+    get pending() {
+      return pending;
     },
   };
 }

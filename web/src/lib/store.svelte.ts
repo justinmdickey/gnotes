@@ -29,6 +29,8 @@ export type View =
 export const app = $state({
   user: null as User | null,
   tree: { notebooks: [], notes: [], shared: [] } as Tree,
+  /** True once the note tree has loaded (from cache or server), so lists may show empty states. */
+  treeLoaded: false,
   status: "connecting" as Status,
   view: { kind: "root" } as View,
   noteId: null as string | null,
@@ -228,6 +230,7 @@ export function refreshTree(after?: () => void): Promise<void> {
       // Notes made offline stay listed until the server has them.
       for (const n of app.tree.notes) if (isQueued(n.id) && !t.notes.some((m) => m.id === n.id)) t.notes.push(n);
       app.tree = t;
+      app.treeLoaded = true;
       saveTree();
     })
     .catch((e) => console.warn("tree refresh failed", e))
@@ -270,7 +273,10 @@ export function startSession(user: User) {
   void cache.loadTexts();
   // The saved tree shows at once, and is all there is with no network.
   void cache.tree().then((t) => {
-    if (t && app.user?.id === user.id && !app.tree.notebooks.length && !app.tree.notes.length) app.tree = t;
+    if (t && app.user?.id === user.id && !app.tree.notebooks.length && !app.tree.notes.length) {
+      app.tree = t;
+      app.treeLoaded = true;
+    }
   });
   void loadQueue();
   sync.onTreeChanged = () => void refreshTree(() => sync.saveAll(treeNoteIds));
@@ -325,6 +331,7 @@ export async function endSession() {
   viewsState.loaded = false;
   app.user = null;
   app.tree = { notebooks: [], notes: [], shared: [] };
+  app.treeLoaded = false;
   app.settings = false;
   history.replaceState(null, "", "/#/");
 }

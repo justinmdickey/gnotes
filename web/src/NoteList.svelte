@@ -205,6 +205,8 @@
   /** The server's matches for `q`, once they arrive. Offline, search has titles and previews only. */
   const search = liveSearch(() => q);
   const hits = $derived(search.hits);
+  /** While a new query is pending, the last matches stay on screen, dimmed. */
+  const stale = $derived(search.pending && search.hits.size > 0);
   /** Ask's row: first when the search reads like a question, otherwise after the results. It opens the Ask screen. */
   const asking = $derived(!!q && !!app.features.ask);
   const questionLike = $derived(/\?$|^(who|what|when|where|why|how|which|whose|is|are|was|were|do|does|did|can|could|should|would|will|have|has)\b/i.test(q));
@@ -437,15 +439,19 @@
       {/if}
     {/each}
     {#each groups as group (group.label)}
-      <h3 class="group-title">{group.label}</h3>
-      <ul class="boxed-list">
+      <h3 class="group-title" class:stale>{group.label}</h3>
+      <ul class="boxed-list" class:stale>
         {#each group.notes as note (note.id)}
           <li transition:reveal>{@render noteRow(note)}</li>
         {/each}
       </ul>
     {:else}
-      {#if folders.length || sections.length}
+      {#if !app.treeLoaded}
+        <!-- The tree is still loading; show nothing rather than an empty state that would flash. -->
+      {:else if folders.length || sections.length}
         <!-- The folders above are enough; no empty state over them. -->
+      {:else if query && search.pending}
+        <!-- The server has not answered yet; "No Results" would flash while it types. -->
       {:else if query && asking && !questionLike}
         <StatusPage icon="search" title="No Results" description="No note has the words “{query}”." tone="neutral">
           <button class="pill" onclick={() => openAsk(query.trim())}><Icon name="sparkle" />Ask Scribe</button>
@@ -769,6 +775,12 @@
     flex-wrap: wrap;
     justify-content: center;
     gap: 8px;
+  }
+
+  /* The last matches stay on screen while the next query is answered. */
+  .stale {
+    opacity: 0.6;
+    transition: opacity var(--fast) ease;
   }
 
   .meta {
