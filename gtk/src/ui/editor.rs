@@ -1188,12 +1188,9 @@ impl Editor {
     fn take_outbox(&self) -> bool {
         let doc = self.doc.borrow();
         let joined = self.role.get().is_some();
-        if !joined {
-            return false;
-        }
-        let mut all_sent = true;
+        let mut all_sent = joined;
         for u in doc.take_outbox() {
-            if !self.store.sync.send_update(&self.id, &u) {
+            if !joined || !self.store.sync.send_update(&self.id, &u) {
                 all_sent = false;
                 self.mark_dirty();
             }
