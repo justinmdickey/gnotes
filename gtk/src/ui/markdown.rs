@@ -441,6 +441,25 @@ fn due_in(line: &str) -> Option<(usize, &str)> {
     })
 }
 
+/// When the user pastes a URL over selected text, turn it into a Markdown link.
+/// Returns `Some("[selected](url)")` when `selected` is non-empty with no newline and `pasted.trim()`
+/// starts with `"http://"` or `"https://"` and contains no whitespace. Otherwise returns `None`.
+/// Escapes `]` in selected as `\]`.
+pub fn link_paste(selected: &str, pasted: &str) -> Option<String> {
+    if selected.is_empty() || selected.contains('\n') {
+        return None;
+    }
+    let trimmed = pasted.trim();
+    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+        return None;
+    }
+    if trimmed.chars().any(|c| c.is_whitespace()) {
+        return None;
+    }
+    let escaped = selected.replace(']', "\\]");
+    Some(format!("[{escaped}]({trimmed})"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -540,5 +559,18 @@ mod tests {
         assert_eq!(indent_line("- a", -1), None);
         assert_eq!(indent_line("\t- a", -1).as_deref(), Some("- a"));
         assert_eq!(indent_line("   9) nine", -1).as_deref(), Some(" 9) nine"));
+    }
+
+    #[test]
+    fn link_paste_creates_markdown_link() {
+        assert_eq!(link_paste("docs", "https://example.com").as_deref(), Some("[docs](https://example.com)"));
+        assert_eq!(link_paste("", "https://example.com"), None);
+        assert_eq!(link_paste("a\nb", "https://example.com"), None);
+        assert_eq!(link_paste("x", "hello"), None);
+        assert_eq!(link_paste("a]b", "https://example.com").as_deref(), Some("[a\\]b](https://example.com)"));
+        assert_eq!(link_paste("x", "http://a.com"), Some("[x](http://a.com)"));
+        assert_eq!(link_paste("x", "  https://a.com  ").as_deref(), Some("[x](https://a.com)"));
+        assert_eq!(link_paste("x", "ftp://a.com"), None);
+        assert_eq!(link_paste("x", "https://a.com b"), None);
     }
 }

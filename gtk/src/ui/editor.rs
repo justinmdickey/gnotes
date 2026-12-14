@@ -1814,6 +1814,45 @@ impl Editor {
             let Some(e) = weak.upgrade() else { return };
             let clipboard = view.clipboard();
             let formats = clipboard.formats();
+
+            // Link paste: when text is selected and the clipboard holds a URL, wrap the selection.
+            if e.can_edit()
+                && formats.contain_mime_type("text/plain")
+                && e.buffer.selection_bounds().is_some()
+            {
+                let sel_start = {
+                    let (s, _) = e.buffer.selection_bounds().unwrap();
+                    s.offset() as usize
+                };
+                // Skip when the selection starts inside a fenced code block.
+                let in_code = e.styled.borrow().code_blocks.iter().any(|b| b.fence <= sel_start && sel_start < b.end);
+                if !in_code {
+                    view.stop_signal_emission_by_name("paste-clipboard");
+                    let e = e.clone();
+                    let clipboard = clipboard.clone();
+                    glib::spawn_future_local(async move {
+                        let Ok(Some(pasted)) = clipboard.read_text_future().await else { return };
+                        let (sel_start_it, sel_end_it) = e.buffer.selection_bounds().unwrap();
+                        let selected = e.buffer.text(&sel_start_it, &sel_end_it, true).to_string();
+                        if let Some(link) = markdown::link_paste(&selected, &pasted) {
+                            e.edit(|b| {
+                                let (s, end) = b.selection_bounds().unwrap();
+                                b.delete(&mut s, &mut end);
+                                b.insert(&mut end, &link);
+                            });
+                        } else {
+                            // Not a link: plain paste over the selection.
+                            e.edit(|b| {
+                                let (s, end) = b.selection_bounds().unwrap();
+                                b.delete(&mut s, &mut end);
+                                b.insert(&mut end, &pasted);
+                            });
+                        }
+                    });
+                    return;
+                }
+            }
+
             if formats.contains_type(gdk::Texture::static_type()) && !formats.contain_mime_type("text/plain") {
                 view.stop_signal_emission_by_name("paste-clipboard");
                 let e = e.clone();
