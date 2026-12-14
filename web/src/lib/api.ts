@@ -430,16 +430,36 @@ export class ApiError extends Error {
   }
 }
 
+/** A request that hangs would hold the app's first paint, or any caller, indefinitely. */
+const REQUEST_TIMEOUT = 15_000;
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/api${path}`, {
-    method,
-    headers: body === undefined ? undefined : { "content-type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-    credentials: "same-origin",
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(res.status, data.error ?? "unknown", data.message ?? res.statusText);
-  return data as T;
+  // Uploads can be large and slow on purpose, so they keep all the time they need.
+  const timed = !(body instanceof FormData || body instanceof Blob);
+  const ctrl = timed ? new AbortController() : null;
+  const timer = timed ? setTimeout(() => ctrl?.abort(), REQUEST_TIMEOUT) : undefined;
+  try {
+    const res = await fetch(`/api${path}`, {
+      method,
+      headers: body === undefined ? undefined : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: "same-origin",
+      signal: ctrl?.signal,
+    });
+    // A body that stops arriving after the timeout is the timeout, not an empty reply.
+    const data = await res.json().catch((err) => {
+      if (ctrl?.signal.aborted) throw err;
+      return {};
+    });
+    if (!res.ok) throw new ApiError(res.status, data.error ?? "unknown", data.message ?? res.statusText);
+    return data as T;
+  } catch (err) {
+    // A timeout has to surface as what a failed connection is, so `unreachable` accepts it.
+    if (err instanceof DOMException && err.name === "AbortError") throw new TypeError("timeout");
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**

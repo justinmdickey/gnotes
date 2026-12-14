@@ -24,4 +24,9 @@ screen.orientation?.addEventListener("change", () => setTimeout(fitSafeTop, 300)
 // opens with no network. (Loro's sync-XHR browser entry can't: service workers don't see sync XHR.)
 // Its types leave out the init function the web entry exports as default.
 const initLoro = (loro as unknown as { default: () => Promise<unknown> }).default;
-export default initLoro().then(() => mount(App, { target: document.getElementById("app")! }));
+export default initLoro().then(() => {
+  // The static splash in index.html stands in until the app is here; mount appends, so clear it first.
+  const el = document.getElementById("app")!;
+  el.replaceChildren();
+  return mount(App, { target: el });
+});

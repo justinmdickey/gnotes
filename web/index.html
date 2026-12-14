@@ -13,7 +13,37 @@
     <title>Gnotes</title>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <!-- The static splash shown until the app mounts. #ffffff and #1d1d20 repeat the theme-color
+           metas above: the tokens live in a stylesheet that loads with the app, so this inline
+           block is the one place literals are allowed. -->
+      <style>
+        html,
+        body {
+          margin: 0;
+          height: 100%;
+          background: #ffffff;
+        }
+        @media (prefers-color-scheme: dark) {
+          html,
+          body {
+            background: #1d1d20;
+            color: #ffffff;
+          }
+        }
+        #boot-splash {
+          height: 100%;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-family: system-ui;
+          font-weight: 800;
+          font-size: 20px;
+          opacity: 0.6;
+        }
+      </style>
+      <div id="boot-splash">Gnotes</div>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
