@@ -16,7 +16,7 @@ The ledger of DESIGN-SYSTEM.md section 8: one row per feature, one column per cl
 | Row actions menu | ✓ (right-click, long-press) | ✓ (right-click, long-press) | ✓ (swipe, long-press sheet) |
 | New / rename / delete notebook | ✓ | ✓ | ✓ |
 | Tags page, a tag's notes | ✓ | ✓ (not on notes kept on this computer) | ✓ |
-| Linked From (backlinks) | ✓ | planned (no backlinks list in GTK) | ✓ (note menu sheet) |
+| Linked From (backlinks) | ✓ | ✓ (note menu) | ✓ (note menu sheet) |
 | Trash: restore, delete forever, empty | ✓ | ✓ | ✓ (toast with Undo instead of a confirm) |
 | Hold-+ / capture menu | ✓ (hold + offers Task, Voice Memo, Photo) | n/a (New Note button; mic and Add Photo live in the note's format bar) | partial (hold + offers New note, New notebook, New task; no Voice memo or Photo, which are in the note) |
 
@@ -125,7 +125,7 @@ The ledger of DESIGN-SYSTEM.md section 8: one row per feature, one column per cl
 |---|---|---|---|
 | History: versions, preview, Restore This Version | ✓ | ✓ | ✓ |
 | Import markdown / zip / Evernote | ✓ | ✓ (also drop files on the window) | ✓ |
-| Export a notebook as zip | ✓ | planned (no notebook export found) | ✓ (system file picker) |
+| Export a notebook as zip | ✓ | ✓ (system file picker) | ✓ (system file picker) |
 
 ## Settings and admin
 

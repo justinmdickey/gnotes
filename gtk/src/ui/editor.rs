@@ -1111,6 +1111,7 @@ impl Editor {
             }
         }
         if !self.store.local {
+            action(&rest, "Linked From…", "linked-from", Box::new(|m, id| dialogs::linked_from(m, id)));
             action(&rest, "History", "history", Box::new(|m, id| dialogs::history(m, id)));
         }
         if role.is_some_and(Role::can_edit) {

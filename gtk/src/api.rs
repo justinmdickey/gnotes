@@ -93,6 +93,15 @@ pub struct TagNote {
     pub updated_at: i64,
 }
 
+/// A note that links to another one with [[its title]], as /notes/:id/backlinks lists them.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Backlink {
+    pub id: String,
+    pub title: String,
+    pub notebook_id: Option<String>,
+    pub updated_at: i64,
+}
+
 /// One saved version of a note, as its history lists it.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Version {
@@ -881,6 +890,11 @@ impl Api {
         self.send::<Value>(Method::PUT, &format!("/notes/{id}/pin"), Some(json!({ "pinned": pinned }))).await.map(drop)
     }
 
+    /// The notes that link to this one with [[its title]], newest first; only the ones you can see.
+    pub async fn backlinks(&self, note_id: &str) -> Result<Vec<Backlink>> {
+        self.get(&format!("/notes/{note_id}/backlinks")).await
+    }
+
     pub async fn tags(&self) -> Result<Vec<Tag>> {
         self.get("/tags").await
     }
@@ -920,6 +934,19 @@ impl Api {
 
     pub async fn delete_notebook(&self, id: &str) -> Result<()> {
         self.delete(&format!("/notebooks/{id}")).await.map(drop)
+    }
+
+    /// A notebook as a zip of Markdown files.
+    pub async fn export_notebook(&self, id: &str) -> Result<Vec<u8>> {
+        let res = self
+            .request(Method::GET, &format!("/notebooks/{id}/export"))
+            .send()
+            .await
+            .map_err(|e| Error::Offline(e.to_string()))?;
+        if !res.status().is_success() {
+            return read::<Value>(res).await.map(|_| Vec::new());
+        }
+        res.bytes().await.map(|b| b.to_vec()).map_err(|e| Error::Offline(e.to_string()))
     }
 
     /// `id` is a client-made UUIDv7, so a note made offline keeps the same id.
