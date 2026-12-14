@@ -28,7 +28,7 @@ class NoteGroupsTest {
     @Test fun todayTitleIsTheFullDate() = assertEquals("Wednesday, December 9, 2026", TodayNote.title(today, Locale.US))
 
     @Test fun timeTodayDateOtherwise() {
-        assertEquals("12:00 PM", NoteGroups.whenLabel(at("2026-12-09"), today, zone, Locale.US).replace(' ', ' '))
+        assertEquals("12:00 PM", NoteGroups.whenLabel(at("2026-12-09"), today, zone, Locale.US).replace(' ', ' '))
         assertEquals("Yesterday", NoteGroups.whenLabel(at("2026-12-08"), today, zone, Locale.US))
         assertEquals("Dec 1", NoteGroups.whenLabel(at("2026-12-01"), today, zone, Locale.US))
         assertEquals("Oct 3, 2025", NoteGroups.whenLabel(at("2025-10-03"), today, zone, Locale.US))
