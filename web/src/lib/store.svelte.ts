@@ -2,7 +2,7 @@ import { api, ApiError, type Features, type Tree, type TreeNote, type TreeNotebo
 import { refreshViews, viewsState } from "./views.svelte";
 import { loadSavedTypes, refreshTypes, typeById, typesState } from "./types.svelte";
 import { sync, type Status } from "./sync";
-import { cache, closeCache, flush, isQueued, loadQueue, openCache, queueNote, rememberUser, unreachable, uuidv7 } from "./offline";
+import { cache, closeCache, flush, isQueued, loadQueue, openCache, queueNote, rememberUser, uuidv7 } from "./offline";
 import { media, toast } from "./ui.svelte";
 import { startReminders } from "./reminders.svelte";
 import { endChat, startChat } from "./ask.svelte";
@@ -92,7 +92,8 @@ export function addableView(view: View): View {
 }
 
 /**
- * Apple Notes-style compose: make the note and drop straight into it. Offline, it's made on the device and sent later.
+ * Apple Notes-style compose: make the note and drop straight into it. It's made on the device first and sent to
+ * the server in the background, so it opens at once on any connection.
  * `add` starts it with a voice memo recording or the picked photos instead of the cursor.
  */
 export async function composeNote(view: View = app.view, add: "memo" | File[] | null = null, into?: { notebook: string | null; type: string }) {
@@ -101,27 +102,17 @@ export async function composeNote(view: View = app.view, add: "memo" | File[] | 
   view = addableView(view);
   const notebook = into ? into.notebook : view.kind === "notebook" ? view.id : null;
   const id = uuidv7();
-  let queued = app.status !== "online";
-  if (!queued) {
-    try {
-      await api.createNote(notebook, id);
-    } catch (err) {
-      if (!unreachable(err)) throw err;
-      queued = true;
-    }
-  }
-  if (queued) {
-    await queueNote(id, notebook);
-    const role = notebook ? (app.tree.notebooks.find((n) => n.id === notebook)?.role ?? "editor") : "owner";
-    app.tree.notes.push({ id, notebook_id: notebook, title: "", preview: "", owner: app.user!.display_name, role, updated_at: Date.now(), shared: false });
-    saveTree();
-  }
+  // Always made on the device first, so the note shows at once; online, flush sends it in the background.
+  await queueNote(id, notebook);
+  const role = notebook ? (app.tree.notebooks.find((n) => n.id === notebook)?.role ?? "editor") : "owner";
+  app.tree.notes.push({ id, notebook_id: notebook, title: "", preview: "", owner: app.user!.display_name, role, updated_at: Date.now(), shared: false });
+  saveTree();
   app.freshNote = id;
   app.freshAdd = add;
   app.freshInsert = null;
   app.freshType = into ? into.type : defaultTypeOf(notebook);
   navigate(stay ?? view, id);
-  if (!queued) void refreshTree();
+  if (app.status === "online") void flush().then(() => refreshTree());
 }
 
 /** The type new notes in a notebook start with, when it has one that still exists. */
