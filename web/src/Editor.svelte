@@ -306,28 +306,21 @@
     backlinks = [];
   });
   let backlinksTimer: ReturnType<typeof setTimeout> | undefined;
-  let lastBacklinksKey = "";
   $effect(() => {
     void app.tree;
     void noteId;
     if (!loaded || lost) return;
-    const key = `${noteId}:${app.tree.notes.length}:${backlinks.map((b) => b.id + b.title).join(",")}`;
-    if (key === lastBacklinksKey) return;
-    lastBacklinksKey = key;
-    clearTimeout(backlinksTimer);
+    // Every keystroke of any open note touches the tree; wait for it to go quiet before asking.
+    let stale = false;
     backlinksTimer = setTimeout(() => {
-      backlinksTimer = undefined;
       api
         .backlinks(noteId)
-        .then((list) => {
-          backlinks = list;
-          lastBacklinksKey = `${noteId}:${app.tree.notes.length}:${list.map((b) => b.id + b.title).join(",")}`;
-        })
+        .then((list) => !stale && (backlinks = list))
         .catch(() => {});
-    }, 1000);
+    }, 600);
     return () => {
+      stale = true;
       clearTimeout(backlinksTimer);
-      backlinksTimer = undefined;
     };
   });
 
@@ -339,26 +332,21 @@
     relations = [];
   });
   let relationsTimer: ReturnType<typeof setTimeout> | undefined;
-  let lastRelationsKey = "";
   $effect(() => {
     void app.tree;
     void app.propsTick;
     void noteId;
     if (!loaded || lost) return;
-    const key = `${noteId}:${app.tree.notes.length}:${app.propsTick}`;
-    if (key === lastRelationsKey) return;
-    lastRelationsKey = key;
-    clearTimeout(relationsTimer);
+    let stale = false;
     relationsTimer = setTimeout(() => {
-      relationsTimer = undefined;
       api
         .relations(noteId)
-        .then((list) => { relations = list; })
+        .then((list) => !stale && (relations = list))
         .catch(() => {});
-    }, 1000);
+    }, 600);
     return () => {
+      stale = true;
       clearTimeout(relationsTimer);
-      relationsTimer = undefined;
     };
   });
 
