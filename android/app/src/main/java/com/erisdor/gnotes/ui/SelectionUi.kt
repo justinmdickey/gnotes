@@ -96,6 +96,7 @@ internal suspend fun PointerInputScope.selectionGestures(ed: BlockEditor, @Suppr
 internal fun editorKey(ed: BlockEditor, ev: KeyEvent): Boolean {
     if (ev.type != KeyEventType.KeyDown) return false
     if (ev.isCtrlPressed && ev.key == Key.A) { ed.selectAll(); return true }
+    if (ev.isCtrlPressed && ev.key == Key.F) { ed.onFind?.invoke(); return true }
     val name = keyName(ev.key)
     val cmd = KeyMap.editorCommand(ev.isCtrlPressed, ev.isShiftPressed, name)
     if (cmd != null && editorCommand(ed, cmd)) return true

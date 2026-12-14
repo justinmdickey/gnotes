@@ -551,6 +551,9 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
     /** An inline mark (**, *, ~~) from a hardware keyboard: the screen runs it the way the format bar does. */
     var onInline: ((String) -> Unit)? = null
 
+    /** Ctrl+F on a hardware keyboard: the screen opens the find bar. */
+    var onFind: (() -> Unit)? = null
+
     // ---- showing where a search found its words -----------------------------------------------------------------------------------
 
     /** A short-lived highlight on a match: [from, to) in block [id]'s visible text. [serial] tells one request from the next. */

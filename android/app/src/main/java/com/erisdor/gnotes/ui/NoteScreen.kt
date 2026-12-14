@@ -156,7 +156,14 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     blockEd?.onImage = attach::addReceived
     // The keyboard's format keys go through the same lambda as the format bar's Bold, Italic and Strikethrough.
     blockEd?.onInline = { m -> value = value.apply(MarkdownEdit.toggleInline(value.edit(), m)); vm.editor.edit(value.text) }
+    var finding by remember { mutableStateOf(false) }
+    var findQuery by remember { mutableStateOf("") }
+    var matches by remember { mutableStateOf(emptyList<BlockEditor.Found>()) }
+    var findAt by remember { mutableStateOf(0) }
+    val findFocus = remember { FocusRequester() }
+    blockEd?.onFind = { finding = true }
     androidx.activity.compose.BackHandler(enabled = blockEd?.xsel != null) { blockEd?.clearSel() }
+    androidx.activity.compose.BackHandler(enabled = finding) { finding = false; findQuery = ""; matches = emptyList(); blockEd?.endFind() }
     if (blockEd != null) {
         // The editor is the truth while it is open; the rest of the screen reads the note's text and caret from `value`, which mirrors it.
         LaunchedEffect(blockEd) {
@@ -175,6 +182,16 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
         }
         // Text put into `value` from elsewhere (an attachment, the "/" menu, a date, the AI, the server) is read back into the blocks.
         LaunchedEffect(doc.writes) { if (doc.writes > 0) blockEd.reload(value.text, value.selection.start) }
+        // Find bar: request focus on the search field when opened.
+        LaunchedEffect(finding) { if (finding) { kotlinx.coroutines.delay(60); runCatching { findFocus.requestFocus() } } }
+        // Find bar: re-run search when query changes.
+        LaunchedEffect(findQuery, finding) {
+            if (!finding) return@LaunchedEffect
+            matches = blockEd.findAll(findQuery)
+            findAt = if (matches.isNotEmpty()) 0 else 0
+            blockEd.holdFlash = true
+            blockEd.showFound(matches.getOrNull(findAt))
+        }
     }
     val style = remember(dim, accent) { MarkdownStyle(dim, accent) }
     // Markdown mode edits the note's text in a state-based field. `value` stays the screen's copy of the text and caret, as with the block editor:
@@ -231,6 +248,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                             @Composable fun item(icon: String, label: String, onClick: () -> Unit) =
                                 DropdownMenuItem(text = { Text(label) }, leadingIcon = { GIconView(icon, tint = Gnotes.colors.dimFg, size = 20) }, onClick = { menu = false; onClick() })
                             if (st.canEdit) item("code", if (mdMode) "Edit as rich text" else "Edit as Markdown") { mdMode = !mdMode }
+                            if (blockEd != null) item("search", "Find in note") { finding = true }
                             if (st.canEdit) {
                                 item("camera", "Photo…") { pickPhoto.launch("image/*") }
                                 item("mic", "Voice memo…") { recording = true }
@@ -270,6 +288,17 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
             )
             HorizontalDivider(color = Gnotes.colors.border)
             SyncLine()
+            if (finding && blockEd != null) {
+                FindBar(
+                    query = findQuery,
+                    onQuery = { findQuery = it },
+                    label = com.erisdor.gnotes.data.NoteFind.label(findAt, matches.size, findQuery),
+                    onPrev = { findAt = com.erisdor.gnotes.data.NoteFind.step(findAt, matches.size, -1); blockEd.showFound(matches.getOrNull(findAt)) },
+                    onNext = { findAt = com.erisdor.gnotes.data.NoteFind.step(findAt, matches.size, 1); blockEd.showFound(matches.getOrNull(findAt)) },
+                    onClose = { finding = false; findQuery = ""; matches = emptyList(); blockEd.endFind() },
+                    focus = findFocus,
+                )
+            }
           }
         },
     ) { pad ->
