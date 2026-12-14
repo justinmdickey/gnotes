@@ -1791,6 +1791,14 @@ impl Editor {
             }
             return stop;
         }
+        if matches!(key, gdk::Key::Tab | gdk::Key::ISO_Left_Tab) && !ctrl && self.can_edit() {
+            let dir: i8 = if shift || matches!(key, gdk::Key::ISO_Left_Tab) { -1 } else { 1 };
+            if self.indent_list(dir) {
+                return stop;
+            }
+            // No list line was touched: Tab types a tab, Shift+Tab does nothing.
+            return if dir < 0 { stop } else { glib::Propagation::Proceed };
+        }
         if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) && !shift && self.can_edit() && self.continue_list() {
             return stop;
         }
@@ -1845,6 +1853,38 @@ impl Editor {
         self.edit(|b| b.insert(&mut c, &format!("\n{next}")));
         self.view.scroll_mark_onscreen(&buffer.get_insert());
         true
+    }
+
+    /// Tab and Shift+Tab move every list line the selection touches one level in or out, in one
+    /// undo step. False when no touched line is a list item, so the key keeps its normal behaviour.
+    fn indent_list(&self, dir: i8) -> bool {
+        let mut changed = false;
+        self.edit(|b| {
+            let (s, e) = b.selection_bounds().unwrap_or_else(|| {
+                let c = b.iter_at_mark(&b.get_insert());
+                (c, c)
+            });
+            let (first, last) = (s.line(), e.line());
+            // Last line to first, so the offsets of the lines above stay valid as lines change.
+            for l in (first..=last).rev() {
+                let Some(start) = b.iter_at_line(l) else { continue };
+                let mut end = start;
+                if !end.ends_line() {
+                    end.forward_to_line_end();
+                }
+                let text = b.text(&start, &end, true).to_string();
+                let Some(next) = markdown::indent_line(&text, dir) else { continue };
+                changed = true;
+                // Only the leading whitespace changes, so the cursor keeps its place in the text.
+                if let Some(add) = next.strip_suffix(text.as_str()) {
+                    b.insert(&mut start, add);
+                } else if let Some(gone) = text.strip_suffix(next.as_str()) {
+                    let from = start.offset();
+                    b.delete(&mut b.iter_at_offset(from), &mut b.iter_at_offset(from + gone.chars().count() as i32));
+                }
+            }
+        });
+        changed
     }
 
     /// Puts `marker` around the selection, or takes it away if it's there; with no selection, puts

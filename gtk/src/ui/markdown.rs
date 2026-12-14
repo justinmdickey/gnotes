@@ -340,6 +340,42 @@ pub fn continue_prefix(line: &str) -> Option<String> {
     Some(prefix.to_owned())
 }
 
+/// A list line: a checkbox, bullet or numbered marker under any leading whitespace. A checkbox
+/// line starts with its bullet, so the bullets cover "- [ ] " and "- [x] " too. The same lines
+/// web/src/lib/indent.ts counts as a list.
+fn is_list_line(line: &str) -> bool {
+    let rest = line.trim_start_matches([' ', '\t']);
+    for p in ["- ", "* ", "+ "] {
+        if rest.starts_with(p) {
+            return true;
+        }
+    }
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    digits > 0 && (rest[digits..].starts_with(". ") || rest[digits..].starts_with(") "))
+}
+
+/// Moves one list line one level in (`dir` 1: two spaces in front) or out (`dir` -1: two leading
+/// spaces gone, or one space or tab when there aren't two). None for a line that isn't a list
+/// item, or has no leading whitespace to take out. A level is the two spaces Android indents by,
+/// the same as web/src/lib/indent.ts.
+pub fn indent_line(text: &str, dir: i8) -> Option<String> {
+    if !is_list_line(text) {
+        return None;
+    }
+    match dir {
+        1 => Some(format!("  {text}")),
+        -1 => {
+            let lead = text.len() - text.trim_start_matches([' ', '\t']).len();
+            if lead == 0 {
+                return None;
+            }
+            let gone = if text.starts_with("  ") { 2 } else { 1 };
+            Some(text[gone..].to_owned())
+        }
+        _ => None,
+    }
+}
+
 /// The block marker on line `n` of `lines`, in characters; 0 inside a fenced code block, where text is literal.
 fn marker_chars(lines: &[&str], n: usize) -> usize {
     let fences = lines[..n].iter().filter(|l| l.trim_start().starts_with("```") || l.trim_start().starts_with("~~~")).count();
@@ -493,5 +529,16 @@ mod tests {
         assert_eq!(continue_prefix("## Heading"), None);
         assert_eq!(continue_prefix("plain"), None);
         assert_eq!(line_prefix("### Sub"), "### ");
+    }
+
+    #[test]
+    fn indents_and_outdents_list_items() {
+        assert_eq!(indent_line("- a", 1).as_deref(), Some("  - a"));
+        assert_eq!(indent_line("  - [ ] a", -1).as_deref(), Some("- [ ] a"));
+        assert_eq!(indent_line("1. a", 1).as_deref(), Some("  1. a"));
+        assert_eq!(indent_line("plain", 1), None);
+        assert_eq!(indent_line("- a", -1), None);
+        assert_eq!(indent_line("\t- a", -1).as_deref(), Some("- a"));
+        assert_eq!(indent_line("   9) nine", -1).as_deref(), Some(" 9) nine"));
     }
 }

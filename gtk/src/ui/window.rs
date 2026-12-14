@@ -557,6 +557,8 @@ impl Main {
                     ("Bold", "<Control>b"),
                     ("Italic", "<Control>i"),
                     ("Strikethrough", "<Control><Shift>x"),
+                    ("Indent List Item", "Tab"),
+                    ("Outdent List Item", "Shift+Tab"),
                     ("Insert", "slash"),
                 ],
             ),
