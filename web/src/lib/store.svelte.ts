@@ -273,7 +273,8 @@ async function refreshMe() {
 
 /** Replaces the signed-in user and keeps a copy for opening offline. */
 export function setUser(user: User) {
-  app.user = user;
+  // An unchanged answer keeps the object, so nothing reading app.user (an open note's presence, say) re-runs.
+  if (JSON.stringify(app.user) !== JSON.stringify(user)) app.user = user;
   rememberUser(user);
 }
 

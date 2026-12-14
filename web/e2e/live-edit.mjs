@@ -253,6 +253,35 @@ function check(cond, msg) {
 
 // Dialogs animate out, so wait for them to leave before clicking what's underneath.
 const closed = (page) => page.waitForFunction(() => !document.querySelector("dialog"));
+// The phone tab bar slides in and out, so it counts as there only once it has its full height.
+const tabbarSettled = (page) => page.waitForFunction(() => (document.querySelector(".tabbar")?.getBoundingClientRect().height ?? 0) >= 50);
+
+/**
+ * After a reload the app opens at once from what the device saved, then the server's answer re-lays the lists, so a click aimed
+ * before that lands on whatever moved into its place. Waits until the page is connected and the sidebar's rows have stopped moving.
+ */
+async function reloaded(page) {
+  await page.waitForSelector("nav .row");
+  await page.waitForFunction(() => document.querySelector("nav footer")?.textContent.includes("Connected"), { timeout: 15000 });
+  let last = "";
+  let still = 0;
+  for (let i = 0; i < 100 && still < 5; i++) {
+    const now = await page.evaluate(() => [...document.querySelectorAll("nav .row")].map((r) => `${r.textContent.trim()}@${Math.round(r.getBoundingClientRect().top)}`).join("|"));
+    still = now === last ? still + 1 : 0;
+    last = now;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
+/** Polls [fn] until it returns true; fails the run with [what] if it hasn't by the deadline. Waits on state, never on a fixed time. */
+async function until(what, fn, timeout = 60000) {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    if (await fn()) return;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`FAILED: timed out waiting for ${what}`);
+}
 
 const text = (page) => page.$eval(".cm-content", (el) => el.innerText);
 
@@ -1610,7 +1639,7 @@ try {
   const wide = await alice.evaluate(() => document.querySelector(".pane.sidebar").getBoundingClientRect().width);
   check(Math.abs(wide - 340) <= 2, `the sidebar drags wider (${wide}px)`);
   await alice.reload();
-  await alice.waitForSelector("nav .row");
+  await reloaded(alice);
   check(Math.abs((await alice.evaluate(() => document.querySelector(".pane.sidebar").getBoundingClientRect().width)) - 340) <= 2, "the sidebar keeps its width after a reload");
   await alice.click(".resize", { count: 2 });
   await alice.waitForFunction(() => Math.abs(document.querySelector(".pane.sidebar").getBoundingClientRect().width - 260) <= 2);
@@ -2347,7 +2376,7 @@ try {
     await shot("phone-drag-grip");
     // Done at the top puts the keyboard away.
     await alice.tap(".editor header button.done");
-    await alice.waitForSelector(".tabbar");
+    await tabbarSettled(alice);
     check(await alice.evaluate(() => !document.querySelector(".cm-editor.cm-focused")), "Done hides the phone keyboard");
     await alice.click(".editor .back-icon");
     await new Promise((r) => setTimeout(r, 500));
@@ -2425,6 +2454,7 @@ try {
     check(await alice.evaluate(() => !document.querySelector(".cm-listening") && !document.querySelector(".cm-content").innerText.includes("remember")), "discarding takes back the marker and any live text");
     // Holding the tab bar's + offers a new note, a task, a voice memo or a photo; a memo note starts recording straight away.
     const hold = async () => {
+      await tabbarSettled(alice);
       const plus = await (await alice.waitForSelector(".tabbar .compose")).boundingBox();
       await alice.touchscreen.touchStart(plus.x + plus.width / 2, plus.y + plus.height / 2);
       await new Promise((r) => setTimeout(r, 650));
@@ -2469,7 +2499,7 @@ try {
     await alice.keyboard.press("End");
     await alice.keyboard.type(" // a long comment that runs well past the edge of a phone\nreturn greet;");
     await alice.tap(".editor header button.done");
-    await alice.waitForSelector(".tabbar");
+    await tabbarSettled(alice);
     const code = await alice.evaluate(async () => {
       const lines = [...document.querySelectorAll(".cm-code-body")];
       const long = lines.find((l) => l.textContent.includes("a long comment"));
@@ -2558,7 +2588,7 @@ try {
     await alice.keyboard.up("Control");
     await alice.keyboard.press("Backspace");
     await alice.tap(".editor header button.done");
-    await alice.waitForSelector(".tabbar");
+    await tabbarSettled(alice);
     // The tab bar is Notes, Tasks, +, Scribe, Shared; Account is your avatar at the top right of each tab.
     const tabs = await alice.evaluate(() => [...document.querySelectorAll(".tabbar > *")].map((t) => t.textContent.trim() || "+").join(","));
     check(tabs === "Notes,Tasks,+,Scribe,Shared", `the phone tab bar is Notes, Tasks, +, Scribe, Shared (${tabs})`);
@@ -2574,7 +2604,7 @@ try {
     await alice.waitForFunction(() => document.activeElement?.matches(".pane.editor .cm-content[contenteditable=true]"));
     await alice.keyboard.type(`Errands\n- [ ] Return the folding table @${todayIso}`);
     await (await alice.waitForSelector(".editor header button.done", { visible: true })).tap();
-    await alice.waitForSelector(".tabbar");
+    await tabbarSettled(alice);
     await alice.evaluate(() => [...document.querySelectorAll(".tabbar button")].find((b) => b.textContent.includes("Tasks")).click());
     await alice.waitForFunction(() => location.hash === "#/tasks" && document.querySelector(".pane.list .hero h1")?.textContent === "Tasks");
     await alice.waitForFunction(() => [...document.querySelectorAll(".pane.list .task .text")].some((t) => t.textContent === "Return the folding table"), { timeout: 5000 });
@@ -2638,6 +2668,7 @@ try {
     await alice.waitForFunction(() => location.hash === "#/tasks" && document.querySelector(".pane.list .hero h1")?.textContent === "Tasks");
     check(true, "Back from the note returns to Tasks");
     // Holding + and picking Task adds one to your Inbox without opening a note.
+    await tabbarSettled(alice);
     const plus = await (await alice.waitForSelector(".tabbar .compose")).boundingBox();
     await alice.touchscreen.touchStart(plus.x + plus.width / 2, plus.y + plus.height / 2);
     await new Promise((r) => setTimeout(r, 650));
@@ -3354,6 +3385,8 @@ try {
   await alice.waitForFunction(() => [...document.querySelectorAll(".propgrid .prop-label")].some((l) => l.textContent.includes("Bed")), { timeout: 5000 });
   check(await alice.$eval(".pane.editor .type-chip", (e) => e.textContent.includes("Plant")), "a note made in a notebook with a default type starts as that type");
   await alice.keyboard.type("Tomatoes");
+  // The text has to be on the server before the outage, or the cut can take it with it.
+  await until("the first default-typed note's text on the server", async () => (await api2("GET", "/tree")).notes.some((n) => n.notebook_id === gardenId && n.title === "Tomatoes"));
   // Offline too: the type goes into the note on the device and syncs later.
   aliceOffline();
   await alice.click(".pane.editor header button[aria-label='New Note']");
@@ -3362,11 +3395,12 @@ try {
   check(await alice.$eval(".pane.editor .type-chip", (e) => e.textContent.includes("Plant")), "a note made offline in that notebook starts typed too");
   aliceOnline();
   let plants = 0;
-  for (let i = 0; i < 80 && plants < 2; i++) {
+  // The device reconnects on its own backoff, then sends the note made offline: wait for that to land.
+  await until("both default-typed notes to reach the server", async () => {
     const tree = await api2("GET", "/tree");
     plants = tree.notes.filter((n) => n.notebook_id === gardenId && n.type_id === plantType).length;
-    if (plants < 2) await new Promise((r) => setTimeout(r, 250));
-  }
+    return plants >= 2;
+  }).catch(() => {});
   check(plants === 2, `both default-typed notes hold the type on the server (${plants})`);
 
 
