@@ -25,13 +25,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.Key.Companion.Tab as KeyTab
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -98,7 +96,7 @@ internal suspend fun PointerInputScope.selectionGestures(ed: BlockEditor, @Suppr
 internal fun editorKey(ed: BlockEditor, ev: KeyEvent): Boolean {
     if (ev.type != KeyEventType.KeyDown) return false
     if (ev.isCtrlPressed && ev.key == Key.A) { ed.selectAll(); return true }
-    val name = if (ev.nativeKeyCode == KeyTab.keyCode) "tab" else ev.key.toString().lowercase()
+    val name = keyName(ev.key)
     val cmd = KeyMap.editorCommand(ev.isCtrlPressed, ev.isShiftPressed, name)
     if (cmd != null && editorCommand(ed, cmd)) return true
     if (ed.xsel == null) return false
@@ -109,6 +107,15 @@ internal fun editorKey(ed: BlockEditor, ev: KeyEvent): Boolean {
         ev.isCtrlPressed && ev.key == Key.V -> { ed.getClip()?.let { ed.replaceSel(it) }; true }
         else -> false
     }
+}
+
+/** The name [KeyMap] knows a physical key by: its letter or digit, "tab", or "" for any other key. */
+private fun keyName(k: Key): String = when (k) {
+    Key.Tab -> "tab"
+    Key.Z -> "z"; Key.Y -> "y"; Key.B -> "b"; Key.I -> "i"; Key.X -> "x"
+    Key.T -> "t"; Key.H -> "h"; Key.J -> "j"; Key.L -> "l"
+    Key.Seven -> "7"; Key.Eight -> "8"
+    else -> ""
 }
 
 /** Runs [cmd] in the editor: undo and redo, list indent (Tab only indents list items, so it still moves focus on a paragraph), the format bar's block styles and marks. False when the command cannot run, so the key falls through. */

@@ -22,7 +22,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -141,9 +143,9 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
     // A hardware keyboard: Ctrl+N makes a note, Ctrl+K opens Search, the place the header's search icon goes to.
     fun appKey(ev: androidx.compose.ui.input.key.KeyEvent): Boolean {
         if (ev.type != KeyEventType.KeyDown || !ev.isCtrlPressed) return false
-        return when (ev.utf16CodePoint.toInt().toChar().lowercaseChar()) {
-            'n' -> { newNote(); true }
-            'k' -> { set(stack.push(Routes.SEARCH)); true }
+        return when (ev.key) {
+            Key.N -> { newNote(); true }
+            Key.K -> { set(stack.push(Routes.SEARCH)); true }
             else -> false
         }
     }
