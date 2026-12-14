@@ -10,6 +10,8 @@ import com.erisdor.gnotes.data.TodayNote
 import com.erisdor.gnotes.model.NoteSummary
 import com.erisdor.gnotes.model.Notebook
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -27,7 +29,7 @@ class Ops(private val c: AppContainer, private val toast: Toaster) {
     }
 
     fun pin(n: NoteSummary) = run("Couldn't pin that") {
-        c.tree.change { api, s -> api.pin(s, n.id, !n.pinned) }
+        c.tree.pin(n.id, !n.pinned)
     }
 
     /** Moves a note you own to the trash, with an Undo that restores it. */
@@ -37,8 +39,11 @@ class Ops(private val c: AppContainer, private val toast: Toaster) {
         // A swipe can confirm twice; the second call would answer "Not found" and hide the Undo.
         if (c.tree.state.value.notes.none { it.id == n.id } || !trashing.add(n.id)) return
         run("Couldn't move that to the trash") {
-            try { c.tree.trash(n.id) } finally { trashing.remove(n.id) }
-            toast.show("Note moved to trash", "Undo") { restore("note", n.id) }
+            var job: Job? = null
+            toast.show("Note moved to trash", "Undo") { run("Couldn't restore that") { job?.join(); restore("note", n.id) } }
+            coroutineScope {
+                job = launch { try { c.tree.trash(n.id) } finally { trashing.remove(n.id) } }
+            }
         }
     }
 

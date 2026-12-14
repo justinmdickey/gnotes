@@ -75,9 +75,26 @@ class TreeRepository(
         guarded { app.createNotebook(it, name.trim(), parentId) }.also { refreshQuietly() }
 
     suspend fun trash(noteId: String) {
-        guarded { api.trashNote(it, noteId) }
-        cache?.remove(noteId)
-        _state.update { st -> st.copy(notes = st.notes.filterNot { it.id == noteId }) }
+        val (newNotes, removed) = TreeEdits.removeNote(_state.value.notes, noteId)
+        if (removed == null) return
+        _state.value = _state.value.copy(notes = newNotes)
+        try {
+            guarded { api.trashNote(it, noteId) }
+            cache?.remove(noteId)
+        } catch (e: GnotesException) {
+            _state.update { st -> st.copy(notes = TreeEdits.restoreNote(st.notes, removed)) }
+            throw e
+        }
+    }
+
+    suspend fun pin(noteId: String, pinned: Boolean) {
+        _state.update { st -> st.copy(notes = TreeEdits.setPinned(st.notes, noteId, pinned)) }
+        try {
+            guarded { app.pin(it, noteId, pinned) }
+        } catch (e: GnotesException) {
+            _state.update { st -> st.copy(notes = TreeEdits.setPinned(st.notes, noteId, !pinned)) }
+            throw e
+        }
     }
 
     /** Removes an untouched new note for good: trashed then deleted from the trash, so it leaves no trace and no toast. */
