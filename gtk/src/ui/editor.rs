@@ -31,6 +31,20 @@ use crate::{
 /// Photos are at most this wide, even in a wide window.
 const MAX_PHOTO: f32 = 560.0;
 
+/// What the header says about saving, like web's saveState in Editor.svelte: "Saving…" only once
+/// a save drags on past SAVE_HINT_MS, "Saved" lingers SAVED_LINGER_MS before returning to Idle.
+const SAVE_HINT_MS: u64 = 400;
+const SAVED_LINGER_MS: u64 = 2000;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SaveState {
+    Idle,
+    Saving,
+    Saved,
+    /// Kept on this device; it goes to the server when the connection is back.
+    Local,
+}
+
 pub struct Editor {
     me: Weak<Editor>,
     pub id: String,
@@ -49,6 +63,7 @@ pub struct Editor {
     dirty: Cell<bool>,
     closed: Cell<bool>,
     save_timer: RefCell<Option<glib::SourceId>>,
+    save_state: Cell<SaveState>,
     style_queued: Cell<bool>,
     cursor_queued: Cell<bool>,
     /// The "/" menu and emoji list, and whether a check of what's typed is due.
@@ -487,6 +502,7 @@ impl Editor {
             dirty: Cell::new(store.cache.dirty().iter().any(|d| d == id)),
             closed: Cell::new(false),
             save_timer: RefCell::new(None),
+            save_state: Cell::new(SaveState::Idle),
             style_queued: Cell::new(false),
             cursor_queued: Cell::new(false),
             completer: super::complete::Completer::new(&view),
@@ -1095,6 +1111,23 @@ impl Editor {
         } else {
             path
         };
+        // What the save is doing, like web's saveState: readers never see one.
+        let state = if !self.can_edit() {
+            None
+        } else {
+            match self.save_state.get() {
+                SaveState::Idle => None,
+                SaveState::Saving => Some("Saving…"),
+                SaveState::Saved => Some("Saved"),
+                SaveState::Local => Some("Saved on this computer"),
+            }
+        };
+        let subtitle = match (subtitle.is_empty(), state) {
+            (false, Some(state)) => format!("{subtitle} · {state}"),
+            (false, None) => subtitle,
+            (true, Some(state)) => state.to_owned(),
+            (true, None) => String::new(),
+        };
         self.title.set_subtitle(&subtitle);
     }
 
@@ -1151,11 +1184,17 @@ impl Editor {
     }
 
     /// Sends local updates and presence, or keeps the note dirty when offline.
-    fn take_outbox(&self) {
+    /// Returns whether the connection is open and the note has joined.
+    fn take_outbox(&self) -> bool {
         let doc = self.doc.borrow();
         let joined = self.role.get().is_some();
+        if !joined {
+            return false;
+        }
+        let mut all_sent = true;
         for u in doc.take_outbox() {
-            if !joined || !self.store.sync.send_update(&self.id, &u) {
+            if !self.store.sync.send_update(&self.id, &u) {
+                all_sent = false;
                 self.mark_dirty();
             }
         }
@@ -1165,6 +1204,38 @@ impl Editor {
             for p in presence {
                 self.store.sync.send_presence(&self.id, &p);
             }
+        }
+        all_sent
+    }
+
+    /// Like web's setSaveState: "Saving…" shows only after it drags on past SAVE_HINT_MS, and
+    /// "Saved" lingers SAVED_LINGER_MS before returning to Idle.
+    fn set_save_state(&self, state: SaveState) {
+        self.save_state.set(state);
+        self.show_title();
+        let weak = self.me.clone();
+        match state {
+            SaveState::Saving => {
+                let id = glib::timeout_add_local_once(Duration::from_millis(SAVE_HINT_MS), move || {
+                    if let Some(e) = weak.upgrade()
+                        && e.save_state.get() == SaveState::Saving
+                    {
+                        e.show_title();
+                    }
+                });
+                self.timers.borrow_mut().push(id);
+            }
+            SaveState::Saved => {
+                let id = glib::timeout_add_local_once(Duration::from_millis(SAVED_LINGER_MS), move || {
+                    if let Some(e) = weak.upgrade()
+                        && e.save_state.get() == SaveState::Saved
+                    {
+                        e.set_save_state(SaveState::Idle);
+                    }
+                });
+                self.timers.borrow_mut().push(id);
+            }
+            _ => {}
         }
     }
 
@@ -1193,6 +1264,7 @@ impl Editor {
         if self.save_timer.borrow().is_some() {
             return;
         }
+        self.set_save_state(SaveState::Saving);
         let weak = self.me.clone();
         *self.save_timer.borrow_mut() = Some(glib::timeout_add_local_once(Duration::from_millis(800), move || {
             if let Some(e) = weak.upgrade() {
@@ -1206,6 +1278,14 @@ impl Editor {
         let doc = self.doc.borrow();
         if doc.has_data && !self.lost.get() {
             self.store.cache.save_note(&self.id, &doc.snapshot());
+            // Like web's save(): Saved when the update went to the server, Local when offline.
+            if !self.can_edit() {
+                self.set_save_state(SaveState::Idle);
+            } else if self.take_outbox() {
+                self.set_save_state(SaveState::Saved);
+            } else {
+                self.set_save_state(SaveState::Local);
+            }
         }
     }
 
@@ -1223,6 +1303,10 @@ impl Editor {
             doc.refresh_presence();
         }
         self.take_outbox();
+        // Rejoined cleanly: what sat on this device is saved on the server now, too (like web).
+        if self.save_state.get() == SaveState::Local {
+            self.set_save_state(SaveState::Saved);
+        }
     }
 
     fn remote_update(&self, data: &[u8]) {
