@@ -2807,6 +2807,8 @@ try {
     await shot("phone-ask-dark");
     await alice.tap(".pane.list .composer input");
     await alice.keyboard.type("cheese");
+    // The tab bar slides away (its exit is animated), so give it a moment.
+    await alice.waitForFunction(() => !document.querySelector(".tabbar"), { timeout: 2000 }).catch(() => {});
     check(await alice.evaluate(() => !document.querySelector(".tabbar") && !document.querySelector(".pane.list .card")), "typing a question in Ask, the tab bar steps aside for the keyboard");
     await shot("phone-ask-typing-dark");
     await alice.keyboard.press("Enter");

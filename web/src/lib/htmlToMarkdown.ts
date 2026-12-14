@@ -26,7 +26,11 @@ export function htmlToMarkdown(root: ParentNode): string {
 function walk(node: Node, out: string[], depth: number) {
   if (node.nodeType === 3) {
     // Text node
-    const text = collapseWhitespace(node.textContent);
+    // Runs of whitespace become one space, which is kept between words and elements
+    // ("a <b>b</b>" must not become "a**b**"), but never doubled or left at a line start.
+    let text = node.textContent.replace(/\s+/g, " ");
+    const prev = out.length ? out[out.length - 1] : "\n";
+    if (/\s$/.test(prev)) text = text.replace(/^ /, "");
     if (text) out.push(text);
     return;
   }
@@ -212,12 +216,17 @@ function extractText(node: Node): string {
 }
 
 function convertTable(table: Node, out: string[]) {
+  // Parsed HTML wraps rows in THEAD/TBODY/TFOOT, so look one level down too.
   const rows: Node[] = [];
-  for (const child of table.childNodes) {
-    if (child.nodeType === 1 && (child as Node).nodeName.toUpperCase() === "TR") {
-      rows.push(child as Node);
+  const collect = (parent: Node) => {
+    for (const child of parent.childNodes) {
+      if (child.nodeType !== 1) continue;
+      const name = (child as Node).nodeName.toUpperCase();
+      if (name === "TR") rows.push(child as Node);
+      else if (name === "THEAD" || name === "TBODY" || name === "TFOOT") collect(child as Node);
     }
-  }
+  };
+  collect(table);
 
   if (rows.length === 0) return;
 
@@ -254,15 +263,11 @@ function convertTable(table: Node, out: string[]) {
   out.push("\n");
 }
 
-function collapseWhitespace(text: string): string {
-  return text.replace(/\s+/g, " ").trim();
-}
-
 function indent(depth: number): string {
   return "  ".repeat(depth);
 }
 
 function clean(text: string): string {
   // Collapse multiple blank lines into one
-  return text.replace(/\n{3,}/g, "\n\n").trim();
+  return text.replace(/ +\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
