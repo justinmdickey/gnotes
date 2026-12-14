@@ -18,7 +18,7 @@
   import { codeBlocks } from "./lib/codeBlocks";
   import { linkClicks, livePreview, setWikiNotes } from "./lib/livePreview";
   import { slashMenu } from "./lib/slash";
-  import { dragHandles } from "./lib/dragHandles";
+  import { dragHandles, moveBoundary } from "./lib/dragHandles";
   import { undoCommands } from "./lib/undo";
   import { jumpLine, lightLine } from "./lib/jumpLine";
   import { findWhen, setWhen, type When } from "./lib/dates";
@@ -703,6 +703,15 @@
           slashMenu({ photo: () => pickPhoto(), file: () => pickFile(), record: () => startRecording(), tidy: () => void startTidy(), prompt: openAiPrompt, canAI: () => canAI }),
           aiPrompt(promptActions),
           dragHandles,
+          // A drag is its own undo step, even right after typing, so one Undo puts the block back.
+          moveBoundary.of((run) => {
+            undoManager.setMergeInterval(0);
+            try {
+              run();
+            } finally {
+              undoManager.setMergeInterval(1000);
+            }
+          }),
           blame(doc, noteId, () => shared),
           emojiOnColon,
           tables,

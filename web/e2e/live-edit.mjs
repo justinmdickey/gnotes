@@ -1942,8 +1942,7 @@ try {
   const grip = await (await alice.$(".cm-drag-grip")).boundingBox();
   check(Math.abs(grip.y + grip.height / 2 - (two.y + two.h / 2)) < 4 && grip.x + grip.width <= two.x + 30, "pointing at a list item shows a grip beside it");
   check(await alice.$eval(".cm-drag-grip.shown", (g) => g.title === "Drag to move"), "a note only you edit doesn't say who wrote each line");
-  // Edits less than a second apart undo together, so let the typing settle into its own step.
-  await new Promise((r) => setTimeout(r, 1100));
+  // No pause after typing: a drag is its own undo step even less than a second after the typing.
   // Measure again after the wait: a late refetch can shift the lines, and a stale grip position
   // would pick up the wrong block.
   const two2 = await lineBox("two");
@@ -1961,7 +1960,10 @@ try {
   await alice.mouse.up();
   const order = await alice.$$eval(".cm-line", (ls) => ls.map((l) => l.textContent.replace("•", "").trim()).filter((t) => ["one", "two", "two child", "three"].includes(t)).join(","));
   check(order === "two,two child,one,three", `dragging a list item's grip moves it with its nested item (${order})`);
-  await alice.click(".cm-content");
+  // Click a plain line: the middle of the note can be a board's title field, which has its own undo.
+  const three = await lineBox("three");
+  await alice.mouse.click(three.x + 80, three.y + three.h / 2);
+  await alice.waitForFunction(() => document.activeElement?.classList.contains("cm-content"));
   await alice.keyboard.down("Control");
   await alice.keyboard.press("z");
   await alice.keyboard.up("Control");
@@ -1973,6 +1975,8 @@ try {
   await alice.waitForSelector(".list header button[aria-label='New Note']", { visible: true });
   await alice.click(".list header button[aria-label='New Note']");
   await alice.waitForSelector(".cm-content[contenteditable=true]");
+  // A new note takes focus once its content is ready; typing before that goes nowhere.
+  await alice.waitForFunction(() => document.activeElement?.classList.contains("cm-content"));
   // The "Title" hint is drawn by the line, not an inline widget that would push the caret off the title.
   check(await alice.$eval(".cm-line", (l) => l.classList.contains("cm-title-empty") && !l.querySelector("[contenteditable=false]")), "an empty title line has only the caret on it");
   await alice.keyboard.type("Pantry");

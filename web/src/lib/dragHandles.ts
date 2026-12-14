@@ -2,7 +2,7 @@
 // block) that drags it somewhere else in the note. It shows beside the line you point at, or on
 // touch screens beside the line with the cursor. A move is one change, so one undo puts it back.
 import { syntaxTree } from "@codemirror/language";
-import { type EditorState, StateEffect, StateField } from "@codemirror/state";
+import { type EditorState, Facet, StateEffect, StateField } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { EMBED } from "./attachments";
 import { blockOf } from "./format";
@@ -57,6 +57,11 @@ function dropPoints(state: EditorState, moving: Block): number[] {
   return points;
 }
 
+/** Runs a move so the editor can keep it out of the undo step of typing just before it. Default: runs it as is. */
+export const moveBoundary = Facet.define<(run: () => void) => void, (run: () => void) => void>({
+  combine: (all) => all[0] ?? ((run) => run()),
+});
+
 /** Moves a block so it starts at `before` (a line number, or lines + 1 for the end). */
 export function moveBlock(view: EditorView, moving: Block, before: number): boolean {
   const { state } = view;
@@ -71,7 +76,7 @@ export function moveBlock(view: EditorView, moving: Block, before: number): bool
   const insert = before > doc.lines ? { from: doc.length, insert: `\n${text}` } : { from: doc.line(before).from, insert: `${text}\n` };
   const changes = state.changes([remove, insert]);
   const start = changes.mapPos(insert.from, before > doc.lines ? 1 : -1) + (before > doc.lines ? 1 : 0);
-  view.dispatch({ changes, selection: { anchor: Math.min(start, changes.newLength) }, scrollIntoView: true, userEvent: "move.drag" });
+  state.facet(moveBoundary)(() => view.dispatch({ changes, selection: { anchor: Math.min(start, changes.newLength) }, scrollIntoView: true, userEvent: "move.drag" }));
   return true;
 }
 
