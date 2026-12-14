@@ -112,9 +112,13 @@ export function indentList(view: EditorView, dir: 1 | -1): boolean {
       lines.set(l, { from: line.from, text: line.text });
     }
   }
-  const changes = [...lines.values()].flatMap(({ from, text }) => {
+  const changes = [...lines.values()].flatMap(({ from, text }): { from: number; to?: number; insert?: string }[] => {
     const next = indentLine(text, dir);
-    return next === null ? [] : [{ from, to: from + text.length, insert: next }];
+    if (next === null) return [];
+    // Touch only the leading whitespace, so the cursor keeps its place in the text.
+    return next.length > text.length
+      ? [{ from, insert: next.slice(0, next.length - text.length) }]
+      : [{ from, to: from + text.length - next.length }];
   });
   if (!changes.length) return false;
   const changeSet = state.changes(changes);
