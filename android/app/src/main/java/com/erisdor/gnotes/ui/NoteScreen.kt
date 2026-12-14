@@ -188,7 +188,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
         LaunchedEffect(findQuery, finding) {
             if (!finding) return@LaunchedEffect
             matches = blockEd.findAll(findQuery)
-            findAt = if (matches.isNotEmpty()) 0 else 0
+            findAt = 0
             blockEd.holdFlash = true
             blockEd.showFound(matches.getOrNull(findAt))
         }
