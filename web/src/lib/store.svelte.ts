@@ -9,6 +9,12 @@ import { startReminders } from "./reminders.svelte";
 import { endChat, startChat } from "./ask.svelte";
 import { forgetTasks, refreshTasks } from "./tasks.svelte";
 
+// A websocket blip (a minute offline, one close) shouldn't flash the offline bar: app.status only
+// goes "offline" once it has stayed that way this long. The sync client's own state stays real,
+// so the offline queue and markDirty are unaffected.
+const OFFLINE_GRACE_MS = 1500;
+let offlineTimer: ReturnType<typeof setTimeout> | undefined;
+
 /** What the note list shows. */
 export type View =
   | { kind: "root" }
@@ -295,7 +301,16 @@ export function startSession(user: User) {
     app.notesSaved = { done, total, saving };
   };
   sync.onStatus = (s) => {
-    app.status = s;
+    clearTimeout(offlineTimer);
+    if (s === "offline" && app.status === "online" && navigator.onLine !== false) {
+      // Hold the offline bar back; a reconnect within the grace cancels it.
+      offlineTimer = setTimeout(() => {
+        app.status = "offline";
+        offlineTimer = undefined;
+      }, OFFLINE_GRACE_MS);
+    } else {
+      app.status = s;
+    }
     if (s === "online") {
       void flush().then(() => refreshTree(() => sync.saveAll(treeNoteIds)));
       void refreshTypes();

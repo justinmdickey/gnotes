@@ -10,7 +10,7 @@
   import StatusPage from "./lib/StatusPage.svelte";
   import { addableView, app, composeNote, goBack, importable, importNotes, openSettings, parentView, readHash, setUser, startSession, twoPane, viewTitle } from "./lib/store.svelte";
   import { sync } from "./lib/sync";
-  import { easeOut, fadeIn, media, motion, page, standalone } from "./lib/ui.svelte";
+  import { easeOut, fadeIn, media, motion, ms, page, standalone } from "./lib/ui.svelte";
   import Ask from "./Ask.svelte";
   import Editor from "./Editor.svelte";
   import Join from "./Join.svelte";
@@ -309,7 +309,11 @@
         {#if p === "sidebar"}
           <Sidebar />
         {:else if p === "list"}
-          {#if app.view.kind === "trash"}<Trash />{:else if app.view.kind === "ask"}<Ask />{:else if app.view.kind === "tasks"}<Tasks />{:else if app.view.kind === "tags" || app.view.kind === "tag"}<Tags />{:else if app.view.kind === "view"}<ViewPane />{:else}<NoteList />{/if}
+          {#key app.view.kind}
+            <div in:fadeIn={{ duration: motion.fast }}>
+              {#if app.view.kind === "trash"}<Trash />{:else if app.view.kind === "ask"}<Ask />{:else if app.view.kind === "tasks"}<Tasks />{:else if app.view.kind === "tags" || app.view.kind === "tag"}<Tags />{:else if app.view.kind === "view"}<ViewPane />{:else}<NoteList />{/if}
+            </div>
+          {/key}
         {:else if shownNote}
           {#key shownNote}
             <div class="note-swap" in:fadeIn={{ duration: motion.fast }}>
@@ -353,7 +357,9 @@
     </div>
   {/if}
   {#if media.phone && !app.typing}
-    <TabBar />
+    <div transition:slide={{ duration: ms(motion.fast), axis: "y" }}>
+      <TabBar />
+    </div>
   {/if}
   </div>
 

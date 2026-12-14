@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { TreeNote, TreeNotebook } from "./lib/api";
   import { untrack } from "svelte";
+  import { slide } from "svelte/transition";
   import Icon, { type IconName } from "./lib/Icon.svelte";
   import Menu from "./lib/Menu.svelte";
   import { longPress } from "./lib/longPress";
@@ -10,7 +11,7 @@
   import { myTypes } from "./lib/types.svelte";
   import { viewsState } from "./lib/views.svelte";
   import { app, canMoveTo, colorFor, composeNote, drag, moveTo, navigate, notesFor, openSettings, openToday, type View } from "./lib/store.svelte";
-  import { media, scrollEdge } from "./lib/ui.svelte";
+  import { media, motion, ms, scrollEdge } from "./lib/ui.svelte";
 
   /** Items directly inside, notebooks and notes alike, the same count the folder rows show. */
   function count(view: View) {
@@ -317,12 +318,14 @@
   {@const notes = notesIn(view)}
   {@render row(view, "folder", nb.name, nb.role !== "owner" ? nb.owner : "", depth, kids.length || notes.length ? nb.id : null, nb.shared)}
   {#if !folded(nb.id)}
-    {#each kids as child (child.id)}
-      {@render notebookRows(child, depth + 1)}
-    {/each}
-    {#each notes as note (note.id)}
-      {@render noteRow(note, view, depth + 1)}
-    {/each}
+    <div transition:slide={{ duration: ms(motion.fast) }}>
+      {#each kids as child (child.id)}
+        {@render notebookRows(child, depth + 1)}
+      {/each}
+      {#each notes as note (note.id)}
+        {@render noteRow(note, view, depth + 1)}
+      {/each}
+    </div>
   {/if}
 {/snippet}
 
