@@ -50,7 +50,7 @@
    * when there isn't room below (e.g. a button on a bar at the bottom).
    */
   function place(left: number, top: number, bottom: number, right: number) {
-    const height = items.length * 38 + 12;
+    const height = items.length * 40 + 12;
     const vertical = bottom + 6 + height > innerHeight - 8 && top > height ? { bottom: innerHeight - top + 6 } : { top: bottom + 6 };
     return left < innerWidth / 2 ? { ...vertical, left: Math.max(8, left) } : { ...vertical, right: Math.max(8, innerWidth - right) };
   }
