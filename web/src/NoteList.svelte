@@ -8,7 +8,7 @@
   import Menu from "./lib/Menu.svelte";
   import StatusPage from "./lib/StatusPage.svelte";
   import { liveSearch, matchingNotes } from "./lib/search.svelte";
-  import { app, composeNote, drag, goBack, navigate, notesFor, openAsk, openNote, openToday, parentView, pathOf, sharedWithLabel, subtree, trashNotebook, viewTitle } from "./lib/store.svelte";
+  import { app, composeNote, drag, goBack, navigate, notesFor, openAsk, openNote, openToday, parentView, pathOf, renameNotebook, sharedWithLabel, subtree, trashNotebook, viewTitle } from "./lib/store.svelte";
   import { media, scrollEdge } from "./lib/ui.svelte";
   import { myTypes } from "./lib/types.svelte";
   import { viewsState } from "./lib/views.svelte";
@@ -249,7 +249,7 @@
 
   async function rename(e: SubmitEvent) {
     e.preventDefault();
-    if (notebook && newName.trim()) await api.renameNotebook(notebook.id, newName.trim());
+    if (notebook && newName.trim()) await renameNotebook(notebook.id, newName.trim());
     renaming = false;
   }
 

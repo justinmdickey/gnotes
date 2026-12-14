@@ -17,7 +17,7 @@
   import { api } from "./lib/api";
   import Dialog from "./lib/Dialog.svelte";
   import Menu, { type MenuItem } from "./lib/Menu.svelte";
-  import { trashNote, trashNotebook } from "./lib/store.svelte";
+  import { pinNote, renameNotebook, trashNote, trashNotebook } from "./lib/store.svelte";
   import MoveDialog from "./MoveDialog.svelte";
   import ShareDialog from "./ShareDialog.svelte";
 
@@ -42,7 +42,7 @@
     // Anyone who can see a notebook can export it; viewers get nothing else from this menu.
     if (kind === "notebook") out.push({ label: "Export", icon: "download", onselect: () => exportNotebook(id, name) });
     if (item.role === "viewer") return out;
-    if (kind === "note" && "pinned" in item) out.push({ label: item.pinned ? "Unpin" : "Pin", icon: "pin", onselect: () => void api.pinNote(id, !item.pinned) });
+    if (kind === "note" && "pinned" in item) out.push({ label: item.pinned ? "Unpin" : "Pin", icon: "pin", onselect: () => void pinNote(id, !item.pinned) });
     out.push({ label: "Move to…", icon: "move", onselect: () => (step = "move") });
     if (item.role !== "owner") return out;
     if (kind === "notebook") out.push({ label: "Rename…", icon: "rename", onselect: () => ((newName = name), (step = "rename")) });
@@ -68,7 +68,7 @@
 
   async function rename(e: SubmitEvent) {
     e.preventDefault();
-    if (newName.trim()) await api.renameNotebook(id, newName.trim());
+    if (newName.trim()) await renameNotebook(id, newName.trim());
     onclose();
   }
 </script>

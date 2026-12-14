@@ -30,7 +30,7 @@
   import Fab from "./lib/Fab.svelte";
   import type { MenuItem } from "./lib/Menu.svelte";
   import StatusPage from "./lib/StatusPage.svelte";
-  import { app, colorFor, composeNote, goBack, importable, navigate, openNote, pathOf, refreshTree, retitle, saveTree, trashNote, twoPane, viewTitle, type View } from "./lib/store.svelte";
+  import { app, colorFor, composeNote, goBack, importable, navigate, openNote, pathOf, pinNote, refreshTree, retitle, saveTree, trashNote, twoPane, viewTitle, type View } from "./lib/store.svelte";
   import { bloom, media, scrollEdge } from "./lib/ui.svelte";
   import FormatBar from "./FormatBar.svelte";
   import Recorder from "./Recorder.svelte";
@@ -560,12 +560,7 @@
 
   /** Holds the note at the top of every list it appears in, or lets it drop back. */
   async function pin(pinned: boolean) {
-    try {
-      await api.pinNote(noteId, pinned);
-      await refreshTree();
-    } catch {
-      toast("Couldn't reach the server");
-    }
+    await pinNote(noteId, pinned);
   }
 
   /** A list like groceries keeps its checkboxes out of Tasks, for everyone who sees the note. */

@@ -518,17 +518,98 @@ export function colorFor(userId: string): string {
   return colors[h % colors.length];
 }
 
-/** Moves a note to the trash, with Undo instead of an "are you sure?". */
-export async function trashNote(id: string) {
-  await api.deleteNote(id);
-  if (app.noteId === id) goBack();
-  toast("Note moved to trash", { label: "Undo", run: () => void api.restore("note", id).then(() => refreshTree()) });
+/** Holds a note at the top of every list it appears in, or lets it drop back. Shown at once; put back if the server refuses. */
+export async function pinNote(id: string, pinned: boolean) {
+  const note = app.tree.notes.find((n) => n.id === id);
+  if (note) {
+    note.pinned = pinned;
+    saveTree();
+  }
+  try {
+    await api.pinNote(id, pinned);
+  } catch {
+    if (note) {
+      note.pinned = !pinned;
+      saveTree();
+    }
+    toast("Couldn't pin that");
+  }
 }
 
+/** Moves a note to the trash, with Undo instead of an "are you sure?". Shown at once; put back if the server refuses. */
+export async function trashNote(id: string) {
+  const at = app.tree.notes.findIndex((n) => n.id === id);
+  if (at < 0) return;
+  const note = app.tree.notes[at]!;
+  app.tree.notes.splice(at, 1);
+  if (app.noteId === id) goBack();
+  saveTree();
+  // The server call is kept; Undo waits for it, so it can't restore a note the server never took.
+  const deleted = api.deleteNote(id).then(
+    () => true,
+    () => false,
+  );
+  toast("Note moved to trash", {
+    label: "Undo",
+    run: async () => {
+      if (!(await deleted)) return;
+      await api.restore("note", id).then(() => refreshTree());
+    },
+  });
+  if (!(await deleted)) {
+    app.tree.notes.splice(at, 0, note);
+    saveTree();
+    toast("Couldn't move that to the trash");
+  }
+}
+
+/** Moves a notebook to the trash; its notes stay listed until the next tree refresh tidies up. Shown at once; put back if the server refuses. */
 export async function trashNotebook(id: string, name: string) {
-  await api.deleteNotebook(id);
-  if (app.view.kind === "notebook" && app.view.id === id) navigate(parentView(app.view), null, true);
-  toast(`“${name}” moved to trash`, { label: "Undo", run: () => void api.restore("notebook", id).then(() => refreshTree()) });
+  const at = app.tree.notebooks.findIndex((n) => n.id === id);
+  if (at < 0) return;
+  const notebook = app.tree.notebooks[at]!;
+  const wasOpen = app.view.kind === "notebook" && app.view.id === id;
+  // The parent is worked out before the row goes, while the tree still knows the notebook.
+  const above = wasOpen ? parentView(app.view) : null;
+  app.tree.notebooks.splice(at, 1);
+  if (above) navigate(above, null, true);
+  saveTree();
+  const deleted = api.deleteNotebook(id).then(
+    () => true,
+    () => false,
+  );
+  toast(`“${name}” moved to trash`, {
+    label: "Undo",
+    run: async () => {
+      if (!(await deleted)) return;
+      await api.restore("notebook", id).then(() => refreshTree());
+    },
+  });
+  if (!(await deleted)) {
+    app.tree.notebooks.splice(at, 0, notebook);
+    saveTree();
+    if (wasOpen) navigate({ kind: "notebook", id }, null, true);
+    toast("Couldn't move that to the trash");
+  }
+}
+
+/** Renames a notebook, shown at once; the old name comes back if the server refuses. */
+export async function renameNotebook(id: string, name: string) {
+  const notebook = app.tree.notebooks.find((n) => n.id === id);
+  const was = notebook?.name;
+  if (notebook) {
+    notebook.name = name;
+    saveTree();
+  }
+  try {
+    await api.renameNotebook(id, name);
+  } catch {
+    if (notebook) {
+      notebook.name = was!;
+      saveTree();
+    }
+    toast("Couldn't rename that");
+  }
 }
 
 /** A note or notebook being dragged onto a sidebar folder (desktop only). */
