@@ -249,6 +249,8 @@ private fun NoteRowSwipe(
         state = state,
         enableDismissFromEndToStart = canTrash,
         backgroundContent = {
+            // The row sits over this and does not hide it while at rest, so it is drawn only mid-swipe.
+            if (state.dismissDirection == SwipeToDismissBoxValue.Settled) return@SwipeToDismissBox
             val toStart = state.dismissDirection == SwipeToDismissBoxValue.EndToStart
             Box(
                 Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 3.dp).clip(RoundedCornerShape(12.dp)).background(if (toStart) Gnotes.colors.destructiveBg else Gnotes.colors.cardBg).padding(horizontal = 24.dp),
