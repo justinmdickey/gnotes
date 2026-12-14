@@ -29,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
@@ -159,7 +161,10 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
     val syncState by container.sync.state.collectAsState()
     val sync = remember(syncState) { SyncUi(com.erisdor.gnotes.data.SyncLine.text(syncState)) { scope.launch { runCatching { container.tree.refresh() } } } }
     CompositionLocalProvider(LocalNavigator provides nav, LocalToast provides toaster, LocalOps provides ops, LocalToastShowing provides toastShowing, LocalSync provides sync) {
-        BoxWithConstraints(Modifier.fillMaxSize().onPreviewKeyEvent { ev -> appKey(ev) }) {
+        // Key events only reach a focused node: the root takes focus so Ctrl+N and Ctrl+K work before anything has been tapped.
+        val rootFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        LaunchedEffect(Unit) { runCatching { rootFocus.requestFocus() } }
+        BoxWithConstraints(Modifier.fillMaxSize().focusRequester(rootFocus).focusable().onPreviewKeyEvent { ev -> appKey(ev) }) {
             val wide = maxWidth >= 840.dp
             // The bar stays for a place and the lists under it; a note, Settings and Search are full screens of their own.
             val showBar = Routes.tabOf(top) != null && !imeUp
