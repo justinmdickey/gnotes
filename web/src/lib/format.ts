@@ -178,7 +178,8 @@ export const formatKeymap = [
   { key: "Mod-Shift-l", run: (v: EditorView) => setBlock(v, "check") },
   { key: "Mod-Shift-7", run: (v: EditorView) => setBlock(v, "number") },
   { key: "Mod-Shift-8", run: (v: EditorView) => setBlock(v, "bullet") },
-  { key: "Mod-k", run: (v: EditorView) => insertLink(v) },
+  // Only with words selected; otherwise Ctrl+K falls through to quick open (App.svelte).
+  { key: "Mod-k", run: (v: EditorView) => !v.state.selection.main.empty && insertLink(v) },
   // While the slash menu is open, its own bindings take Tab and Shift+Tab.
   { key: "Tab", run: (v: EditorView) => completionStatus(v.state) === null && indentList(v, 1) },
   { key: "Shift-Tab", run: (v: EditorView) => completionStatus(v.state) === null && indentList(v, -1) },
