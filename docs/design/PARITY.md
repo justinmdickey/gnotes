@@ -1,6 +1,6 @@
 # Parity: web, Linux (GTK) and Android
 
-Verified against the code on main on 2026-12-10 (greps of `web/src`, `gtk/src`, `android/app/src/main`); updated 2026-12-10 when Android 0.10.0 merged the editor fixes and the board.
+Verified against the code on main on 2026-12-12 (greps of `web/src`, `gtk/src`, `android/app/src/main`); updated 2026-12-12 when Android 0.10.0 merged the editor fixes and the board.
 
 The ledger of DESIGN-SYSTEM.md section 8: one row per feature, one column per client. A feature is not finished until its row is filled in for all three. States: **✓** built, **partial** (what is missing), **planned**, **n/a** (does not make sense on that client). Android-only notes, the Android architecture and its blockers are in `android/docs/PARITY.md`.
 
@@ -33,11 +33,11 @@ The ledger of DESIGN-SYSTEM.md section 8: one row per feature, one column per cl
 | Embeds: photos, voice memos, files via `att:` | ✓ | ✓ | ✓ (drawn in the reading view, strip under the text while editing; files open in another app) |
 | Tables | ✓ (grid editor) | ✓ (grid editor) | partial (drawn read-only in the reading view; edited as text) |
 | Kanban blocks (```kanban) | ✓ | ✓ | ✓ (board in reading view and editor; tick, add, edit, move via long-press menu, add/rename column; no drag) |
-| Slash menu | ✓ | ✓ | planned (the format bar covers its text styles and adds) |
+| Slash menu | ✓ | ✓ | ✓ (`data/SlashMenu.kt`, `SlashMenuTest`) |
 | Slash menu: Divider, Today's Date | ✓ | planned | planned |
 | Emoji by name | ✓ | ✓ | n/a (system keyboard emoji) |
 | Drag handles | ✓ | planned | n/a (not on a phone) |
-| Undo / redo | ✓ | ✓ | n/a (system text field undo) |
+| Undo / redo | ✓ | ✓ | ✓ (`data/UndoStack.kt` at `ui/BlockEditor.kt:823-824`) |
 | Who wrote what (blame bars) | ✓ | ✓ | planned (needs Loro peers) |
 | Hide from Tasks / Clear Done (note menu) | ✓ | ✓ | ✓ |
 | Typing survives a save that raced another writer; honest "save refused" status | ✓ (Loro merge) | ✓ (Loro merge) | ✓ (0.10.0; REST text merge) |
@@ -116,9 +116,9 @@ The ledger of DESIGN-SYSTEM.md section 8: one row per feature, one column per cl
 |---|---|---|---|
 | Live co-editing over the Loro websocket | ✓ | ✓ | n/a on this architecture (REST with `version` merge plus a short poll while a note is open and clean; blockers in `android/docs/PARITY.md`) |
 | Remote cursors / presence | ✓ | ✓ | planned (needs Loro) |
-| Offline editing, offline copies of notes | ✓ (IndexedDB per account) | ✓ (copies kept on this computer; notes made offline sync later) | planned (online only; tree and tasks held in memory for a session) |
+| Offline editing, offline copies of notes | ✓ (IndexedDB per account) | ✓ (copies kept on this computer; notes made offline sync later) | partial (notes opened before open offline and typing is retried; no queue for notes made offline) |
 | Notes kept only on this computer (no server) | n/a | ✓ | n/a |
-| Connection status | partial (an "Offline" bar on phone widths) | ✓ (Offline banner in the sidebar) | partial (no global indicator; offline notes appear per screen, such as "Offline, showing the last result") |
+| Connection status | partial (an "Offline" bar on phone widths) | ✓ (Offline banner in the sidebar) | ✓ (`data/SyncMonitor.kt:40-49`, `ui/Ui.kt:66-80`) |
 
 ## History, import and export
 
@@ -146,3 +146,18 @@ The ledger of DESIGN-SYSTEM.md section 8: one row per feature, one column per cl
 | Launcher shortcuts, home-screen widget | n/a | n/a | ✓ |
 | In-app updater | n/a | n/a | ✓ |
 | Wallpaper (Material You) colours | n/a | n/a | ✓ (off by default) |
+
+## Polish and feedback
+
+| Feature | Web | Linux (GTK) | Android |
+|---|---|---|---|
+| New note opens before the server answers | ✓ (`store.svelte.ts:composeNote` queues and pushes immediately) | ✓ (`store.rs:create_note` pushes placeholder, server call in background) | ✓ (`TreeRepository.createNoteNow` shows at once) |
+| Trash and pin show at once, roll back on failure | ✓ (pin and trash both optimistic in `store.svelte.ts`) | partial (trash optimistic in `dialogs.rs:trash_note`; pin not) | ✓ (both optimistic in `TreeRepository.kt`) |
+| Save state shown in the note | ✓ (`Editor.svelte:saveState` at `:247-260`) | ✓ (`editor.rs:SaveState` at `:40-41`, shown at `:1150-1158`) | ✓ (`NoteEditor.kt:text` shows state at `:48-58`) |
+| Find inside the open note | ✓ (`Editor.svelte:691` Ctrl+F) | no | partial (`BlockEditor.kt:560-564` scrolls to first hit) |
+| Tab / Shift+Tab indent list items | no | ✓ (`editor.rs:1950-1952`, `indent_list` at `:2014`) | partial (`data/KeyMap.kt:12` maps keys; only buttons in the UI) |
+| Paste a link over selected text | ✓ (`Editor.svelte:949-964` uses `lib/paste.ts:linkPaste`) | no | no |
+| Quick open (Ctrl+K) | ✓ (`App.svelte:8`, `lib/QuickOpen.svelte`) | partial (opens Search) | partial (Search tab) |
+| Keyboard shortcut list | ✓ (`Settings.svelte:445-446` opens `lib/Shortcuts.svelte`) | ✓ (`window.rs:334,545-547` Ctrl+? opens ShortcutsDialog) | no |
+| Row dates follow 7.4 | partial (`lib/dates.ts` has `dueLabel` but not full row-date logic) | ✓ (`views.rs:120-128` `relative_date`, `props.rs:76-84` `show_date`) | no |
+| List rows animate on change | ✓ (`NoteList.svelte:266` slide transitions) | no | no |

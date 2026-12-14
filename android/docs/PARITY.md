@@ -32,8 +32,7 @@ Findings:
 ## Things that are web-only on purpose
 
 - Web Push (service worker, VAPID subscription): replaced by local notifications, see Reminders above.
-- Offline copies of every note (IndexedDB Loro snapshots): needs the Loro doc; the Android app is online-only and keeps the last
-  tree and tasks in memory for a session, not on disk.
+- Offline copies of every note (IndexedDB Loro snapshots): needs the Loro doc; the Android app has a disk cache (`data/OfflineCache.kt`) so notes opened before open offline and typing is retried, but notes made offline are not queued for later sync.
 - Desktop keyboard shortcuts, drag handles, hover menus.
 
 ## Android-specific notes
