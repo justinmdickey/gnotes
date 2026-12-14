@@ -233,7 +233,10 @@ export function refreshTree(after?: () => void): Promise<void> {
       app.treeLoaded = true;
       saveTree();
     })
-    .catch((e) => console.warn("tree refresh failed", e))
+    .catch((e) => {
+      console.warn("tree refresh failed", e);
+      app.treeLoaded = true;
+    })
     .finally(() => {
       refreshing = null;
       if (stale) {
