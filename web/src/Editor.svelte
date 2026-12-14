@@ -10,6 +10,7 @@
   import { LoroExtensions } from "loro-codemirror";
   import { cursorKey, others, presence, userKey } from "./lib/presence";
   import { api, type RelationGroup, type Backlink, type Role } from "./lib/api";
+  import { htmlToMarkdown } from "./lib/htmlToMarkdown";
   import { activeFormats, deleteKeymap, formatKeymap, type Block, type Inline } from "./lib/format";
   import { linkPaste } from "./lib/paste";
   import Icon from "./lib/Icon.svelte";
@@ -655,6 +656,7 @@
           kanban,
           recordingMarker,
           linkPasteHandler,
+          htmlPaste,
           dropFiles,
           EditorView.lineWrapping,
           steps.keymap,
@@ -955,6 +957,70 @@
       const others = files.filter((f) => !f.type.startsWith("image/"));
       if (images.length) void withBusy(() => addImages(v, noteId, images));
       if (others.length) void withBusy(() => addFiles(v, noteId, others));
+      return true;
+    },
+  });
+
+  /** Shift+Ctrl+V sets this flag to paste plain text; the paste handler reads and clears it. */
+  let plainPaste = false;
+
+  /** Pasted HTML from a web page or document becomes Markdown instead of plain text. */
+  const htmlPaste = EditorView.domEventHandlers({
+    keydown(e, v) {
+      // Shift+Ctrl+V (or Shift+Cmd+V on Mac) pastes as plain text.
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === "v") {
+        plainPaste = true;
+        // Reset after a short delay in case no paste happens.
+        setTimeout(() => (plainPaste = false), 100);
+      }
+      return false;
+    },
+    paste(e, v) {
+      if (!canEdit) return false;
+      // Don't handle if clipboard has files.
+      if ((e.clipboardData?.files?.length ?? 0) > 0) return false;
+
+      // Plain paste mode: let the default handler insert plain text.
+      if (plainPaste) {
+        plainPaste = false;
+        return false;
+      }
+
+      // Always paste plain text inside a code block.
+      const sel = v.state.selection.main;
+      for (let node: { name: string; parent: unknown } | null = syntaxTree(v.state).resolveInner(sel.from, -1); node; node = node.parent as typeof node) {
+        if (node.name === "FencedCode" || node.name === "InlineCode" || node.name === "CodeBlock") return false;
+      }
+
+      const html = e.clipboardData?.getData("text/html") ?? "";
+      if (!html) return false;
+
+      // Skip conversion when the HTML contains no tags other than span, div, p, br, meta:
+      // that is a plain-text copy from an editor, not rich content.
+      const tagsOnly = new Set(["SPAN", "DIV", "P", "BR", "META"]);
+      const hasRichTags = /<(\w+)/g;
+      let match;
+      let richFound = false;
+      while ((match = hasRichTags.exec(html)) !== null) {
+        if (!tagsOnly.has(match[1].toUpperCase())) {
+          richFound = true;
+          break;
+        }
+      }
+      if (!richFound) return false;
+
+      // Parse and convert.
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      const markdown = htmlToMarkdown(doc.body);
+      if (!markdown.trim()) return false;
+
+      e.preventDefault();
+      v.dispatch({
+        changes: { from: sel.from, to: sel.to, insert: markdown },
+        selection: { anchor: sel.from + markdown.length },
+        scrollIntoView: true,
+        userEvent: "input.paste",
+      });
       return true;
     },
   });
