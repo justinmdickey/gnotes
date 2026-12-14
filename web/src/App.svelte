@@ -5,6 +5,7 @@
   import { cachedUser, unreachable } from "./lib/offline";
   import Icon from "./lib/Icon.svelte";
   import Overlays from "./lib/Overlays.svelte";
+  import QuickOpen from "./lib/QuickOpen.svelte";
   import StatusPage from "./lib/StatusPage.svelte";
   import { addableView, app, composeNote, goBack, importable, importNotes, parentView, readHash, startSession, twoPane, viewTitle } from "./lib/store.svelte";
   import { fadeIn, media, page, standalone } from "./lib/ui.svelte";
@@ -23,6 +24,15 @@
 
   type Pane = "sidebar" | "list" | "editor";
   const order: Pane[] = ["sidebar", "list", "editor"];
+
+  // Ctrl+K (Cmd+K on macOS) opens the quick-open palette, wherever you are in the app.
+  let quickOpen = $state(false);
+  function quickOpenKey(e: KeyboardEvent) {
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "k") return;
+    if (!app.user || app.settings) return;
+    e.preventDefault();
+    quickOpen = true;
+  }
 
   let checked = $state(false);
   // Invite links are real paths (/join/<token>) so they survive being texted and opened cold.
@@ -219,7 +229,7 @@
   });
 </script>
 
-<svelte:window ondragovercapture={ondragover} ondropcapture={ondrop} />
+<svelte:window ondragovercapture={ondragover} ondropcapture={ondrop} onkeydown={quickOpenKey} />
 
 {#if !checked}
   <div class="splash"><span class="spinner dim"></span></div>
@@ -307,6 +317,10 @@
 {/if}
 
 <Overlays />
+
+{#if quickOpen}
+  <QuickOpen onclose={() => (quickOpen = false)} />
+{/if}
 
 <style>
   .splash {
