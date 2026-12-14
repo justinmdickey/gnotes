@@ -1980,6 +1980,8 @@ try {
   // The "Title" hint is drawn by the line, not an inline widget that would push the caret off the title.
   check(await alice.$eval(".cm-line", (l) => l.classList.contains("cm-title-empty") && !l.querySelector("[contenteditable=false]")), "an empty title line has only the caret on it");
   await alice.keyboard.type("Pantry");
+  // The text has to be on the server before the page moves on, or the note comes back empty.
+  await alice.waitForFunction(async () => (await (await fetch("/api/tree")).json()).notes.some((n) => n.title === "Pantry"), { timeout: 10000 });
   await alice.waitForFunction(() => document.querySelector(".notebook-chip")?.textContent.trim() === "Home › Kitchen");
   check(true, "a note in a notebook shows the notebook chip");
   if (process.env.SHOTS) await (await new Promise((r) => setTimeout(r, 400)), alice.screenshot({ path: join(process.env.SHOTS, "desktop-notebook.png") }));
@@ -3387,7 +3389,8 @@ try {
   await alice.click(".pane.list .status button.suggested");
   await alice.waitForSelector(".pane.editor .cm-content[contenteditable=true]");
   await alice.waitForFunction(() => [...document.querySelectorAll(".propgrid .prop-label")].some((l) => l.textContent.includes("Bed")), { timeout: 5000 });
-  check(await alice.$eval(".pane.editor .type-chip", (e) => e.textContent.includes("Plant")), "a note made in a notebook with a default type starts as that type");
+  await alice.waitForFunction(() => document.querySelector(".pane.editor .type-chip")?.textContent.includes("Plant"), { timeout: 5000 });
+  check(true, "a note made in a notebook with a default type starts as that type");
   await alice.keyboard.type("Tomatoes");
   // The text has to be on the server before the outage, or the cut can take it with it.
   await until("the first default-typed note's text on the server", async () => (await api2("GET", "/tree")).notes.some((n) => n.notebook_id === gardenId && n.title === "Tomatoes"));
@@ -3396,7 +3399,8 @@ try {
   await alice.click(".pane.editor header button[aria-label='New Note']");
   await alice.waitForFunction(() => [...document.querySelectorAll(".propgrid .prop-label")].some((l) => l.textContent.includes("Bed")), { timeout: 8000 });
   await alice.keyboard.type("Basil");
-  check(await alice.$eval(".pane.editor .type-chip", (e) => e.textContent.includes("Plant")), "a note made offline in that notebook starts typed too");
+  await alice.waitForFunction(() => document.querySelector(".pane.editor .type-chip")?.textContent.includes("Plant"), { timeout: 5000 });
+  check(true, "a note made offline in that notebook starts typed too");
   aliceOnline();
   let plants = 0;
   // The device reconnects on its own backoff, then sends the note made offline: wait for that to land.
