@@ -41,9 +41,8 @@ pub fn make_tags(buffer: &gtk::TextBuffer) {
     // The line a task in Tasks pointed at, lit for a moment. Not a Markdown tag, so restyling leaves it.
     buffer.create_tag(Some("jumped"), &[]);
     // Ctrl+F matches, highlighted with accent background.
-    let tag = buffer.create_tag(Some("find-match"), &[]);
     let accent = accent();
-    tag.set_property("background-rgba", &gdk::RGBA::new(accent.red(), accent.green(), accent.blue(), 0.25));
+    buffer.create_tag(Some("find-match"), &[("background-rgba", &gdk::RGBA::new(accent.red(), accent.green(), accent.blue(), 0.25))]);
 }
 
 /// Colors for the Markdown tags, from the view's own text color, so they follow the style in use.

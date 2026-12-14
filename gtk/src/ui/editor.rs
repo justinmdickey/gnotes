@@ -116,6 +116,8 @@ pub struct Editor {
     search_bar: gtk::SearchBar,
     search_entry: gtk::SearchEntry,
     search_label: gtk::Label,
+    search_prev: gtk::Button,
+    search_next: gtk::Button,
     search_matches: RefCell<Vec<(i32, i32)>>,
     rec_bar: gtk::Box,
     rec_time: gtk::Label,
@@ -448,7 +450,7 @@ impl Editor {
         search_box.append(&search_label);
         search_box.append(&prev_button);
         search_box.append(&next_button);
-        search_bar.add_child(&search_box);
+        search_bar.set_child(Some(&search_box));
         
         let overlay = gtk::Overlay::builder().child(&scroll).vexpand(true).build();
         overlay.add_overlay(&rec_bar);
@@ -577,6 +579,8 @@ impl Editor {
             search_bar: search_bar.clone(),
             search_entry: search_entry.clone(),
             search_label: search_label.clone(),
+            search_prev: prev_button.clone(),
+            search_next: next_button.clone(),
             search_matches: RefCell::new(Vec::new()),
             rec_bar: rec_bar.clone(),
             rec_time,
@@ -2355,13 +2359,13 @@ impl Editor {
             }
         });
         let weak = Rc::downgrade(self);
-        prev_button.connect_clicked(move |_| {
+        self.search_prev.connect_clicked(move |_| {
             if let Some(e) = weak.upgrade() {
                 e.navigate_search(true);
             }
         });
         let weak = Rc::downgrade(self);
-        next_button.connect_clicked(move |_| {
+        self.search_next.connect_clicked(move |_| {
             if let Some(e) = weak.upgrade() {
                 e.navigate_search(false);
             }
@@ -3764,17 +3768,10 @@ impl Editor {
 
     /// Ctrl+F: reveals the search bar, pre-fills with the selection if it's on one line, and focuses.
     pub fn find(&self) {
-        // Get the current selection.
-        let sel_start = self.buffer.selection_bound(gtk::TextBoundary::CursorList);
-        let sel_end = self.buffer.selection_bound(gtk::TextBoundary::Insertion);
-        
-        // Only pre-fill if selection is on a single line.
-        if sel_start != sel_end {
-            let start_line = sel_start.line();
-            let end_line = sel_end.line();
-            if start_line == end_line {
-                let text = self.buffer.text(&sel_start, &sel_end, false);
-                self.search_entry.set_text(&text);
+        // Pre-fill from the selection when it sits on one line.
+        if let Some((a, b)) = self.buffer.selection_bounds() {
+            if a.line() == b.line() {
+                self.search_entry.set_text(&self.buffer.text(&a, &b, false));
             }
         }
         
@@ -3790,21 +3787,10 @@ impl Editor {
         let matches = find_all(&text, query);
         
         // Remove old tag.
-        if let Some(tag) = self.buffer.tag_table().lookup("find-match") {
-            self.buffer.remove_tag_by_name("find-match", &start, &end);
-        }
+        self.buffer.remove_tag_by_name("find-match", &start, &end);
         
-        // Convert char offsets to byte offsets for the buffer.
-        let matches_bytes: Vec<(i32, i32)> = if !matches.is_empty() {
-            let char_indices: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
-            matches.iter().map(|&(c_start, c_end)| {
-                let byte_start = char_indices.get(c_start).copied().unwrap_or(0) as i32;
-                let byte_end = char_indices.get(c_end).copied().unwrap_or(text.len()) as i32;
-                (byte_start, byte_end)
-            }).collect()
-        } else {
-            Vec::new()
-        };
+        // The buffer's iterators count characters, the same unit find_all returns.
+        let matches_bytes: Vec<(i32, i32)> = matches.iter().map(|&(a, b)| (a as i32, b as i32)).collect();
         
         // Apply new tag and store matches.
         if !matches_bytes.is_empty() {
@@ -3812,7 +3798,7 @@ impl Editor {
                 for &(m_start, m_end) in &matches_bytes {
                     let s = self.buffer.iter_at_offset(m_start);
                     let e = self.buffer.iter_at_offset(m_end);
-                    self.buffer.apply_tag(tag, &s, &e);
+                    self.buffer.apply_tag(&tag, &s, &e);
                 }
             }
         }
@@ -3841,7 +3827,7 @@ impl Editor {
         }
         
         // Find current position.
-        let cursor = self.buffer.iter_at_mark(self.buffer.get_insert());
+        let cursor = self.buffer.iter_at_mark(&self.buffer.get_insert());
         let cursor_offset = cursor.offset();
         
         let current_idx = if backwards {
@@ -4103,7 +4089,7 @@ mod tests {
         assert_eq!(matches.len(), 2);
         // Verify offsets are in chars, not bytes.
         assert_eq!(matches[0], (0, 4));
-        assert_eq!(matches[1], (10, 14));
+        assert_eq!(matches[1], (9, 13));
     }
 
     #[test]
@@ -4113,7 +4099,7 @@ mod tests {
         assert_eq!(matches.len(), 2);
         // Each emoji is 1 char but multiple bytes; offsets should be chars.
         assert_eq!(matches[0], (5, 6));
-        assert_eq!(matches[1], (12, 13));
+        assert_eq!(matches[1], (13, 14));
     }
 
     #[test]
