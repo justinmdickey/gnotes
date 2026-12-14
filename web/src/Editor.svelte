@@ -230,22 +230,33 @@
     const text = doc.getText("body").toString();
     checklist = { any: /^\s*[-*+]\s+\[[ xX]\]/m.test(text), done: /^\s*[-*+]\s+\[[xX]\]/m.test(text) };
   }
-  // Derived state (checklist + props) coalesced so typing cost doesn't grow with note length.
+  // Derived state (checklist + props) is read right away after a quiet spell, then at most every
+  // 200 ms while changes keep coming, so typing cost doesn't grow with note length.
   let derivedTimer: ReturnType<typeof setTimeout> | undefined;
-  /** Runs the pending derived work now: the menu reads it, and must not lag a tick behind the text. */
-  function flushDerived() {
-    if (derivedTimer === undefined) return;
-    clearTimeout(derivedTimer);
-    derivedTimer = undefined;
+  let derivedPending = false;
+  function scheduleDerived() {
+    if (derivedTimer !== undefined) {
+      derivedPending = true;
+      return;
+    }
     readChecklist();
     refreshProps();
-  }
-  function scheduleDerived() {
-    derivedTimer ??= setTimeout(() => {
+    const cooldown = () => {
       derivedTimer = undefined;
+      if (!derivedPending) return;
+      derivedPending = false;
       readChecklist();
       refreshProps();
-    }, 200);
+      derivedTimer = setTimeout(cooldown, 200);
+    };
+    derivedTimer = setTimeout(cooldown, 200);
+  }
+  /** Runs the pending derived work now: the menu reads it, and must not lag behind the text. */
+  function flushDerived() {
+    if (!derivedPending) return;
+    derivedPending = false;
+    readChecklist();
+    refreshProps();
   }
   // The saving state shown at the right of the note header. "Saving…" appears only once a save
   // drags on past SAVE_HINT_MS, so fast saves show nothing and then the tick; "Saved" lingers
