@@ -112,6 +112,11 @@ pub struct Editor {
     /// A memo is being saved into the note: closing waits for it, so leaving right after Done keeps it.
     saving: Cell<bool>,
     close_after_save: Cell<bool>,
+    /// Ctrl+F find: the search bar, entry, match count label, and all match ranges.
+    search_bar: gtk::SearchBar,
+    search_entry: gtk::SearchEntry,
+    search_label: gtk::Label,
+    search_matches: RefCell<Vec<(i32, i32)>>,
     rec_bar: gtk::Box,
     rec_time: gtk::Label,
     rec_status: gtk::Label,
@@ -424,6 +429,27 @@ impl Editor {
         for w in [rec_dot.upcast_ref::<gtk::Widget>(), rec_time.upcast_ref(), rec_status.upcast_ref(), rec_cancel.upcast_ref(), rec_stop.upcast_ref()] {
             rec_bar.append(w);
         }
+        // Search bar for Ctrl+F, above the text.
+        let search_entry = gtk::SearchEntry::builder().placeholder_text("Find in note").build();
+        let search_label = gtk::Label::builder().css_classes(["dim-label"]).build();
+        let prev_button = gtk::Button::builder()
+            .icon_name("go-up-symbolic")
+            .tooltip_text("Previous")
+            .css_classes(["flat"])
+            .build();
+        let next_button = gtk::Button::builder()
+            .icon_name("go-down-symbolic")
+            .tooltip_text("Next")
+            .css_classes(["flat"])
+            .build();
+        let search_bar = gtk::SearchBar::new();
+        search_bar.connect_entry(&search_entry);
+        let search_box = gtk::Box::builder().spacing(6).build();
+        search_box.append(&search_label);
+        search_box.append(&prev_button);
+        search_box.append(&next_button);
+        search_bar.add_child(&search_box);
+        
         let overlay = gtk::Overlay::builder().child(&scroll).vexpand(true).build();
         overlay.add_overlay(&rec_bar);
         // The chip and grid sit above the text, in a column as wide as the text's.
@@ -434,6 +460,7 @@ impl Editor {
         let narrow_props = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
         narrow_props.append(&props_clamp);
         note_box.append(&narrow_props);
+        note_box.append(&search_bar);
         note_box.append(&overlay);
         // Under the text, quiet, and hidden while nothing points here.
         let relations_box = gtk::Box::builder().orientation(gtk::Orientation::Vertical).spacing(2).build();
@@ -547,6 +574,10 @@ impl Editor {
             spot: Default::default(),
             saving: Cell::new(false),
             close_after_save: Cell::new(false),
+            search_bar: search_bar.clone(),
+            search_entry: search_entry.clone(),
+            search_label: search_label.clone(),
+            search_matches: RefCell::new(Vec::new()),
             rec_bar: rec_bar.clone(),
             rec_time,
             rec_status,
@@ -2314,6 +2345,35 @@ impl Editor {
                 e.pick_file();
             }
         });
+        
+        // Search bar: update matches as query changes, navigate on button clicks.
+        let weak = Rc::downgrade(self);
+        self.search_entry.connect_search_changed(move |entry| {
+            if let Some(e) = weak.upgrade() {
+                let query = entry.text().to_lowercase();
+                e.update_search_matches(&query);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        prev_button.connect_clicked(move |_| {
+            if let Some(e) = weak.upgrade() {
+                e.navigate_search(true);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        next_button.connect_clicked(move |_| {
+            if let Some(e) = weak.upgrade() {
+                e.navigate_search(false);
+            }
+        });
+        let weak = Rc::downgrade(self);
+        self.search_bar.connect_search_mode_enabled_notify(move |bar| {
+            if let Some(e) = weak.upgrade() {
+                if !bar.is_search_mode() {
+                    e.clear_search();
+                }
+            }
+        });
     }
 
     /// Add Photo: picks image files and puts them in at the cursor.
@@ -2797,6 +2857,8 @@ impl Editor {
         for tag in self.photo_tags.borrow().values() {
             self.buffer.remove_tag(tag, &start, &end);
         }
+        // Remove find-match tag so it doesn't persist through restyling.
+        self.buffer.remove_tag_by_name("find-match", &start, &end);
         // Live preview: marks hide except on the lines being edited.
         let active = self.active_lines();
         self.active.set(active);
@@ -3700,6 +3762,138 @@ impl Editor {
         self.banner.is_revealed().then(|| self.banner.title().to_string())
     }
 
+    /// Ctrl+F: reveals the search bar, pre-fills with the selection if it's on one line, and focuses.
+    pub fn find(&self) {
+        // Get the current selection.
+        let sel_start = self.buffer.selection_bound(gtk::TextBoundary::CursorList);
+        let sel_end = self.buffer.selection_bound(gtk::TextBoundary::Insertion);
+        
+        // Only pre-fill if selection is on a single line.
+        if sel_start != sel_end {
+            let start_line = sel_start.line();
+            let end_line = sel_end.line();
+            if start_line == end_line {
+                let text = self.buffer.text(&sel_start, &sel_end, false);
+                self.search_entry.set_text(&text);
+            }
+        }
+        
+        // Show the search bar and focus it.
+        self.search_bar.set_search_mode(true);
+        self.search_entry.grab_focus();
+    }
+
+    /// Updates the matches and label as the query changes.
+    fn update_search_matches(&self, query: &str) {
+        let (start, end) = self.buffer.bounds();
+        let text = self.buffer.text(&start, &end, true);
+        let matches = find_all(&text, query);
+        
+        // Remove old tag.
+        if let Some(tag) = self.buffer.tag_table().lookup("find-match") {
+            self.buffer.remove_tag_by_name("find-match", &start, &end);
+        }
+        
+        // Convert char offsets to byte offsets for the buffer.
+        let matches_bytes: Vec<(i32, i32)> = if !matches.is_empty() {
+            let char_indices: Vec<usize> = text.char_indices().map(|(i, _)| i).collect();
+            matches.iter().map(|&(c_start, c_end)| {
+                let byte_start = char_indices.get(c_start).copied().unwrap_or(0) as i32;
+                let byte_end = char_indices.get(c_end).copied().unwrap_or(text.len()) as i32;
+                (byte_start, byte_end)
+            }).collect()
+        } else {
+            Vec::new()
+        };
+        
+        // Apply new tag and store matches.
+        if !matches_bytes.is_empty() {
+            if let Some(tag) = self.buffer.tag_table().lookup("find-match") {
+                for &(m_start, m_end) in &matches_bytes {
+                    let s = self.buffer.iter_at_offset(m_start);
+                    let e = self.buffer.iter_at_offset(m_end);
+                    self.buffer.apply_tag(tag, &s, &e);
+                }
+            }
+        }
+        
+        self.search_matches.replace(matches_bytes);
+        
+        // Update label.
+        let count = self.search_matches.borrow().len();
+        if count == 0 {
+            self.search_label.set_text("No results");
+        } else {
+            self.search_label.set_text(&format!("1 of {}", count));
+        }
+        
+        // Navigate to first match.
+        if count > 0 {
+            self.navigate_to_match(0);
+        }
+    }
+
+    /// Navigates to the next or previous match.
+    fn navigate_search(&self, backwards: bool) {
+        let matches = self.search_matches.borrow();
+        if matches.is_empty() {
+            return;
+        }
+        
+        // Find current position.
+        let cursor = self.buffer.iter_at_mark(self.buffer.get_insert());
+        let cursor_offset = cursor.offset();
+        
+        let current_idx = if backwards {
+            // Find last match before cursor.
+            matches.iter().rev().position(|&(s, _)| s < cursor_offset).map(|i| matches.len() - 1 - i)
+        } else {
+            // Find first match after cursor.
+            matches.iter().position(|&(s, _)| s >= cursor_offset)
+        };
+        
+        let next_idx = match current_idx {
+            Some(idx) if backwards => {
+                if idx == 0 { matches.len() - 1 } else { idx - 1 }
+            }
+            Some(idx) => {
+                if idx == matches.len() - 1 { 0 } else { idx + 1 }
+            }
+            None => 0,
+        };
+        
+        self.navigate_to_match(next_idx);
+        
+        // Update label.
+        let count = matches.len();
+        self.search_label.set_text(&format!("{} of {}", next_idx + 1, count));
+    }
+
+    /// Scrolls to and selects match at the given index.
+    fn navigate_to_match(&self, idx: usize) {
+        let matches = self.search_matches.borrow();
+        let Some(&(m_start, m_end)) = matches.get(idx) else { return };
+        
+        let start_iter = self.buffer.iter_at_offset(m_start);
+        let end_iter = self.buffer.iter_at_offset(m_end);
+        
+        // Select the match.
+        self.buffer.select_range(&start_iter, &end_iter);
+        
+        // Scroll to it.
+        let mut iter = start_iter.clone();
+        self.view.scroll_to_iter(&mut iter, 0.1, false, 0.0, 0.0);
+    }
+
+    /// Clears search: removes tags and hides the bar.
+    fn clear_search(&self) {
+        let (start, end) = self.buffer.bounds();
+        self.buffer.remove_tag_by_name("find-match", &start, &end);
+        self.search_matches.replace(Vec::new());
+        self.search_entry.set_text("");
+        self.view.grab_focus();
+    }
+
     /// Leaves the note: drops presence, saves, and discards it if it was left blank.
     pub fn close(&self) {
         if self.saving.get() {
@@ -3854,4 +4048,92 @@ pub(crate) async fn read_uri_list(drop: &gdk::Drop) -> Vec<gio::File> {
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .map(gio::File::for_uri)
         .collect()
+}
+
+/// Finds all case-insensitive matches of `query` in `text`, returning char offsets (start, end).
+/// This helper is used by the Ctrl+F search.
+pub fn find_all(text: &str, query: &str) -> Vec<(usize, usize)> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let text_lower = text.to_lowercase();
+    let query_lower = query.to_lowercase();
+    let mut matches = Vec::new();
+    
+    // Build mapping from byte position to char position.
+    let byte_to_char: Vec<usize> = text.char_indices().map(|(byte_idx, _)| byte_idx).collect();
+    
+    let mut search_start = 0;
+    while search_start < text_lower.len() {
+        if let Some(rel_byte_pos) = text_lower[search_start..].find(&query_lower) {
+            let byte_pos = search_start + rel_byte_pos;
+            let end_byte_pos = byte_pos + query_lower.len();
+            
+            // Convert to char positions.
+            let start_char = byte_to_char.iter().take_while(|&&b| b < byte_pos).count();
+            let end_char = byte_to_char.iter().take_while(|&&b| b < end_byte_pos).count();
+            
+            matches.push((start_char, end_char));
+            search_start = end_byte_pos;
+        } else {
+            break;
+        }
+    }
+    
+    matches
+}
+
+#[cfg(test)]
+mod tests {
+    use super::find_all;
+
+    #[test]
+    fn test_find_all_ascii() {
+        let text = "Hello world, hello everyone";
+        let matches = find_all(text, "hello");
+        assert_eq!(matches.len(), 2);
+        assert_eq!(matches[0], (0, 5));
+        assert_eq!(matches[1], (13, 18));
+    }
+
+    #[test]
+    fn test_find_all_accented() {
+        let text = "café and café again";
+        let matches = find_all(text, "café");
+        assert_eq!(matches.len(), 2);
+        // Verify offsets are in chars, not bytes.
+        assert_eq!(matches[0], (0, 4));
+        assert_eq!(matches[1], (10, 14));
+    }
+
+    #[test]
+    fn test_find_all_emoji() {
+        let text = "Test 🎉 emoji 🎉 here";
+        let matches = find_all(text, "🎉");
+        assert_eq!(matches.len(), 2);
+        // Each emoji is 1 char but multiple bytes; offsets should be chars.
+        assert_eq!(matches[0], (5, 6));
+        assert_eq!(matches[1], (12, 13));
+    }
+
+    #[test]
+    fn test_find_all_case_insensitive() {
+        let text = "Hello HELLO hello";
+        let matches = find_all(text, "hello");
+        assert_eq!(matches.len(), 3);
+    }
+
+    #[test]
+    fn test_find_all_empty_query() {
+        let text = "test";
+        let matches = find_all(text, "");
+        assert_eq!(matches.len(), 0);
+    }
+
+    #[test]
+    fn test_find_all_no_match() {
+        let text = "Hello world";
+        let matches = find_all(text, "xyz");
+        assert_eq!(matches.len(), 0);
+    }
 }

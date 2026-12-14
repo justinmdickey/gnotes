@@ -336,12 +336,20 @@ impl Main {
         action("settings", Box::new(super::settings::open));
         action("move-to-server", Box::new(|m| super::settings::move_dialog(m, None)));
         action("signed-out-toast", Box::new(|m| m.toast("Signed out. Sign in again to keep syncing.")));
+        action("find", Box::new(|m| {
+            if let Some(editor) = m.editor.borrow().as_ref() {
+                editor.find();
+            } else {
+                m.show_place(Place::Search);
+            }
+        }));
         if let Some(app) = self.window.application() {
             super::reminders::add_actions(self, &app);
             app.set_accels_for_action("win.new-note", &["<Control>n"]);
             app.set_accels_for_action("win.new-notebook", &["<Control><Shift>n"]);
             app.set_accels_for_action("win.new-task", &["<Control>t"]);
-            app.set_accels_for_action("win.search", &["<Control>f", "<Control>k"]);
+            app.set_accels_for_action("win.search", &["<Control>k", "<Control><Shift>f"]);
+            app.set_accels_for_action("win.find", &["<Control>f"]);
             app.set_accels_for_action("win.settings", &["<Control>comma"]);
             app.set_accels_for_action("win.shortcuts", &["<Control>question"]);
         }
@@ -544,7 +552,7 @@ impl Main {
                     ("New Note", "<Control>n"),
                     ("New Notebook", "<Control><Shift>n"),
                     ("New Task", "<Control>t"),
-                    ("Search", "<Control>f"),
+                    ("Search", "<Control>k"),
                     ("Preferences", "<Control>comma"),
                     ("Keyboard Shortcuts", "<Control>question"),
                 ],
@@ -560,6 +568,7 @@ impl Main {
                     ("Indent List Item", "Tab"),
                     ("Outdent List Item", "Shift+Tab"),
                     ("Insert", "slash"),
+                    ("Find in Note", "<Control>f"),
                 ],
             ),
             (
