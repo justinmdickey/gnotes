@@ -102,6 +102,54 @@ class TasksLogicTest {
         assertEquals(TasksLogic.Tone.Late, TasksLogic.writtenLabel("2026-12-01", today, Locale.US).tone)
     }
 
+    // ---- The note menu's checklist state: `any` = a task line exists, `done` = one is ticked (#99).
+
+    private fun checklistState(text: String) = TasksLogic.hasChecklist(text) to (TasksLogic.clearDone(text).second > 0)
+
+    @Test fun taskStateShortNote() {
+        assertEquals(true to true, checklistState("Title\n- [ ] a\n- [x] b"))
+        assertEquals(true to false, checklistState("Title\n- [ ] a"))
+        assertEquals(false to false, checklistState("Title\nno tasks here"))
+    }
+
+    @Test fun taskStateLongNoteMatchesShort() {
+        // Long notes throttle how often the menu re-reads the state, never what it computes.
+        val long = "Title\n" + "plain line of text\n".repeat(1500) + "- [x] last\n"
+        assertTrue(long.length >= 25_000)
+        assertEquals(true to true, checklistState(long))
+        assertEquals(checklistState("Title\n- [x] last\n"), checklistState(long))
+
+        val unticked = long.replace("- [x] last\n", "- [ ] last\n")
+        assertEquals(true to false, checklistState(unticked))
+        assertEquals(checklistState("Title\n- [ ] last\n"), checklistState(unticked))
+
+        val noTask = unticked.replace("- [ ] last\n", "")
+        assertEquals(false to false, checklistState(noTask))
+    }
+
+    @Test fun taskStateFollowsAnEditAtOnce() {
+        // The state is read from the text after every edit: nothing stale between edits.
+        val long = "Title\n" + "plain line of text\n".repeat(1500) + "- [ ] x\n"
+        assertEquals(true to false, checklistState(long))
+        assertEquals(true to true, checklistState(long.replace("[ ]", "[x]")))
+    }
+
+    @Test fun taskStateIgnoresFencedCode() {
+        assertEquals(false to false, checklistState("Title\n```\n- [x] not a task\n```\n"))
+    }
+
+    @Test fun taskMarkers() {
+        // *, + and - all mark a task; only the ticked one goes when done tasks are cleared.
+        val text = "Title\n* [X] star\n+ [ ] plus\n- [ ] dash"
+        assertTrue(TasksLogic.hasChecklist(text))
+        assertEquals(1, TasksLogic.clearDone(text).second)
+    }
+
+    // The web reads the whole text, so a task typed on the first line counts there but not here (a known parity gap, #99).
+    @Test fun titleLineIsNotATask() {
+        assertEquals(false to false, checklistState("- [x] on the first line"))
+    }
+
     @Test fun quickDuePicks() {
         assertEquals(LocalDate.of(2026, 12, 12), TasksLogic.quickDue("weekend", today))   // a Wednesday
         assertEquals(LocalDate.of(2026, 12, 14), TasksLogic.quickDue("next week", today))
