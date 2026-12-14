@@ -340,7 +340,7 @@
       <Icon name="offline" size={14} />Offline · changes sync when you reconnect
     </div>
   {/if}
-  {#if media.phone && !app.typing}
+  {#if media.phone}
     <TabBar />
   {/if}
   </div>

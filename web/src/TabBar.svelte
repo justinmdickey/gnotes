@@ -1,8 +1,10 @@
 <script lang="ts">
+  import { slide } from "svelte/transition";
   import Dialog from "./lib/Dialog.svelte";
   import Icon, { type IconName } from "./lib/Icon.svelte";
   import NewTaskDialog from "./NewTaskDialog.svelte";
   import { app, composeNote, navigate, type View } from "./lib/store.svelte";
+  import { easeOut, media, motion, ms } from "./lib/ui.svelte";
 
   /**
    * Which tab the current screen belongs to. Shared notebooks count as Shared, wherever you are in them;
@@ -84,7 +86,8 @@
 </script>
 
 <!-- The phone's one bottom bar, the same on every screen. Tapping a tab goes to its top; Notes also clears a search. -->
-<nav class="tabbar" aria-label="Sections">
+{#if media.phone && !app.typing}
+<nav class="tabbar" aria-label="Sections" transition:slide={{ duration: ms(motion.fast), axis: "y", easing: easeOut }}>
   {#snippet tabButton(tab: Tab)}
     <button
       class="flat tab"
@@ -110,6 +113,7 @@
   </div>
   {#each right as tab (tab.key)}{@render tabButton(tab)}{/each}
 </nav>
+{/if}
 
 <input bind:this={photoInput} class="file" type="file" accept="image/*" multiple onchange={onPhotos} aria-hidden="true" tabindex="-1" />
 
