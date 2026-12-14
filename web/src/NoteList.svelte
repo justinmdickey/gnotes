@@ -592,7 +592,7 @@
 
   .hero {
     padding: 4px 4px 14px;
-    animation: rise 260ms var(--ease-out) both;
+    animation: rise var(--slide) var(--ease-out) both;
   }
 
   .crumbs {

@@ -10,7 +10,7 @@
   import StatusPage from "./lib/StatusPage.svelte";
   import { addableView, app, composeNote, goBack, importable, importNotes, openSettings, parentView, readHash, setUser, startSession, twoPane, viewTitle } from "./lib/store.svelte";
   import { sync } from "./lib/sync";
-  import { fadeIn, media, page, standalone } from "./lib/ui.svelte";
+  import { easeOut, fadeIn, media, motion, page, standalone } from "./lib/ui.svelte";
   import Ask from "./Ask.svelte";
   import Editor from "./Editor.svelte";
   import Join from "./Join.svelte";
@@ -99,7 +99,7 @@
       shownNote = null;
       return;
     }
-    const t = setTimeout(() => (shownNote = null), 380);
+    const t = setTimeout(() => (shownNote = null), motion.slide);
     return () => clearTimeout(t);
   });
 
@@ -312,7 +312,7 @@
           {#if app.view.kind === "trash"}<Trash />{:else if app.view.kind === "ask"}<Ask />{:else if app.view.kind === "tasks"}<Tasks />{:else if app.view.kind === "tags" || app.view.kind === "tag"}<Tags />{:else if app.view.kind === "view"}<ViewPane />{:else}<NoteList />{/if}
         {:else if shownNote}
           {#key shownNote}
-            <div class="note-swap" in:fadeIn={{ duration: 160 }}>
+            <div class="note-swap" in:fadeIn={{ duration: motion.fast }}>
               <Editor noteId={shownNote} />
             </div>
           {/key}
@@ -341,14 +341,14 @@
   </div>
   {#if app.settings && media.phone}
     <!-- On phones Account, opened from the avatar, fills the page area like a tab, and the tab bar stays. -->
-    <div class="tab-page" in:fadeIn={{ duration: 140 }}>
+    <div class="tab-page" in:fadeIn={{ duration: motion.fast }}>
       <Settings tab />
     </div>
   {/if}
   </div>
   <!-- Phones: a quiet strip over the tab bar while the server is out of reach. Wide screens say so in the sidebar's footer. -->
   {#if app.status === "offline" && media.phone && !app.typing}
-    <div class="offline-bar" role="status" transition:slide={{ duration: 160 }}>
+    <div class="offline-bar" role="status" transition:slide={{ duration: motion.fast, easing: easeOut }}>
       <Icon name="offline" size={14} />Offline · changes sync when you reconnect
     </div>
   {/if}
@@ -366,7 +366,7 @@
 
 {#if dropping}
   {@const into = addableView(app.view)}
-  <div class="drop-target" transition:fade={{ duration: 120 }}>
+  <div class="drop-target" transition:fade={{ duration: motion.fast, easing: easeOut }}>
     <div class="drop-card">
       <StatusPage icon="download" title="Drop to Import" description="Markdown files, a .zip or Evernote exports go into {viewTitle(into, app.tree)}" />
     </div>

@@ -37,7 +37,7 @@
     gap: 4px;
     padding: 56px 24px 24px;
     text-align: center;
-    animation: rise 260ms var(--ease-out) both;
+    animation: rise var(--slide) var(--ease-out) both;
   }
 
   .status.fill {

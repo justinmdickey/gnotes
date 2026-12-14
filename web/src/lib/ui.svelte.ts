@@ -1,5 +1,4 @@
 // Shared UI state and motion: screen size, toasts, confirmations and Svelte transitions.
-import { cubicOut, backOut } from "svelte/easing";
 import type { TransitionConfig } from "svelte/transition";
 
 /** One pane at a time with the tab bar; anything wider keeps the sidebar out beside the page. */
@@ -15,6 +14,34 @@ export const standalone =
   matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
 
 export const ms = (n: number) => (media.reduced ? 0 : n);
+
+// One motion language: the durations and curves are the tokens in tokens.css, read once here so
+// JS transitions and CSS transitions cannot drift apart.
+const readMs = (name: string, fallback: number) => {
+  if (typeof document === "undefined") return fallback;
+  const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
+  return Number.isFinite(v) ? v : fallback;
+};
+export const motion = { fast: readMs("--fast", 150), slide: readMs("--slide", 340) };
+
+/** A CSS cubic-bezier as a timing function: Newton solves for the t that lands on x, then reads y. */
+const bezier = (x1: number, y1: number, x2: number, y2: number) => {
+  const at = (a: number, b: number, t: number) => ((1 - 3 * b + 3 * a) * t + (3 * b - 6 * a)) * t * t + 3 * a * t;
+  const slope = (a: number, b: number, t: number) => 3 * (1 - 3 * b + 3 * a) * t * t + 2 * (3 * b - 6 * a) * t + 3 * a;
+  return (x: number) => {
+    let t = x;
+    for (let i = 0; i < 8; i++) {
+      const d = slope(x1, x2, t);
+      const err = at(x1, x2, t) - x;
+      if (Math.abs(err) < 1e-6) break;
+      if (Math.abs(d) < 1e-6) break;
+      t -= err / d;
+    }
+    return at(y1, y2, t);
+  };
+};
+export const easeOut = bezier(0.25, 0.9, 0.3, 1);
+export const easeSpring = bezier(0.34, 1.3, 0.64, 1);
 
 export interface Toast {
   id: number;
@@ -63,11 +90,11 @@ export function ask(opts: Omit<Confirm, "resolve">): Promise<boolean> {
 /** Dialog panel: a bottom sheet on phones, a gentle zoom elsewhere. */
 export function sheet(_node: Element): TransitionConfig {
   if (media.phone) {
-    return { duration: ms(300), easing: cubicOut, css: (t) => `transform: translateY(${(1 - t) * 100}%)` };
+    return { duration: ms(motion.slide), easing: easeOut, css: (t) => `transform: translateY(${(1 - t) * 100}%)` };
   }
   return {
-    duration: ms(200),
-    easing: cubicOut,
+    duration: ms(motion.slide),
+    easing: easeOut,
     css: (t) => `opacity: ${t}; transform: scale(${0.92 + 0.08 * t})`,
   };
 }
@@ -75,8 +102,8 @@ export function sheet(_node: Element): TransitionConfig {
 /** Popover menus grow out of the button that opened them. */
 export function pop(_node: Element): TransitionConfig {
   return {
-    duration: ms(170),
-    easing: backOut,
+    duration: ms(motion.fast),
+    easing: easeSpring,
     css: (t) => `opacity: ${Math.min(1, t * 1.5)}; transform: scale(${0.9 + 0.1 * t}) translateY(${(1 - t) * -6}px)`,
   };
 }
@@ -84,27 +111,27 @@ export function pop(_node: Element): TransitionConfig {
 /** A full screen that slides in from the right on phones and fades in elsewhere. */
 export function page(_node: Element): TransitionConfig {
   if (media.phone) {
-    return { duration: ms(340), easing: cubicOut, css: (t) => `transform: translateX(${(1 - t) * 100}%)` };
+    return { duration: ms(motion.slide), easing: easeOut, css: (t) => `transform: translateX(${(1 - t) * 100}%)` };
   }
-  return { duration: ms(200), easing: cubicOut, css: (t) => `opacity: ${t}; transform: scale(${0.98 + 0.02 * t})` };
+  return { duration: ms(motion.slide), easing: easeOut, css: (t) => `opacity: ${t}; transform: scale(${0.98 + 0.02 * t})` };
 }
 
-export function fadeIn(_node: Element, { duration = 200 } = {}): TransitionConfig {
+export function fadeIn(_node: Element, { duration = motion.fast } = {}): TransitionConfig {
   return { duration: ms(duration), css: (t) => `opacity: ${t}` };
 }
 
 /** Toasts rise from the bottom edge. */
 export function rise(_node: Element): TransitionConfig {
   return {
-    duration: ms(260),
-    easing: backOut,
+    duration: ms(motion.slide),
+    easing: easeSpring,
     css: (t) => `opacity: ${Math.min(1, t * 2)}; transform: translateY(${(1 - t) * 24}px) scale(${0.96 + 0.04 * t})`,
   };
 }
 
 /** Small things (avatars, badges) popping in. */
 export function bloom(_node: Element): TransitionConfig {
-  return { duration: ms(220), easing: backOut, css: (t) => `opacity: ${t}; transform: scale(${0.5 + 0.5 * t})` };
+  return { duration: ms(motion.fast), easing: easeSpring, css: (t) => `opacity: ${t}; transform: scale(${0.5 + 0.5 * t})` };
 }
 
 /** Adds data-scrolled to the parent while the element is scrolled, so its header can show a divider. */
