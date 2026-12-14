@@ -109,6 +109,7 @@ import com.erisdor.gnotes.data.Edit
 import com.erisdor.gnotes.data.LinkPaste
 import com.erisdor.gnotes.data.MdBlock
 import com.erisdor.gnotes.data.Marks
+import com.erisdor.gnotes.data.NoteFind
 import com.erisdor.gnotes.data.Parsed
 import com.erisdor.gnotes.data.Run
 import com.erisdor.gnotes.data.Styled
@@ -565,6 +566,33 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
         return true
     }
 
+    /** One find hit: a span [from, to) in block [id]'s visible text. */
+    class Found(val id: Long, val from: Int, val to: Int)
+
+    /** True while the find bar is open: the lit match stays lit instead of fading after a moment. */
+    var holdFlash by mutableStateOf(false)
+
+    /** Every match of [query] across the text blocks, in reading order (case-insensitive, via [NoteFind.matches] on each block's visible text). */
+    fun findAll(query: String): List<Found> {
+        val out = mutableListOf<Found>()
+        for (e in items) {
+            if (e.field == null) continue
+            for (r in NoteFind.matches(e.vis(), query)) out.add(Found(e.id, r.first, r.last + 1))
+        }
+        return out
+    }
+
+    /** Lights [f] and scrolls to it (the same Flash the search-result jump uses); null clears the light. */
+    fun showFound(f: Found?) {
+        flash = if (f == null) null else Flash(f.id, f.from, f.to, ++flashSerial)
+    }
+
+    /** Ends find: clears the light and holdFlash. */
+    fun endFind() {
+        flash = null
+        holdFlash = false
+    }
+
     /** The lit part of [e], in its visible offsets. */
     fun flashIn(e: EBlock): IntRange? = flash?.takeIf { it.id == e.id }?.let { f -> val n = e.vis().length; val a = f.from.coerceIn(0, n); val z = f.to.coerceIn(a, n); if (z > a) a until z else null }
 
@@ -889,8 +917,10 @@ internal fun BlockEditorView(
         val f = ed.flash ?: return@LaunchedEffect
         val i = ed.items.indexOfFirst { it.id == f.id }
         if (i >= 0) state.scrollToItem((i + shift - 1).coerceAtLeast(0))
-        kotlinx.coroutines.delay(2800)
-        if (ed.flash === f) ed.flash = null
+        if (!ed.holdFlash) {
+            kotlinx.coroutines.delay(2800)
+            if (ed.flash === f) ed.flash = null
+        }
     }
     LaunchedEffect(state.isScrollInProgress) { if (state.isScrollInProgress) ed.linkPop = null }
     // The caret line always sits above the keyboard and the format bar, with a little air below it: after typing, Enter, a tap into a cell near the
