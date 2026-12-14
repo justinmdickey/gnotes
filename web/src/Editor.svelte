@@ -100,9 +100,14 @@
   const CURSOR_ROOM = 120;
   /** Phone: the title line has scrolled away, so the headerbar names the note instead. */
   let compact = $state(false);
+  let scrollRaf = 0;
   function onScroll() {
-    const title = parent?.querySelector(".cm-line");
-    compact = !!title && title.getBoundingClientRect().bottom < scroller.getBoundingClientRect().top;
+    if (scrollRaf) return;
+    scrollRaf = requestAnimationFrame(() => {
+      scrollRaf = 0;
+      const title = parent?.querySelector(".cm-line");
+      compact = !!title && title.getBoundingClientRect().bottom < scroller.getBoundingClientRect().top;
+    });
   }
 
   /** Opened from the copy saved on this device, before (or without) the server answering. */
@@ -225,6 +230,15 @@
     const text = doc.getText("body").toString();
     checklist = { any: /^\s*[-*+]\s+\[[ xX]\]/m.test(text), done: /^\s*[-*+]\s+\[[xX]\]/m.test(text) };
   }
+  // Derived state (checklist + props) coalesced so typing cost doesn't grow with note length.
+  let derivedTimer: ReturnType<typeof setTimeout> | undefined;
+  function scheduleDerived() {
+    derivedTimer ??= setTimeout(() => {
+      derivedTimer = undefined;
+      readChecklist();
+      refreshProps();
+    }, 200);
+  }
   // The saving state shown at the right of the note header. "Saving…" appears only once a save
   // drags on past SAVE_HINT_MS, so fast saves show nothing and then the tick; "Saved" lingers
   // SAVED_LINGER_MS before returning to idle.
@@ -264,6 +278,7 @@
     loaded = true;
     refreshEditable();
     readChecklist();
+    refreshProps();
     if (app.freshNote === ownId && canEdit) {
       // Made to hold a memo or photos (the tab bar's long-press menu): start on that instead of typing.
       const add = app.freshAdd;
@@ -290,16 +305,29 @@
     void noteId;
     backlinks = [];
   });
+  let backlinksTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastBacklinksKey = "";
   $effect(() => {
     void app.tree;
+    void noteId;
     if (!loaded || lost) return;
-    let stale = false;
-    api
-      .backlinks(noteId)
-      .then((list) => !stale && (backlinks = list))
-      .catch(() => {});
+    const key = `${noteId}:${app.tree.notes.length}:${backlinks.map((b) => b.id + b.title).join(",")}`;
+    if (key === lastBacklinksKey) return;
+    lastBacklinksKey = key;
+    clearTimeout(backlinksTimer);
+    backlinksTimer = setTimeout(() => {
+      backlinksTimer = undefined;
+      api
+        .backlinks(noteId)
+        .then((list) => {
+          backlinks = list;
+          lastBacklinksKey = `${noteId}:${app.tree.notes.length}:${list.map((b) => b.id + b.title).join(",")}`;
+        })
+        .catch(() => {});
+    }, 1000);
     return () => {
-      stale = true;
+      clearTimeout(backlinksTimer);
+      backlinksTimer = undefined;
     };
   });
 
@@ -310,17 +338,27 @@
     void noteId;
     relations = [];
   });
+  let relationsTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastRelationsKey = "";
   $effect(() => {
     void app.tree;
     void app.propsTick;
+    void noteId;
     if (!loaded || lost) return;
-    let stale = false;
-    api
-      .relations(noteId)
-      .then((list) => !stale && (relations = list))
-      .catch(() => {});
+    const key = `${noteId}:${app.tree.notes.length}:${app.propsTick}`;
+    if (key === lastRelationsKey) return;
+    lastRelationsKey = key;
+    clearTimeout(relationsTimer);
+    relationsTimer = setTimeout(() => {
+      relationsTimer = undefined;
+      api
+        .relations(noteId)
+        .then((list) => { relations = list; })
+        .catch(() => {});
+    }, 1000);
     return () => {
-      stale = true;
+      clearTimeout(relationsTimer);
+      relationsTimer = undefined;
     };
   });
 
@@ -700,8 +738,7 @@
       if (!sync.sendUpdate(noteId, bytes)) markDirty();
     });
     const offSave = doc.subscribe(() => {
-      readChecklist();
-      refreshProps();
+      scheduleDerived();
       setSaveState("saving");
       saveTimer ??= setTimeout(save, 800);
     });
@@ -785,9 +822,13 @@
       const blank = hasData && !lost && effectiveRole === "owner" && doc.getText("body").toString().trim() === "";
       alive = false;
       clearTimeout(saveTimer);
+      clearTimeout(derivedTimer);
       saveGone = true;
       clearTimeout(hintTimer);
       clearTimeout(lingerTimer);
+      clearTimeout(backlinksTimer);
+      clearTimeout(relationsTimer);
+      if (scrollRaf) cancelAnimationFrame(scrollRaf);
       if (!blank) save();
       editing.delete(noteId);
       sync.close(noteId, handler);
