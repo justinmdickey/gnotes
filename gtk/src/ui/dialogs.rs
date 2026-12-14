@@ -3,7 +3,8 @@
 use std::rc::Rc;
 
 use adw::prelude::*;
-use gtk::glib;
+use gtk::gio::prelude::FileExtManual;
+use gtk::{gio, glib};
 
 use super::{
     sidebar::{Item, title_of},
@@ -205,6 +206,80 @@ pub fn move_to(main: &Rc<Main>, item: &Item) {
     view.set_content(Some(&scroll));
     dialog.set_child(Some(&view));
     dialog.present(Some(&main.window));
+}
+
+/// The notes that link here with [[this note's title]], newest first; one opens as it is named.
+pub fn linked_from(main: &Rc<Main>, id: &str) {
+    let dialog = adw::Dialog::builder().title("Linked From").content_width(460).content_height(560).build();
+    let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).margin_top(12).margin_bottom(12).margin_start(12).margin_end(12).valign(gtk::Align::Start).build();
+    let scroll = gtk::ScrolledWindow::builder().child(&list).hscrollbar_policy(gtk::PolicyType::Never).vexpand(true).build();
+    let none = adw::StatusPage::builder().icon_name("image-link-symbolic").description("No notes link here yet").build();
+    let stack = gtk::Stack::new();
+    stack.add_named(&adw::Spinner::new(), Some("loading"));
+    stack.add_named(&scroll, Some("list"));
+    stack.add_named(&none, Some("none"));
+    let bar = adw::HeaderBar::new();
+    let view = adw::ToolbarView::new();
+    view.add_top_bar(&bar);
+    view.set_content(Some(&stack));
+    dialog.set_child(Some(&view));
+    dialog.present(Some(&main.window));
+    let (main, id) = (main.clone(), id.to_owned());
+    glib::spawn_future_local(async move {
+        let (api, nid) = (main.store.api.clone(), id.clone());
+        let links = match bg(async move { api.backlinks(&nid).await }).await {
+            Ok(v) => v,
+            Err(e) => {
+                main.toast(&e.to_string());
+                dialog.close();
+                return;
+            }
+        };
+        if links.is_empty() {
+            stack.set_visible_child_name("none");
+            return;
+        }
+        let tree = main.store.tree.borrow().clone();
+        for link in links {
+            let title = if link.title.trim().is_empty() { super::sidebar::UNTITLED } else { &link.title };
+            let row = adw::ActionRow::builder().title(glib::markup_escape_text(title)).activatable(true).build();
+            if let Some(nb) = link.notebook_id.as_deref().and_then(|i| tree.notebooks.iter().find(|n| n.id == i)) {
+                row.subtitle(glib::markup_escape_text(&nb.name));
+            }
+            row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+            let (main, lid, dialog) = (main.clone(), link.id.clone(), dialog.clone());
+            row.connect_activated(move |_| {
+                dialog.close();
+                main.open_note(&lid, false);
+            });
+            list.append(&row);
+        }
+        stack.set_visible_child_name("list");
+    });
+}
+
+/// Saves a notebook as a zip of Markdown; the save file is picked, then the bytes are written.
+pub fn export_notebook(main: &Rc<Main>, nb: &TreeNotebook) {
+    let (api, m, id, name) = (main.store.api.clone(), main.clone(), nb.id.clone(), nb.name.clone());
+    glib::spawn_future_local(async move {
+        let bytes = match bg(async move { api.export_notebook(&id).await }).await {
+            Ok(b) => b,
+            Err(e) => return m.toast(&e.to_string()),
+        };
+        let dialog = gtk::FileDialog::builder().title("Export Notebook").initial_name(format!("{name}.zip")).modal(true).build();
+        let (m, name) = (m.clone(), name.clone());
+        dialog.save(Some(&m.window), gio::Cancellable::NONE, move |file| {
+            let Ok(file) = file else { return };
+            let bytes = bytes.clone();
+            let (m, name) = (m.clone(), name.clone());
+            glib::spawn_future_local(async move {
+                match file.replace_contents_future(bytes, None, false, gio::FileCreateFlags::REPLACE_DESTINATION).await {
+                    Ok(_) => m.toast(&format!("Exported “{name}”")),
+                    Err(e) => m.toast(&e.to_string()),
+                }
+            });
+        });
+    });
 }
 
 /// Pins a note to the top of the lists, or unpins it.

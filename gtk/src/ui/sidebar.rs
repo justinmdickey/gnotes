@@ -624,6 +624,10 @@ fn attach_menu(main: &Rc<Main>, row: &gtk::ListBoxRow, item: Item) {
                 let it = item.clone();
                 add("Move to…", "move", Box::new(move |m| dialogs::move_to(m, &it)));
             }
+            {
+                let nb2 = nb.clone();
+                add("Export…", "export", Box::new(move |m| dialogs::export_notebook(m, &nb2)));
+            }
             if owner {
                 let it = item.clone();
                 add("Share…", "share", Box::new(move |m| dialogs::share(m, &it)));
