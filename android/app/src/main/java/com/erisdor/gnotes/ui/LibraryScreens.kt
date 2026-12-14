@@ -60,7 +60,7 @@ fun TrashScreen(container: AppContainer) {
             list.isEmpty() -> EmptyState("Trash is empty", "Deleted notes and notebooks stay here for 30 days.", GIcon["trash"])
             else -> LazyColumn {
                 items(list, key = { it.resourceType + it.id }) { t ->
-                    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Row(rowMotion().fillMaxWidth().heightIn(min = 64.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Icon(if (t.resourceType == "notebook") FolderIcon else NoteIcon, null, tint = Gnotes.colors.dimFg, modifier = Modifier.size(24.dp))
                         Column(Modifier.weight(1f)) {
                             Text(TreeLogic.displayTitle(t.name), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -99,7 +99,7 @@ fun TagsScreen(container: AppContainer) {
             list.isEmpty() -> EmptyState("No tags yet", "Write #something in a note and it shows up here with its notes.", GIcon["tag"])
             else -> LazyColumn {
                 items(list, key = { it.tag }) { t ->
-                    Row(Modifier.fillMaxWidth().clickable { nav.go(Routes.tag(t.tag)) }.heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Row(rowMotion().fillMaxWidth().clickable { nav.go(Routes.tag(t.tag)) }.heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         GIconView("tag", tint = Gnotes.colors.accent)
                         Text(t.tag, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                         Text("${t.count}", color = Gnotes.colors.dimFg)
@@ -122,7 +122,7 @@ fun TagNotesScreen(container: AppContainer, tag: String, selectedNote: String?) 
             list.isEmpty() -> EmptyState("No notes", "No note you can see holds #$tag.", GIcon["tag"])
             else -> LazyColumn {
                 items(list, key = { it.id }) { n ->
-                    Row(Modifier.fillMaxWidth().clickable { nav.openNote(n.id) }.heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Row(rowMotion().fillMaxWidth().clickable { nav.openNote(n.id) }.heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Icon(NoteIcon, null, tint = Gnotes.colors.dimFg, modifier = Modifier.size(24.dp))
                         Text(TreeLogic.displayTitle(n.title), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }

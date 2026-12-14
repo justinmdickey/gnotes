@@ -96,12 +96,12 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
                 board.isEmpty -> EmptyState("Nothing to do", "Checkboxes in your notes show up here. Type “- [ ]” in a note, or add one with +.", GIcon["checklist"])
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
                     if (board.upNext.isNotEmpty()) {
-                        item(key = "h:next") { SectionHeader("Up next") }
-                        items(board.upNext, key = { "n" + it.key }) { t -> TaskRow(t, TasksLogic.nextLabel(t, now), { nav.openNote(t.note) }) { tick(t, it) } }
+                        item(key = "h:next") { SectionHeader("Up next", rowMotion()) }
+                        items(board.upNext, key = { "n" + it.key }) { t -> TaskRow(t, TasksLogic.nextLabel(t, now), { nav.openNote(t.note) }, rowMotion()) { tick(t, it) } }
                     }
                     board.sections.forEach { sec ->
-                        item(key = "h:" + sec.key) { SectionHeader(sec.label) }
-                        items(sec.items, key = { sec.key + it.key }) { t -> TaskRow(t, t.due?.let { TasksLogic.whenLabel(it, t.time, today) }, { nav.openNote(t.note) }) { tick(t, it) } }
+                        item(key = "h:" + sec.key) { SectionHeader(sec.label, rowMotion()) }
+                        items(sec.items, key = { sec.key + it.key }) { t -> TaskRow(t, t.due?.let { TasksLogic.whenLabel(it, t.time, today) }, { nav.openNote(t.note) }, rowMotion()) { tick(t, it) } }
                     }
                     if (board.done.isNotEmpty()) {
                         item(key = "done") {
@@ -109,7 +109,7 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
                                 Text(if (showDone) "Hide done" else "Show ${board.done.size} done", color = Gnotes.colors.accent)
                             }
                         }
-                        if (showDone) items(board.done, key = { "d" + it.key }) { t -> TaskRow(t, null, { nav.openNote(t.note) }) { tick(t, it) } }
+                        if (showDone) items(board.done, key = { "d" + it.key }) { t -> TaskRow(t, null, { nav.openNote(t.note) }, rowMotion()) { tick(t, it) } }
                     }
                 }
             }
@@ -136,9 +136,9 @@ fun Pill(label: String, on: Boolean, modifier: Modifier = Modifier, onClick: () 
 }
 
 @Composable
-private fun TaskRow(t: TaskItem, due: TasksLogic.Label?, onOpen: () -> Unit, onTick: (Boolean) -> Unit) {
+private fun TaskRow(t: TaskItem, due: TasksLogic.Label?, onOpen: () -> Unit, modifier: Modifier = Modifier, onTick: (Boolean) -> Unit) {
     val haptics = rememberHaptics()
-    Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).heightIn(min = GnotesTokens.Size.row).padding(end = GnotesTokens.Space.xl), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().clickable(onClick = onOpen).heightIn(min = GnotesTokens.Size.row).padding(end = GnotesTokens.Space.xl), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(GnotesTokens.Size.row, GnotesTokens.Size.touch)
                 .clickable(remember { MutableInteractionSource() }, indication = null, role = Role.Checkbox) { haptics.toggle(!t.done); onTick(!t.done) }

@@ -54,8 +54,8 @@ fun LazyListScope.notebookTreeItems(
 ) {
     items(rows, key = { it.key }) { r ->
         when (r) {
-            is TreeRow.Folder -> FolderRow(r, focus == r.notebook.id, { onFolder(r.notebook) }, { onNewNote(r.notebook) }, { onFolderMenu(r.notebook) })
-            is TreeRow.Leaf -> NoteLeaf(r, selectedNote == r.note.id, { onNote(r.note) }, { onNoteMenu(r.note) })
+            is TreeRow.Folder -> FolderRow(r, focus == r.notebook.id, { onFolder(r.notebook) }, { onNewNote(r.notebook) }, { onFolderMenu(r.notebook) }, rowMotion())
+            is TreeRow.Leaf -> NoteLeaf(r, selectedNote == r.note.id, { onNote(r.note) }, { onNoteMenu(r.note) }, rowMotion())
         }
     }
     item(key = "tree-footer") {
@@ -72,12 +72,12 @@ private fun Modifier.guides(depth: Int, color: Color) = if (depth == 0) this els
 }
 
 @Composable
-private fun FolderRow(r: TreeRow.Folder, focused: Boolean, onClick: () -> Unit, onNewNote: () -> Unit, onLongClick: () -> Unit) {
+private fun FolderRow(r: TreeRow.Folder, focused: Boolean, onClick: () -> Unit, onNewNote: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = Gnotes.colors
     val turn by animateFloatAsState(if (r.expanded) 0f else -90f, tween(GnotesTokens.Motion.fastMs, easing = GnotesTokens.Motion.easeOut), label = "chevron")
     val name = r.notebook.name
     Row(
-        Modifier.fillMaxWidth().background(if (focused) c.accentSoft.compositeOver(c.windowBg) else Color.Transparent)
+        modifier.fillMaxWidth().background(if (focused) c.accentSoft.compositeOver(c.windowBg) else Color.Transparent)
             .guides(r.depth, c.border).heightIn(min = GnotesTokens.Size.touch)
             .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
             .semantics { contentDescription = name; stateDescription = if (r.expanded) "Expanded" else "Collapsed" }
@@ -96,10 +96,10 @@ private fun FolderRow(r: TreeRow.Folder, focused: Boolean, onClick: () -> Unit, 
 }
 
 @Composable
-private fun NoteLeaf(r: TreeRow.Leaf, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
+private fun NoteLeaf(r: TreeRow.Leaf, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = Gnotes.colors
     Row(
-        Modifier.fillMaxWidth().background(if (selected) c.accentSoft.compositeOver(c.windowBg) else Color.Transparent)
+        modifier.fillMaxWidth().background(if (selected) c.accentSoft.compositeOver(c.windowBg) else Color.Transparent)
             .guides(r.depth, c.border).heightIn(min = GnotesTokens.Size.touch)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(start = TREE_PAD + TREE_INDENT * r.depth + 24.dp, end = GnotesTokens.Space.xl),

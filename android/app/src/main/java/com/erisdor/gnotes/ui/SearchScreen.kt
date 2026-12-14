@@ -88,7 +88,7 @@ fun SearchScreen(container: AppContainer, selectedNote: String? = null, asTab: B
                 error != null -> EmptyState("Couldn't search", error ?: "", GIcon["offline"], "Try again") { retry++ }
                 results.isEmpty() && !busy -> EmptyState("No results")
                 else -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                    items(results, key = { it.note + (it.file ?: "") + it.source }) { r -> ResultRow(r, books[r.note].orEmpty(), r.note == selectedNote) { container.findHint[r.note] = query.trim(); nav.openNote(r.note) } }
+                    items(results, key = { it.note + (it.file ?: "") + it.source }) { r -> ResultRow(r, books[r.note].orEmpty(), r.note == selectedNote, rowMotion()) { container.findHint[r.note] = query.trim(); nav.openNote(r.note) } }
                 }
             }
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth().align(Alignment.TopCenter), color = Gnotes.colors.accentBg, trackColor = Gnotes.colors.hairline)
@@ -98,7 +98,7 @@ fun SearchScreen(container: AppContainer, selectedNote: String? = null, asTab: B
 
 /** One result: the title, then a muted line with the matching words in the text (highlighted a little) and the notebook; "similar" at the end when only meaning found it. */
 @Composable
-private fun ResultRow(r: SearchResult, notebook: String, selected: Boolean, onClick: () -> Unit) {
+private fun ResultRow(r: SearchResult, notebook: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val title = TreeLogic.displayTitle(r.title)
     val (raw, hits) = SearchLogic.flatten(r.snippet).let { SearchLogic.plain(it.first, it.second) }
     // A snippet that is just the title again says nothing.
@@ -113,5 +113,5 @@ private fun ResultRow(r: SearchResult, notebook: String, selected: Boolean, onCl
             hits.forEach { h -> val x = (h.first - lead).coerceAtLeast(0); val y = (h.last + 1 - lead).coerceAtMost(body.length); if (y > x) addStyle(SpanStyle(color = fg.copy(alpha = 0.85f), fontWeight = FontWeight.Medium), prefix.length + x, prefix.length + y) }
         } else if (prefix.isNotEmpty()) { /* just the notebook */ }
     }
-    ListRow(title, subtitle = AnnotatedString(styled.text.removeSuffix("  \u00b7  "), styled.spanStyles).takeIf { it.isNotEmpty() }, trailing = if (r.source == "meaning") "similar" else null, selected = selected, onClick = onClick)
+    ListRow(title, modifier, subtitle = AnnotatedString(styled.text.removeSuffix("  \u00b7  "), styled.spanStyles).takeIf { it.isNotEmpty() }, trailing = if (r.source == "meaning") "similar" else null, selected = selected, onClick = onClick)
 }
