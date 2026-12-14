@@ -1867,7 +1867,7 @@ impl Editor {
             let (first, last) = (s.line(), e.line());
             // Last line to first, so the offsets of the lines above stay valid as lines change.
             for l in (first..=last).rev() {
-                let Some(start) = b.iter_at_line(l) else { continue };
+                let Some(mut start) = b.iter_at_line(l) else { continue };
                 let mut end = start;
                 if !end.ends_line() {
                     end.forward_to_line_end();
