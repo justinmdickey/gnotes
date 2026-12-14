@@ -244,7 +244,7 @@ pub fn linked_from(main: &Rc<Main>, id: &str) {
             let title = if link.title.trim().is_empty() { super::sidebar::UNTITLED } else { &link.title };
             let row = adw::ActionRow::builder().title(glib::markup_escape_text(title)).activatable(true).build();
             if let Some(nb) = link.notebook_id.as_deref().and_then(|i| tree.notebooks.iter().find(|n| n.id == i)) {
-                row.subtitle(glib::markup_escape_text(&nb.name));
+                row.set_subtitle(&glib::markup_escape_text(&nb.name));
             }
             row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
             let (main, lid, dialog) = (main.clone(), link.id.clone(), dialog.clone());
@@ -267,15 +267,16 @@ pub fn export_notebook(main: &Rc<Main>, nb: &TreeNotebook) {
             Err(e) => return m.toast(&e.to_string()),
         };
         let dialog = gtk::FileDialog::builder().title("Export Notebook").initial_name(format!("{name}.zip")).modal(true).build();
+        let win = m.window.clone();
         let (m, name) = (m.clone(), name.clone());
-        dialog.save(Some(&m.window), gio::Cancellable::NONE, move |file| {
+        dialog.save(Some(&win), gio::Cancellable::NONE, move |file| {
             let Ok(file) = file else { return };
             let bytes = bytes.clone();
             let (m, name) = (m.clone(), name.clone());
             glib::spawn_future_local(async move {
                 match file.replace_contents_future(bytes, None, false, gio::FileCreateFlags::REPLACE_DESTINATION).await {
                     Ok(_) => m.toast(&format!("Exported “{name}”")),
-                    Err(e) => m.toast(&e.to_string()),
+                    Err((_, e)) => m.toast(&e.to_string()),
                 }
             });
         });
