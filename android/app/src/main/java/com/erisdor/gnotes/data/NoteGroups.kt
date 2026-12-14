@@ -31,11 +31,16 @@ object NoteGroups {
         return out
     }
 
-    /** "3:05 PM" for today, else the short date. */
+    /** The row date per docs/design/DESIGN-SYSTEM.md 7.4: "3:05 PM" today, "Yesterday", "Oct 3" this year, "Oct 3, 2025" before it. */
     fun whenLabel(ms: Long, today: LocalDate, zone: ZoneId = ZoneId.systemDefault(), locale: Locale = Locale.getDefault()): String {
         val d = Instant.ofEpochMilli(ms).atZone(zone)
-        return if (d.toLocalDate() == today) d.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale))
-        else d.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT).withLocale(locale))
+        val date = d.toLocalDate()
+        return when {
+            date == today -> d.format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale))
+            date == today.minusDays(1) -> "Yesterday"
+            date.year == today.year -> d.format(DateTimeFormatter.ofPattern("MMM d", locale))
+            else -> d.format(DateTimeFormatter.ofPattern("MMM d, yyyy", locale))
+        }
     }
 }
 
