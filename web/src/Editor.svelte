@@ -232,6 +232,14 @@
   }
   // Derived state (checklist + props) coalesced so typing cost doesn't grow with note length.
   let derivedTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Runs the pending derived work now: the menu reads it, and must not lag a tick behind the text. */
+  function flushDerived() {
+    if (derivedTimer === undefined) return;
+    clearTimeout(derivedTimer);
+    derivedTimer = undefined;
+    readChecklist();
+    refreshProps();
+  }
   function scheduleDerived() {
     derivedTimer ??= setTimeout(() => {
       derivedTimer = undefined;
@@ -1097,7 +1105,7 @@
       {/if}
       {#if !media.phone && actions.length && loaded && !lost && !recording}
         <!-- Wide screens keep the note's actions in a ⋮ menu here, as the Linux and Android apps do. -->
-        <Menu label="More" items={menuActions} />
+        <span class="menu-wrap" onpointerdowncapture={flushDerived} onfocusincapture={flushDerived}><Menu label="More" items={menuActions} /></span>
       {/if}
       {#if twoPane()}
         <!-- The folder's New note button is hidden under the note, so it moves up here. -->
@@ -2194,6 +2202,10 @@
 
   .page :global(.cm-editor.cm-focused) {
     outline: none;
+  }
+
+  .menu-wrap {
+    display: contents;
   }
 
   /* The find bar (Ctrl+F), styled as an app panel: find only, no replace row or checkboxes. */
