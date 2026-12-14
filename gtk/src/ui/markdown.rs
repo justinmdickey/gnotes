@@ -561,6 +561,67 @@ mod tests {
         assert_eq!(indent_line("   9) nine", -1).as_deref(), Some(" 9) nine"));
     }
 
+    // The note menu's checklist state: any = a task line exists, done = one is ticked.
+    // Computed the way editor.rs's restyle reads it.
+    fn checklist_state(text: &str) -> (bool, bool) {
+        let s = analyze(text);
+        (!s.tasks.is_empty(), s.tasks.iter().any(|t| t.1))
+    }
+
+    #[test]
+    fn task_state_short_note() {
+        assert_eq!(checklist_state("Title\n- [ ] a\n- [x] b"), (true, true));
+        assert_eq!(analyze("Title\n- [ ] a\n- [x] b").tasks.len(), 2);
+        assert_eq!(checklist_state("Title\n- [ ] a"), (true, false));
+        assert_eq!(checklist_state("Title\nno tasks here"), (false, false));
+    }
+
+    #[test]
+    fn task_state_long_note_matches_short() {
+        // Long notes throttle how often the menu re-reads the state, never what it computes.
+        let long = || {
+            let mut note = String::from("Title\n");
+            note += &"plain line of text\n".repeat(1500);
+            note += "- [x] last\n";
+            assert!(note.len() >= 25_000);
+            note
+        };
+        assert_eq!(checklist_state(&long()), (true, true));
+        assert_eq!(checklist_state("Title\n- [x] last\n"), checklist_state(&long()));
+
+        let unticked = long().replace("- [x] last\n", "- [ ] last\n");
+        assert_eq!(checklist_state(&unticked), (true, false));
+        assert_eq!(checklist_state("Title\n- [ ] last\n"), checklist_state(&unticked));
+
+        let no_task = unticked.replace("- [ ] last\n", "");
+        assert_eq!(checklist_state(&no_task), (false, false));
+        assert_eq!(checklist_state("Title\n"), checklist_state(&no_task));
+    }
+
+    #[test]
+    fn task_state_follows_an_edit_at_once() {
+        // The state is read from the text after every edit: nothing stale between edits.
+        let mut note = String::from("Title\n");
+        note += &"plain line of text\n".repeat(1500);
+        note += "- [ ] x\n";
+        assert_eq!(checklist_state(&note), (true, false));
+        let edited = note.replacen("[ ]", "[x]", 1);
+        assert_eq!(checklist_state(&edited), (true, true));
+    }
+
+    #[test]
+    fn task_state_ignores_fenced_code() {
+        assert_eq!(checklist_state("Title\n```\n- [x] not a task\n```\n"), (false, false));
+    }
+
+    #[test]
+    fn task_markers() {
+        let s = analyze("Title\n* [X] star\n+ [ ] plus\n- [ ] dash");
+        let checked: Vec<bool> = s.tasks.iter().map(|t| t.1).collect();
+        assert_eq!(s.tasks.len(), 3);
+        assert_eq!(checked, vec![true, false, false]);
+    }
+
     #[test]
     fn link_paste_creates_markdown_link() {
         assert_eq!(link_paste("docs", "https://example.com").as_deref(), Some("[docs](https://example.com)"));
