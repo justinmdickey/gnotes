@@ -1144,7 +1144,7 @@ impl ViewPage {
         let (Some(main), Some(q)) = (self.main(), self.query.borrow().clone()) else { return };
         let notebook = self.home_notebook(&q, &main);
         glib::spawn_future_local(async move {
-            if let Some(id) = main.store.create_note(notebook).await {
+            if let Some(id) = main.store.create_note(notebook) {
                 main.store.start_typed(&id, &q.type_id);
                 main.open_note(&id, true);
             }

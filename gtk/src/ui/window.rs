@@ -167,6 +167,16 @@ impl Main {
                 }
             }));
         }
+        {
+            let weak = Rc::downgrade(&main);
+            *store.on_note_failed.borrow_mut() = Some(Box::new(move |id| {
+                if let Some(main) = weak.upgrade()
+                    && main.open_id().as_deref() == Some(id)
+                {
+                    main.show_place(Place::Nothing);
+                }
+            }));
+        }
 
         let sidebar = Sidebar::new(&main);
         let _ = main.sidebar.set(sidebar.clone());
@@ -415,13 +425,10 @@ impl Main {
 
     /// A note in the current notebook, open with the cursor in it.
     pub fn new_note(self: &Rc<Self>) {
-        let main = self.clone();
         let folder = self.folder.borrow().clone();
-        glib::spawn_future_local(async move {
-            if let Some(id) = main.store.create_note(folder).await {
-                main.open_note(&id, false);
-            }
-        });
+        if let Some(id) = self.store.create_note(folder) {
+            self.open_note(&id, false);
+        }
     }
 
     /// The Today action: opens today's note in the Daily notebook (or the one picked in Preferences),
@@ -459,7 +466,7 @@ impl Main {
             if let Some(id) = existing {
                 return main.open_note(&id, false);
             }
-            let Some(id) = main.store.create_note(Some(nb)).await else { return };
+            let Some(id) = main.store.create_note(Some(nb)) else { return };
             main.open_note(&id, false);
             // The heading goes in once the note has loaded, as typed.
             for _ in 0..100 {

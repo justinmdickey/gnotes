@@ -414,7 +414,7 @@ impl ViewPage {
         let (Some(main), Some(q), Some(g)) = (self.main(), self.query.borrow().clone(), self.group_prop()) else { return };
         let notebook = self.home_notebook(&q, &main);
         glib::spawn_future_local(async move {
-            let Some(id) = main.store.create_note(notebook).await else { return };
+            let Some(id) = main.store.create_note(notebook) else { return };
             let mut props = serde_json::Map::new();
             if let Some(o) = option {
                 props.insert(g.id.clone(), json!(o));

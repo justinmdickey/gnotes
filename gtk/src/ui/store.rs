@@ -85,6 +85,8 @@ pub struct Store {
     pub on_signed_out: RefCell<Option<Listener>>,
     /// Shows a reminder that came in (window.rs: a desktop notification).
     pub on_reminder: RefCell<Option<Box<dyn Fn(crate::api::Reminder)>>>,
+    /// A note made here that the server refused (window.rs: closes its editor if it's open).
+    pub on_note_failed: RefCell<Option<Box<dyn Fn(&str)>>>,
     refreshing: Cell<bool>,
     refresh_again: Cell<bool>,
     /// The background pass that keeps the notes on this computer up to date, one at a time.
@@ -133,6 +135,7 @@ impl Store {
             toast: Default::default(),
             on_signed_out: Default::default(),
             on_reminder: Default::default(),
+            on_note_failed: Default::default(),
             refreshing: Cell::new(false),
             refresh_again: Cell::new(false),
             saving_all: Cell::new(false),
@@ -268,7 +271,7 @@ impl Store {
         self.status_watchers.borrow_mut().push(Rc::new(f));
     }
 
-    fn tree_changed(&self) {
+    pub(crate) fn tree_changed(&self) {
         notify(&self.tree_watchers);
     }
 
@@ -575,29 +578,42 @@ impl Store {
         self.read_saved(id).map(|s| s.text)
     }
 
-    /// Makes a note in `notebook_id` (None: the top level). Offline it's queued and made on reconnect.
-    pub async fn create_note(self: &Rc<Self>, notebook_id: Option<String>) -> Option<String> {
+    /// Makes a note in `notebook_id` (None: the top level). The row shows at once; the server call
+    /// happens in the background, and the row goes away again if it fails. Until the server has the
+    /// note it stays queued, so an editor opened now doesn't join a note that isn't there.
+    pub fn create_note(self: &Rc<Self>, notebook_id: Option<String>) -> Option<String> {
         let id = uuid::Uuid::now_v7().to_string();
-        let api = self.api.clone();
-        let (nid, nb) = (id.clone(), notebook_id.clone());
-        match bg(async move { api.create_note(nb.as_deref(), Some(&nid)).await }).await {
-            Ok(_) => {}
-            Err(e) if e.is_offline() => {
-                self.cache.queue(Queued { id: id.clone(), notebook_id: notebook_id.clone() });
-            }
-            Err(e) => {
-                self.toast(&e.to_string());
-                return None;
-            }
-        }
         self.fresh.borrow_mut().insert(id.clone());
         let default = notebook_id.as_deref().and_then(|nb| self.default_type_of(nb));
         if let Some(t) = default {
             self.fresh_type.borrow_mut().insert(id.clone(), t);
         }
-        let note = placeholder(&id, notebook_id, &self.user());
+        let note = placeholder(&id, notebook_id.clone(), &self.user());
         self.tree.borrow_mut().notes.push(note);
+        self.cache.queue(Queued { id: id.clone(), notebook_id: notebook_id.clone() });
         self.tree_changed();
+        let (store, nid) = (self.clone(), id.clone());
+        glib::spawn_future_local(async move {
+            let api = store.api.clone();
+            let (nid2, nb) = (nid.clone(), notebook_id);
+            match bg(async move { api.create_note(nb.as_deref(), Some(&nid2)).await }).await {
+                Ok(_) => {
+                    // The server has it: the queue no longer holds it, and an open editor joins.
+                    store.cache.unqueue(&nid);
+                    store.rejoin(&nid);
+                }
+                // Offline it stays queued and is made on reconnect, as back_online does.
+                Err(e) if e.is_offline() => {}
+                Err(e) => {
+                    store.cache.unqueue(&nid);
+                    store.forget_note(&nid);
+                    if let Some(f) = &*store.on_note_failed.borrow() {
+                        f(&nid);
+                    }
+                    store.toast(&e.to_string());
+                }
+            }
+        });
         Some(id)
     }
 

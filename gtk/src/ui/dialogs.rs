@@ -292,24 +292,33 @@ pub fn history(main: &Rc<Main>, id: &str) {
     });
 }
 
-/// Moves a note to the trash, with Undo instead of "are you sure?".
+/// Moves a note to the trash, with Undo instead of "are you sure?". It leaves the list at once;
+/// a failed delete puts it back.
 pub fn trash_note(main: &Rc<Main>, id: &str) {
     let m = main.clone();
     let id = id.to_owned();
+    // Out of the list at once; the clone goes back if the delete fails.
+    let note = m.store.note(&id);
+    m.store.forget_note(&id);
+    if m.open_id().as_deref() == Some(&id) {
+        m.show_place(Place::Nothing);
+    }
     glib::spawn_future_local(async move {
         let (api, nid) = (m.store.api.clone(), id.clone());
         match bg(async move { api.delete_note(&nid).await }).await {
             Ok(()) => {
-                if m.open_id().as_deref() == Some(&id) {
-                    m.show_place(Place::Nothing);
-                }
-                m.store.forget_note(&id);
                 m.store.cache.forget(&id);
                 m.store.refresh_tree();
                 let m2 = m.clone();
                 m.toast_undo("Note moved to trash", move || restore(&m2, "note", &id, || {}));
             }
-            Err(e) => m.toast(&e.to_string()),
+            Err(e) => {
+                if let Some(note) = note {
+                    m.store.tree.borrow_mut().notes.push(note);
+                    m.store.tree_changed();
+                }
+                m.toast(&e.to_string());
+            }
         }
     });
 }
