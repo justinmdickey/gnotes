@@ -122,7 +122,7 @@
 
   /** A folder's own notes, A–Z so rows don't jump while you type. Not on phones, where the list shows them.
    *  Built once per tree change; the template reads it by notebook id. */
-  const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+  const collator = new Intl.Collator();
   const notesByNotebook = $derived.by(() => {
     if (media.phone) return new Map<string | null, TreeNote[]>();
     const map = new Map<string | null, TreeNote[]>();
