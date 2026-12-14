@@ -232,9 +232,16 @@
   }
   // Derived state (checklist + props) is read right away after a quiet spell, then at most every
   // 200 ms while changes keep coming, so typing cost doesn't grow with note length.
+  const SHORT_NOTE = 20_000;
   let derivedTimer: ReturnType<typeof setTimeout> | undefined;
   let derivedPending = false;
   function scheduleDerived() {
+    // A short note costs nothing to read, and its menu must never lag the text; only long notes are throttled.
+    if (doc.getText("body").length < SHORT_NOTE) {
+      readChecklist();
+      refreshProps();
+      return;
+    }
     if (derivedTimer !== undefined) {
       derivedPending = true;
       return;
