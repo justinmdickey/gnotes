@@ -92,14 +92,16 @@ pub fn color_for(user_id: &str) -> &'static str {
 }
 
 /// The RGB of a `user-*` color class, as app.css defines them.
+/// Values match --gnotes-user-blue, --gnotes-user-green, --gnotes-user-orange,
+/// --gnotes-user-purple, --gnotes-user-red in gtk/src/ui/tokens.css.
 pub fn color_rgb(class: &str) -> (f32, f32, f32) {
     let hex = match class {
-        "user-blue" => 0x3584e4,
-        "user-green" => 0x2ec27e,
-        "user-orange" => 0xe66100,
-        "user-purple" => 0x9141ac,
-        "user-red" => 0xe01b24,
-        _ => 0x77767b,
+        "user-blue" => 0x3584e4,   // --gnotes-user-blue
+        "user-green" => 0x2ec27e,  // --gnotes-user-green
+        "user-orange" => 0xe66100, // --gnotes-user-orange
+        "user-purple" => 0x9141ac, // --gnotes-user-purple
+        "user-red" => 0xe01b24,    // --gnotes-user-red
+        _ => 0x77767b,             // fallback dim grey
     };
     let c = |shift: u32| ((hex >> shift) & 0xff) as f32 / 255.0;
     (c(16), c(8), c(0))

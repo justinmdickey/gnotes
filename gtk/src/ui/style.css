@@ -109,7 +109,7 @@
 }
 
 .recording-dot {
-  color: #e01b24;
+  color: var(--gnotes-user-red);
 }
 
 /* Tables and boards drawn over their Markdown (tables.rs). */
@@ -139,7 +139,7 @@
 /* A board in a note: columns of wrapping cards, quiet until a card is hovered or focused. */
 .nb-lane {
   padding: 8px;
-  border-radius: 12px;
+  border-radius: var(--gnotes-radius-md);
   background-color: alpha(currentColor, 0.06);
 }
 
