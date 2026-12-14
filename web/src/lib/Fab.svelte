@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import Icon, { type IconName } from "./Icon.svelte";
   import type { MenuItem } from "./Menu.svelte";
   import { fadeIn, ms } from "./ui.svelte";
@@ -9,6 +10,21 @@
   let { label, icon, items }: { label: string; icon: IconName; items: MenuItem[] } = $props();
   let open = $state(false);
   let button = $state<HTMLButtonElement>();
+  /** The action container, for finding its buttons. */
+  let actionsBox = $state<HTMLDivElement>();
+
+  /** The action buttons in visual order: the fan grows upward, so the visually highest action
+   * is the last one in the DOM. */
+  function actionElements(): HTMLButtonElement[] {
+    return Array.from(actionsBox?.querySelectorAll<HTMLButtonElement>("button.action") ?? []).reverse();
+  }
+
+  /** Opens the fan, then moves focus into it like a native menu. */
+  async function openFan() {
+    open = true;
+    await tick();
+    actionElements()[0]?.focus();
+  }
 
   function choose(item: MenuItem) {
     open = false;
@@ -16,9 +32,22 @@
   }
 
   function onkey(e: KeyboardEvent) {
-    if (!open || e.key !== "Escape") return;
-    open = false;
-    button?.focus();
+    if (!open) return;
+    if (e.key === "Escape") {
+      open = false;
+      button?.focus();
+      return;
+    }
+    // The fan grows upward, so ArrowUp goes to the visually higher action.
+    const els = actionElements();
+    if (!els.length) return;
+    const current = els.indexOf(document.activeElement as HTMLButtonElement);
+    let next = -1;
+    if (e.key === "ArrowUp") next = current < 0 ? 0 : (current + 1) % els.length;
+    else if (e.key === "ArrowDown") next = current < 0 ? els.length - 1 : (current - 1 + els.length) % els.length;
+    if (next < 0) return;
+    e.preventDefault();
+    els[next].focus();
   }
 
   /** Each action rises into place a moment after the one under it. */
@@ -40,7 +69,7 @@
 {/if}
 <div class="fab-box">
   {#if open}
-    <div class="actions" role="menu" aria-label={label}>
+    <div class="actions" role="menu" aria-label={label} bind:this={actionsBox}>
       {#each items as item, i (item.label)}
         <button class="action" class:destructive={item.destructive} role="menuitem" onclick={() => choose(item)}
           in:fan={{ index: items.length - 1 - i }} out:fadeIn={{ duration: 100 }}>
@@ -49,7 +78,7 @@
       {/each}
     </div>
   {/if}
-  <button bind:this={button} class="fab" class:open title={label} aria-label={label} aria-expanded={open} aria-haspopup="menu" onclick={() => (open = !open)}>
+  <button bind:this={button} class="fab" class:open title={label} aria-label={label} aria-expanded={open} aria-haspopup="menu" onclick={() => (open ? (open = false) : openFan())}>
     <Icon name={open ? "close" : icon} />
   </button>
 </div>
