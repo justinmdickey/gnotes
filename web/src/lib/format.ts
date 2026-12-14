@@ -142,6 +142,30 @@ export function activeFormats(state: EditorState): { block: Block; inline: Set<I
   return { block, inline };
 }
 
+/** Insert a Markdown link. With a selection, wrap as `[sel]()` and put the caret between the parentheses; with none, insert `[]()` with the caret between the brackets. */
+export function insertLink(view: EditorView): boolean {
+  const { state } = view;
+  const sel = state.selection.main;
+  const changeSet = state.changeByRange((range) => {
+    if (!range.empty) {
+      // Wrap selection as [sel]() with caret between parentheses
+      const text = state.doc.sliceString(range.from, range.to);
+      return {
+        changes: { from: range.from, to: range.to, insert: `[${text}]()` },
+        range: EditorSelection.range(range.from + text.length + 3, range.from + text.length + 3),
+      };
+    }
+    // No selection: insert []() with caret between brackets
+    return {
+      changes: { from: range.from, insert: "[]()" },
+      range: EditorSelection.range(range.from + 1, range.from + 1),
+    };
+  });
+  view.dispatch(state.update(changeSet, { scrollIntoView: true, userEvent: "input.format" }));
+  view.focus();
+  return true;
+}
+
 /** Apple Notes shortcuts where the browser allows them. */
 export const formatKeymap = [
   { key: "Mod-b", run: (v: EditorView) => toggleInline(v, "bold") },
@@ -154,6 +178,7 @@ export const formatKeymap = [
   { key: "Mod-Shift-l", run: (v: EditorView) => setBlock(v, "check") },
   { key: "Mod-Shift-7", run: (v: EditorView) => setBlock(v, "number") },
   { key: "Mod-Shift-8", run: (v: EditorView) => setBlock(v, "bullet") },
+  { key: "Mod-k", run: (v: EditorView) => insertLink(v) },
   // While the slash menu is open, its own bindings take Tab and Shift+Tab.
   { key: "Tab", run: (v: EditorView) => completionStatus(v.state) === null && indentList(v, 1) },
   { key: "Shift-Tab", run: (v: EditorView) => completionStatus(v.state) === null && indentList(v, -1) },

@@ -45,6 +45,8 @@
     if (!mod && !e.altKey && t instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
     if (mod && !e.shiftKey && !e.altKey && (key === "k" || key === "f")) {
       if (app.settings) return;
+      // Skip if CodeMirror's Mod-k handler ran (link insertion with a selection).
+      if (e.defaultPrevented) return;
       e.preventDefault();
       quickOpen = true;
     } else if (key === "n" && mod && !e.altKey && e.shiftKey) {

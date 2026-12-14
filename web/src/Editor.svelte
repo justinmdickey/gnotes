@@ -4,13 +4,14 @@
   import { EditorView, keymap } from "@codemirror/view";
   import { defaultKeymap } from "@codemirror/commands";
   import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
-  import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
+  import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
   import { tags } from "@lezer/highlight";
   import { EphemeralStore, LoroDoc, UndoManager, type VersionVector } from "loro-crdt";
   import { LoroExtensions } from "loro-codemirror";
   import { cursorKey, others, presence, userKey } from "./lib/presence";
   import { api, type RelationGroup, type Backlink, type Role } from "./lib/api";
   import { activeFormats, deleteKeymap, formatKeymap, type Block, type Inline } from "./lib/format";
+  import { linkPaste } from "./lib/paste";
   import Icon from "./lib/Icon.svelte";
   import { codeBlocks } from "./lib/codeBlocks";
   import { linkClicks, livePreview, setWikiNotes } from "./lib/livePreview";
@@ -643,6 +644,7 @@
           tables,
           kanban,
           recordingMarker,
+          linkPasteHandler,
           dropFiles,
           EditorView.lineWrapping,
           steps.keymap,
@@ -892,6 +894,34 @@
     spot?.remove();
     spot = null;
   }
+
+  /** When a URL is pasted over selected text, format it as a link instead of replacing. */
+  const linkPasteHandler = EditorView.domEventHandlers({
+    paste(e, v) {
+      if (!canEdit) return false;
+      // Don't handle if clipboard has files
+      if ((e.clipboardData?.files?.length ?? 0) > 0) return false;
+      // Check for exactly one non-empty selection
+      if (v.state.selection.ranges.length !== 1 || v.state.selection.main.empty) return false;
+      // Check if selection is inside code block
+      const sel = v.state.selection.main;
+      for (let node: { name: string; parent: unknown } | null = syntaxTree(v.state).resolveInner(sel.from, -1); node; node = node.parent as typeof node) {
+        if (node.name === "FencedCode" || node.name === "InlineCode" || node.name === "CodeBlock") return false;
+      }
+      const pasted = e.clipboardData?.getData("text") ?? "";
+      const selected = v.state.doc.sliceString(sel.from, sel.to);
+      const result = linkPaste(selected, pasted);
+      if (result === null) return false;
+      e.preventDefault();
+      v.dispatch({
+        changes: { from: sel.from, to: sel.to, insert: result },
+        selection: { anchor: sel.from + result.length },
+        scrollIntoView: true,
+        userEvent: "input.paste",
+      });
+      return true;
+    },
+  });
 
   /** Pasted or dropped files go into the note: images as photos, anything else as a file link. */
   const dropFiles = EditorView.domEventHandlers({
