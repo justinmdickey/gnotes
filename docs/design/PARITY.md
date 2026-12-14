@@ -151,13 +151,16 @@ The ledger of DESIGN-SYSTEM.md section 8: one row per feature, one column per cl
 
 | Feature | Web | Linux (GTK) | Android |
 |---|---|---|---|
-| New note opens before the server answers | ✓ (`store.svelte.ts:composeNote` queues and pushes immediately) | ✓ (`store.rs:create_note` pushes placeholder, server call in background) | ✓ (`TreeRepository.createNoteNow` shows at once) |
-| Trash and pin show at once, roll back on failure | ✓ (pin and trash both optimistic in `store.svelte.ts`) | partial (trash optimistic in `dialogs.rs:trash_note`; pin not) | ✓ (both optimistic in `TreeRepository.kt`) |
-| Save state shown in the note | ✓ (`Editor.svelte:saveState` at `:247-260`) | ✓ (`editor.rs:SaveState` at `:40-41`, shown at `:1150-1158`) | ✓ (`NoteEditor.kt:text` shows state at `:48-58`) |
-| Find inside the open note | ✓ (`Editor.svelte:691` Ctrl+F) | no | partial (`BlockEditor.kt:560-564` scrolls to first hit) |
-| Tab / Shift+Tab indent list items | no | ✓ (`editor.rs:1950-1952`, `indent_list` at `:2014`) | partial (`data/KeyMap.kt:12` maps keys; only buttons in the UI) |
-| Paste a link over selected text | ✓ (`Editor.svelte:949-964` uses `lib/paste.ts:linkPaste`) | no | no |
-| Quick open (Ctrl+K) | ✓ (`App.svelte:8`, `lib/QuickOpen.svelte`) | partial (opens Search) | partial (Search tab) |
-| Keyboard shortcut list | ✓ (`Settings.svelte:445-446` opens `lib/Shortcuts.svelte`) | ✓ (`window.rs:334,545-547` Ctrl+? opens ShortcutsDialog) | no |
-| Row dates follow 7.4 | partial (`lib/dates.ts` has `dueLabel` but not full row-date logic) | ✓ (`views.rs:120-128` `relative_date`, `props.rs:76-84` `show_date`) | no |
-| List rows animate on change | ✓ (`NoteList.svelte:266` slide transitions) | no | no |
+| New note opens before the server answers | ✓ | ✓ | ✓ |
+| Trash and pin show at once, roll back on failure | ✓ | partial (trash optimistic; pin not) | ✓ |
+| Save state shown in the note | ✓ | ✓ (title subtitle) | ✓ |
+| Find inside the open note (Ctrl+F) | ✓ | ✓ | planned (the global search scrolls to a hit; no in-note find bar) |
+| Tab / Shift+Tab and Ctrl shortcuts for format and indent | ✓ | ✓ | ✓ (hardware keyboard, `data/KeyMap.kt`) |
+| Paste a link over selected text | ✓ | ✓ | ✓ |
+| Paste from a web page keeps formatting (HTML to Markdown) | ✓ (Shift+Ctrl+V pastes plain) | planned | planned |
+| Quick open (Ctrl+K) | ✓ | partial (opens Search) | partial (Ctrl+K opens Search) |
+| Keyboard shortcut list | ✓ | ✓ | planned |
+| Row dates follow the same relative rules | ✓ (`lib/when.ts`) | ✓ | ✓ (`NoteGroups.whenLabel`) |
+| Motion tokens (one set of durations and curves) | ✓ | partial (CSS tokens only) | ✓ (`GnotesTokens.Motion`) |
+| Arrow keys and focus return in menus | ✓ | n/a (toolkit menus) | n/a |
+| Tab title follows the open note | ✓ | n/a | n/a |
