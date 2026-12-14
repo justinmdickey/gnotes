@@ -96,7 +96,7 @@ class MarkdownEditTest {
         // "docs" selected in "see docs here", a URL pasted over it: "see [docs](url) here", caret after the link.
         val r = MarkdownEdit.typed(Edit("see docs here", 4, 8), Edit("see https://example.com here", 4, 25))
         assertEquals("see [docs](https://example.com) here", r.text)
-        assertEquals(5 + "[docs](https://example.com)".length, r.start)
+        assertEquals(4 + "[docs](https://example.com)".length, r.start)
     }
 
     @Test fun typedSelectionInsideALinkSnapsToItsEnds() {
