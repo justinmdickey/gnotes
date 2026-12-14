@@ -221,12 +221,35 @@
     const text = doc.getText("body").toString();
     checklist = { any: /^\s*[-*+]\s+\[[ xX]\]/m.test(text), done: /^\s*[-*+]\s+\[[xX]\]/m.test(text) };
   }
+  // The saving state shown at the right of the note header. "Saving…" appears only once a save
+  // drags on past SAVE_HINT_MS, so fast saves show nothing and then the tick; "Saved" lingers
+  // SAVED_LINGER_MS before returning to idle.
+  const SAVE_HINT_MS = 400;
+  const SAVED_LINGER_MS = 2000;
+  type SaveState = "idle" | "saving" | "saved" | "local";
+  let saveState: SaveState = $state("idle");
+  let saveSlow = $state(false);
+  let saveGone = false;
+  let hintTimer: ReturnType<typeof setTimeout> | undefined;
+  let lingerTimer: ReturnType<typeof setTimeout> | undefined;
+  function setSaveState(next: SaveState) {
+    if (saveGone) return;
+    clearTimeout(hintTimer);
+    clearTimeout(lingerTimer);
+    saveSlow = false;
+    saveState = next;
+    if (next === "saving") hintTimer = setTimeout(() => (saveSlow = true), SAVE_HINT_MS);
+    else if (next === "saved") lingerTimer = setTimeout(() => (saveState = "idle"), SAVED_LINGER_MS);
+  }
   let saveTimer: ReturnType<typeof setTimeout> | undefined;
   function save() {
     clearTimeout(saveTimer);
     saveTimer = undefined;
-    if (!hasData || lost) return;
-    void cache.saveNote(ownId, doc);
+    if (!hasData || lost) {
+      setSaveState("idle");
+      return;
+    }
+    void cache.saveNote(ownId, doc).then(() => setSaveState(app.status === "online" && !dirty ? "saved" : "local"));
     // The server retitles notes as they change; offline, the lists follow here instead.
     if (app.status !== "online") retitle(ownId, doc.getText("body").toString());
   }
@@ -660,6 +683,7 @@
     const offSave = doc.subscribe(() => {
       readChecklist();
       refreshProps();
+      setSaveState("saving");
       saveTimer ??= setTimeout(save, 800);
     });
     const offPresence = ephemeral.subscribeLocalUpdates((bytes) => sync.sendPresence(noteId, bytes));
@@ -678,6 +702,8 @@
           dirty = false;
           void cache.clearDirty(noteId);
         }
+        // Rejoined cleanly: what sat on this device is saved on the server now, too.
+        if (saveState === "local") setSaveState("saved");
       },
       update(data) {
         doc.import(data);
@@ -740,6 +766,9 @@
       const blank = hasData && !lost && effectiveRole === "owner" && doc.getText("body").toString().trim() === "";
       alive = false;
       clearTimeout(saveTimer);
+      saveGone = true;
+      clearTimeout(hintTimer);
+      clearTimeout(lingerTimer);
       if (!blank) save();
       editing.delete(noteId);
       sync.close(noteId, handler);
@@ -913,6 +942,12 @@
         {/each}
       </div>
       {#if role === "viewer"}<span class="badge">View only</span>{/if}
+      {#if role !== "viewer"}
+        <!-- Always here, even when idle, so its width never shifts the Share button. -->
+        <span class="save-state" aria-live="polite">
+          {#if saveState === "saved"}<Icon name="check" />Saved{:else if saveState === "local"}Saved on this device{:else if saveState === "saving" && saveSlow}Saving…{/if}
+        </span>
+      {/if}
       {#if focused && media.phone}
         <button class="suggested done" onclick={blurNote} transition:bloom>Done</button>
       {:else if role === "owner"}
@@ -1204,6 +1239,15 @@
   .share {
     gap: 6px;
     padding: 0 12px;
+  }
+
+  .save-state {
+    min-width: 9ch;
+    text-align: right;
+    font-size: var(--text-sm);
+    color: var(--dim-fg);
+    white-space: nowrap;
+    transition: opacity var(--fast) ease;
   }
 
   .peers {
