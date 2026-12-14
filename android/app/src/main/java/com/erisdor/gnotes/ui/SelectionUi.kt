@@ -25,10 +25,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.Key.Companion.Tab as KeyTab
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.nativeKeyCode
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -46,6 +49,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.withTimeoutOrNull
+import com.erisdor.gnotes.data.EditorCommand
+import com.erisdor.gnotes.data.KeyMap
 import kotlin.math.roundToInt
 
 /**
@@ -89,10 +94,13 @@ internal suspend fun PointerInputScope.selectionGestures(ed: BlockEditor, @Suppr
     }
 }
 
-/** Keyboard shortcuts for a physical keyboard: Ctrl+A selects the whole note; Ctrl+C / X / V and Escape work on the selection. */
+/** Keyboard shortcuts for a physical keyboard: Ctrl+A selects the whole note; Ctrl+C / X / V and Escape work on the selection; the format keys of [KeyMap] act on the focused block. */
 internal fun editorKey(ed: BlockEditor, ev: KeyEvent): Boolean {
     if (ev.type != KeyEventType.KeyDown) return false
     if (ev.isCtrlPressed && ev.key == Key.A) { ed.selectAll(); return true }
+    val name = if (ev.nativeKeyCode == KeyTab.keyCode) "tab" else ev.key.toString().lowercase()
+    val cmd = KeyMap.editorCommand(ev.isCtrlPressed, ev.isShiftPressed, name)
+    if (cmd != null && editorCommand(ed, cmd)) return true
     if (ed.xsel == null) return false
     return when {
         ev.key == Key.Escape -> { ed.clearSel(); true }
@@ -101,6 +109,29 @@ internal fun editorKey(ed: BlockEditor, ev: KeyEvent): Boolean {
         ev.isCtrlPressed && ev.key == Key.V -> { ed.getClip()?.let { ed.replaceSel(it) }; true }
         else -> false
     }
+}
+
+/** Runs [cmd] in the editor: undo and redo, list indent (Tab only indents list items, so it still moves focus on a paragraph), the format bar's block styles and marks. False when the command cannot run, so the key falls through. */
+private fun editorCommand(ed: BlockEditor, cmd: EditorCommand): Boolean = when (cmd) {
+    EditorCommand.Undo -> { ed.undo(); true }
+    EditorCommand.Redo -> { ed.redo(); true }
+    EditorCommand.Indent, EditorCommand.Outdent -> {
+        val e = ed.focused() ?: return false
+        val dir = if (cmd == EditorCommand.Indent) 1 else -1
+        // Only list items: anywhere else Tab keeps moving the focus, as it does in every field.
+        if (!e.blk.kind.isItem) return false
+        ed.indentBlock(e, dir)
+    }
+    EditorCommand.Bold -> { ed.onInline?.invoke("**"); true }
+    EditorCommand.Italic -> { ed.onInline?.invoke("*"); true }
+    EditorCommand.Strike -> { ed.onInline?.invoke("~~"); true }
+    EditorCommand.Title -> { ed.setStyle("# "); true }
+    EditorCommand.Heading -> { ed.setStyle("## "); true }
+    EditorCommand.Subheading -> { ed.setStyle("### "); true }
+    EditorCommand.Body -> { ed.setStyle(""); true }
+    EditorCommand.Checklist -> { ed.setStyle("- [ ] "); true }
+    EditorCommand.Numbered -> { ed.setStyle("1. "); true }
+    EditorCommand.Bulleted -> { ed.setStyle("- "); true }
 }
 
 /**

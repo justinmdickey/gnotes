@@ -546,6 +546,9 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
     /** A picture or GIF the keyboard or the clipboard handed over: the screen uploads it and puts it in the note at the caret. */
     var onImage: ((android.net.Uri) -> Unit)? = null
 
+    /** An inline mark (**, *, ~~) from a hardware keyboard: the screen runs it the way the format bar does. */
+    var onInline: ((String) -> Unit)? = null
+
     // ---- showing where a search found its words -----------------------------------------------------------------------------------
 
     /** A short-lived highlight on a match: [from, to) in block [id]'s visible text. [serial] tells one request from the next. */

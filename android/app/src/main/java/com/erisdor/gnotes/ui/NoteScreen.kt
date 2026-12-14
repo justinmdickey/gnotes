@@ -154,6 +154,8 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     val editable = st.canEdit && !st.loading && st.error == null
     val blockEd = remember(vm.noteId, editable, mdMode) { if (editable && !mdMode) BlockEditor(st.text, if (st.text.isBlank()) 0 else -1, scope) else null }
     blockEd?.onImage = attach::addReceived
+    // The keyboard's format keys go through the same lambda as the format bar's Bold, Italic and Strikethrough.
+    blockEd?.onInline = { m -> value = value.apply(MarkdownEdit.toggleInline(value.edit(), m)); vm.editor.edit(value.text) }
     androidx.activity.compose.BackHandler(enabled = blockEd?.xsel != null) { blockEd?.clearSel() }
     if (blockEd != null) {
         // The editor is the truth while it is open; the rest of the screen reads the note's text and caret from `value`, which mirrors it.

@@ -19,6 +19,10 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -134,10 +138,19 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
     // One tap, a new note in the notebook you are in; it opens at once.
     // On the Notes tree it files into the open notebook you last tapped, else the top level.
     fun newNote() = ops.newNote(Routes.folderId(top) ?: if (top == Routes.NOTES) container.ui.treeNewTarget else null) { set(stack.openNote(it)) }
+    // A hardware keyboard: Ctrl+N makes a note, Ctrl+K opens Search, the place the header's search icon goes to.
+    fun appKey(ev: androidx.compose.ui.input.key.KeyEvent): Boolean {
+        if (ev.type != KeyEventType.KeyDown || !ev.isCtrlPressed) return false
+        return when (ev.utf16CodePoint.toInt().toChar().lowercaseChar()) {
+            'n' -> { newNote(); true }
+            'k' -> { set(stack.push(Routes.SEARCH)); true }
+            else -> false
+        }
+    }
     val syncState by container.sync.state.collectAsState()
     val sync = remember(syncState) { SyncUi(com.erisdor.gnotes.data.SyncLine.text(syncState)) { scope.launch { runCatching { container.tree.refresh() } } } }
     CompositionLocalProvider(LocalNavigator provides nav, LocalToast provides toaster, LocalOps provides ops, LocalToastShowing provides toastShowing, LocalSync provides sync) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        BoxWithConstraints(Modifier.fillMaxSize().onPreviewKeyEvent { ev -> appKey(ev) }) {
             val wide = maxWidth >= 840.dp
             // The bar stays for a place and the lists under it; a note, Settings and Search are full screens of their own.
             val showBar = Routes.tabOf(top) != null && !imeUp
