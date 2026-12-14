@@ -46,6 +46,20 @@
     ["number", "numbers", "Numbered list"],
   ];
 
+  // The keys behind the buttons that have one, shown in the titles; macOS says ⌘ for Ctrl.
+  const mod = navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl";
+  const markKeys: Record<Inline, string | undefined> = {
+    bold: `${mod}+B`,
+    italic: `${mod}+I`,
+    strike: `${mod}+Shift+X`,
+    code: undefined,
+  };
+  const listKeys: Partial<Record<Block, string>> = {
+    check: `${mod}+Shift+L`,
+    bullet: `${mod}+Shift+8`,
+    number: `${mod}+Shift+7`,
+  };
+
   // Keep focus in the editor so the phone keyboard stays up.
   const keep = (e: Event) => e.preventDefault();
   /** Phone only: text styles, quote and code sit behind an "Aa" button, like Apple Notes. */
@@ -79,8 +93,8 @@
     <Icon name="textformat" />
   </button>
 
-  <button class="flat icon main history" title="Undo" aria-label="Undo" disabled={!history.undo} onclick={onundo}><Icon name="undo" /></button>
-  <button class="flat icon main history" title="Redo" aria-label="Redo" disabled={!history.redo} onclick={onredo}><Icon name="redo" /></button>
+  <button class="flat icon main history" title={`Undo (${mod}+Z)`} aria-label="Undo" disabled={!history.undo} onclick={onundo}><Icon name="undo" /></button>
+  <button class="flat icon main history" title={`Redo (${mod}+Shift+Z)`} aria-label="Redo" disabled={!history.redo} onclick={onredo}><Icon name="redo" /></button>
   <span class="sep"></span>
 
   {#each styles as [b, label] (b)}
@@ -89,7 +103,7 @@
   <span class="sep"></span>
 
   {#each marks as [m, icon, label] (m)}
-    <button class="flat icon extra mark-{m}" class:active={inline.has(m)} title={label} aria-label={label} aria-pressed={inline.has(m)} onclick={() => toggleInline(view, m)}>
+    <button class="flat icon extra mark-{m}" class:active={inline.has(m)} title={markKeys[m] ? `${label} (${markKeys[m]})` : label} aria-label={label} aria-pressed={inline.has(m)} onclick={() => toggleInline(view, m)}>
       <Icon name={icon} />
     </button>
   {/each}
@@ -99,7 +113,7 @@
   <span class="sep"></span>
 
   {#each lists as [b, icon, label] (b)}
-    <button class="flat icon list" class:main={b !== "number"} class:extra={b === "number"} class:active={block === b} title={label} aria-label={label} aria-pressed={block === b} onclick={() => setBlock(view, b)}>
+    <button class="flat icon list" class:main={b !== "number"} class:extra={b === "number"} class:active={block === b} title={listKeys[b] ? `${label} (${listKeys[b]})` : label} aria-label={label} aria-pressed={block === b} onclick={() => setBlock(view, b)}>
       <Icon name={icon} />
     </button>
   {/each}

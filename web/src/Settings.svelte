@@ -4,6 +4,7 @@
   import Icon from "./lib/Icon.svelte";
   import Menu from "./lib/Menu.svelte";
   import ServiceForm from "./ServiceForm.svelte";
+  import Shortcuts from "./lib/Shortcuts.svelte";
   import TypeEditor from "./TypeEditor.svelte";
   import { myTypes, propSummary, refreshTypes, typeIcon } from "./lib/types.svelte";
   import type { NoteType } from "./lib/api";
@@ -22,6 +23,8 @@
   let compact = $state(false);
 
   let changingPassword = $state(false);
+  /** The Keyboard Shortcuts list, opened from the API Keys group or Ctrl+?. */
+  let shortcuts = $state(false);
   let current = $state("");
   let next = $state("");
   let confirmNext = $state("");
@@ -438,6 +441,10 @@
             <Icon name="plus" /> New API Key
           </button>
         </li>
+        <li>
+          <span class="label">Keyboard Shortcuts<span class="dim sub">The keys for notes, editing and paragraphs</span></span>
+          <button onclick={() => (shortcuts = true)}>View</button>
+        </li>
       </ul>
       <p class="dim group-note">
         An Add only key can make notes and add lines to the end of a note. It can never change or delete what is already there, move a note, or empty the trash.
@@ -607,6 +614,10 @@
     </div>
   </div>
 </div>
+
+{#if shortcuts}
+  <Shortcuts onclose={() => (shortcuts = false)} />
+{/if}
 
 {#if changingPassword}
   <Dialog title="Change Password" onclose={() => (changingPassword = false)}>

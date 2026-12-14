@@ -6,8 +6,9 @@
   import Icon from "./lib/Icon.svelte";
   import Overlays from "./lib/Overlays.svelte";
   import QuickOpen from "./lib/QuickOpen.svelte";
+  import Shortcuts from "./lib/Shortcuts.svelte";
   import StatusPage from "./lib/StatusPage.svelte";
-  import { addableView, app, composeNote, goBack, importable, importNotes, parentView, readHash, setUser, startSession, twoPane, viewTitle } from "./lib/store.svelte";
+  import { addableView, app, composeNote, goBack, importable, importNotes, openSettings, parentView, readHash, setUser, startSession, twoPane, viewTitle } from "./lib/store.svelte";
   import { sync } from "./lib/sync";
   import { fadeIn, media, page, standalone } from "./lib/ui.svelte";
   import Ask from "./Ask.svelte";
@@ -15,6 +16,8 @@
   import Join from "./Join.svelte";
   import Login from "./Login.svelte";
   import Settings from "./Settings.svelte";
+  import NewNotebookDialog from "./NewNotebookDialog.svelte";
+  import NewTaskDialog from "./NewTaskDialog.svelte";
   import NoteList from "./NoteList.svelte";
   import ViewPane from "./View.svelte";
   import Sidebar from "./Sidebar.svelte";
@@ -26,13 +29,41 @@
   type Pane = "sidebar" | "list" | "editor";
   const order: Pane[] = ["sidebar", "list", "editor"];
 
-  // Ctrl+K (Cmd+K on macOS) opens the quick-open palette, wherever you are in the app.
+  // The global shortcuts, the same list as the Linux app's (gtk/src/ui/window.rs); Shortcuts.svelte
+  // shows it. Ctrl+K (Cmd+K on macOS) opens the quick-open palette, wherever you are in the app.
   let quickOpen = $state(false);
+  let shortcuts = $state(false);
+  let newTask = $state(false);
+  let newNotebook = $state(false);
   function quickOpenKey(e: KeyboardEvent) {
-    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "k") return;
-    if (!app.user || app.settings) return;
-    e.preventDefault();
-    quickOpen = true;
+    if (!app.user) return;
+    // macOS says meta where the others say Ctrl.
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    // Typing in a field is left alone unless a modifier is held.
+    const t = e.target;
+    if (!mod && !e.altKey && t instanceof HTMLElement && ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
+    if (mod && !e.shiftKey && !e.altKey && (key === "k" || key === "f")) {
+      if (app.settings) return;
+      e.preventDefault();
+      quickOpen = true;
+    } else if (key === "n" && mod && !e.altKey && e.shiftKey) {
+      e.preventDefault();
+      newNotebook = true;
+    } else if (key === "n" && (mod || e.altKey) && !e.shiftKey) {
+      // A browser tab keeps Ctrl+N for itself, so Alt+N is the one that works there.
+      e.preventDefault();
+      void composeNote();
+    } else if (key === "t" && (mod || e.altKey) && !e.shiftKey) {
+      e.preventDefault();
+      newTask = true;
+    } else if (key === "," && mod && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      openSettings();
+    } else if ((key === "/" || key === "?") && mod && !e.altKey) {
+      e.preventDefault();
+      shortcuts = true;
+    }
   }
 
   let checked = $state(false);
@@ -344,6 +375,18 @@
 
 {#if quickOpen}
   <QuickOpen onclose={() => (quickOpen = false)} />
+{/if}
+
+{#if shortcuts}
+  <Shortcuts onclose={() => (shortcuts = false)} />
+{/if}
+
+{#if newTask}
+  <NewTaskDialog onclose={() => (newTask = false)} />
+{/if}
+
+{#if newNotebook}
+  <NewNotebookDialog parent={null} onclose={() => (newNotebook = false)} />
 {/if}
 
 <style>
