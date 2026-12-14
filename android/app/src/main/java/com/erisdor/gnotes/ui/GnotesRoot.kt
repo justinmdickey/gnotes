@@ -150,17 +150,19 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
     // On the Notes tree it files into the open notebook you last tapped, else the top level.
     fun newNote() = ops.newNote(Routes.folderId(top) ?: if (top == Routes.NOTES) container.ui.treeNewTarget else null) { set(stack.openNote(it)) }
     // A hardware keyboard: Ctrl+N makes a note, Ctrl+K opens Search, the place the header's search icon goes to.
+    val findHook = remember { FindHook() }
     fun appKey(ev: androidx.compose.ui.input.key.KeyEvent): Boolean {
         if (ev.type != KeyEventType.KeyDown || !ev.isCtrlPressed) return false
         return when (ev.key) {
             Key.N -> { newNote(); true }
             Key.K -> { set(stack.push(Routes.SEARCH)); true }
+            Key.F -> findHook.onFind?.let { it(); true } ?: false
             else -> false
         }
     }
     val syncState by container.sync.state.collectAsState()
     val sync = remember(syncState) { SyncUi(com.erisdor.gnotes.data.SyncLine.text(syncState)) { scope.launch { runCatching { container.tree.refresh() } } } }
-    CompositionLocalProvider(LocalNavigator provides nav, LocalToast provides toaster, LocalOps provides ops, LocalToastShowing provides toastShowing, LocalSync provides sync) {
+    CompositionLocalProvider(LocalNavigator provides nav, LocalToast provides toaster, LocalOps provides ops, LocalToastShowing provides toastShowing, LocalFindHook provides findHook, LocalSync provides sync) {
         // Key events only reach a focused node: the root takes focus so Ctrl+N and Ctrl+K work before anything has been tapped.
         val rootFocus = remember { androidx.compose.ui.focus.FocusRequester() }
         LaunchedEffect(Unit) { runCatching { rootFocus.requestFocus() } }
@@ -331,6 +333,9 @@ private suspend fun readShared(context: android.content.Context, address: String
 }
 
 /** True while a toast is up; floating + buttons rise out of its way instead of sitting under it. */
+/** The open note screen's "find in note" action, so Ctrl+F reaches it from the app root before any line has focus (#101). */
+class FindHook { var onFind: (() -> Unit)? = null }
+val LocalFindHook = compositionLocalOf { FindHook() }
 val LocalToastShowing = compositionLocalOf<State<Boolean>> { mutableStateOf(false) }
 
 /** Lifts a floating button above the toast (about its height) and drops it back when the toast goes. */

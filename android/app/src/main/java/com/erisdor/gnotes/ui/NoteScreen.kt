@@ -162,6 +162,12 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
     var findAt by remember { mutableStateOf(0) }
     val findFocus = remember { FocusRequester() }
     blockEd?.onFind = { finding = true }
+    val findHook = LocalFindHook.current
+    DisposableEffect(blockEd) {
+        val open: (() -> Unit)? = if (blockEd != null) ({ finding = true }) else null
+        findHook.onFind = open
+        onDispose { if (findHook.onFind === open) findHook.onFind = null }
+    }
     androidx.activity.compose.BackHandler(enabled = blockEd?.xsel != null) { blockEd?.clearSel() }
     androidx.activity.compose.BackHandler(enabled = finding) { finding = false; findQuery = ""; matches = emptyList(); blockEd?.endFind() }
     if (blockEd != null) {
@@ -267,7 +273,7 @@ fun NoteScreen(vm: NoteViewModel, onBack: () -> Unit, onTrashed: () -> Unit, sho
                             item("link", "Linked from…") { sheet = "links" }
                             if (st.canEdit && summary != null && (summary.hideTasks || com.erisdor.gnotes.data.TasksLogic.hasChecklist(st.text)))
                                 item("checklist", if (summary.hideTasks) "Show in Tasks" else "Hide from Tasks") { ops.hideTasks(summary, !summary.hideTasks) }
-                            if (st.canEdit && com.erisdor.gnotes.data.TasksLogic.clearDone(st.text).second > 0) item("check", "Clear done") {
+                            if (st.canEdit && com.erisdor.gnotes.data.TasksLogic.hasDone(st.text)) item("check", "Clear done") {
                                 val (text, n) = com.erisdor.gnotes.data.TasksLogic.clearDone(st.text)
                                 val before = st.text
                                 vm.editor.replace(text)

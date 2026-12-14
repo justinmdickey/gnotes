@@ -104,7 +104,7 @@ class TasksLogicTest {
 
     // ---- The note menu's checklist state: `any` = a task line exists, `done` = one is ticked (#99).
 
-    private fun checklistState(text: String) = TasksLogic.hasChecklist(text) to (TasksLogic.clearDone(text).second > 0)
+    private fun checklistState(text: String) = TasksLogic.hasChecklist(text) to TasksLogic.hasDone(text)
 
     @Test fun taskStateShortNote() {
         assertEquals(true to true, checklistState("Title\n- [ ] a\n- [x] b"))
@@ -145,9 +145,13 @@ class TasksLogicTest {
         assertEquals(1, TasksLogic.clearDone(text).second)
     }
 
-    // The web reads the whole text, so a task typed on the first line counts there but not here (a known parity gap, #99).
-    @Test fun titleLineIsNotATask() {
-        assertEquals(false to false, checklistState("- [x] on the first line"))
+    // The web reads the whole text, so a task typed on the first line counts for the menu state here too (#101).
+    @Test fun titleLineCountsForMenuState() {
+        assertEquals(true to true, checklistState("- [x] on the first line"))
+        assertEquals(true to false, checklistState("- [ ] on the first line"))
+        // Clearing still starts below the title, as on the web and GTK.
+        assertEquals("- [x] title\nrest" to 0, TasksLogic.clearDone("- [x] title\nrest"))
+        assertEquals("- [x] title" to 1, TasksLogic.clearDone("- [x] title\n- [x] b"))
     }
 
     @Test fun quickDuePicks() {

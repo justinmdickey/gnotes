@@ -17,7 +17,10 @@ object TasksLogic {
     private val ANY_ITEM = Regex("^\\s*[-*+]\\s+\\[[ xX]]")
 
     /** True when a note has any checklist line outside a code fence (the web shows "Hide from Tasks" only then). */
-    fun hasChecklist(text: String): Boolean = scan(text) { ANY_ITEM.containsMatchIn(it) }.isNotEmpty()
+    fun hasChecklist(text: String): Boolean = scan(text, 0) { ANY_ITEM.containsMatchIn(it) }.isNotEmpty()
+
+    /** True when a ticked item exists anywhere, the title line included, as the web decides whether the menu offers "Clear Done". */
+    fun hasDone(text: String): Boolean = scan(text, 0) { TICKED.containsMatchIn(it) }.isNotEmpty()
 
     /** Takes out every ticked item below the title line, leaving code fences alone; returns the new text and how many went. */
     fun clearDone(text: String): Pair<String, Int> {
@@ -27,11 +30,11 @@ object TasksLogic {
         return kept.joinToString("\n") to gone.size
     }
 
-    private fun scan(text: String, match: (String) -> Boolean): List<Int> {
+    private fun scan(text: String, first: Int = 1, match: (String) -> Boolean): List<Int> {
         var fence: String? = null
         val out = ArrayList<Int>()
         text.split("\n").forEachIndexed { i, line ->
-            if (i == 0) return@forEachIndexed
+            if (i < first) return@forEachIndexed
             val mark = FENCE.find(line)?.groupValues?.get(1)
             if (mark != null) fence = if (fence != null) null else mark
             else if (fence == null && match(line)) out += i

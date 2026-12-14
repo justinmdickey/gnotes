@@ -577,6 +577,13 @@ mod tests {
     }
 
     #[test]
+    fn task_state_counts_the_title_line() {
+        // The web reads the whole text, so a task on the first line counts (#101).
+        assert_eq!(checklist_state("- [x] on the first line"), (true, true));
+        assert_eq!(checklist_state("- [ ] on the first line"), (true, false));
+    }
+
+    #[test]
     fn task_state_long_note_matches_short() {
         // Long notes throttle how often the menu re-reads the state, never what it computes.
         let long = || {
