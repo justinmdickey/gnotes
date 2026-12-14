@@ -247,6 +247,18 @@
     e.preventDefault();
   }
 
+  // The tab title follows what's open: the note's title, or the view you're in.
+  $effect(() => {
+    if (!app.user) {
+      document.title = "Gnotes";
+      return;
+    }
+    const id = app.noteId;
+    const note = id ? app.tree.notes.find((n) => n.id === id) : null;
+    const part = id ? (note && note.title ? note.title : "New Note") : viewTitle(app.view, app.tree);
+    document.title = `${part} · Gnotes`;
+  });
+
   onMount(() => {
     api
       .me()

@@ -2,7 +2,7 @@
   import Dialog from "./Dialog.svelte";
   import Icon from "./Icon.svelte";
   import { dismiss, doneReminder, enablePush, openReminder, push, reminderLine, reminders, snoozeReminder } from "./reminders.svelte";
-  import { dismissToast, media, rise, ui } from "./ui.svelte";
+  import { dismissToast, holdToast, media, releaseToast, rise, ui } from "./ui.svelte";
 
   /** The reminder showing: the oldest that came in while the app was open. */
   const alert = $derived(reminders.alerts[0]);
@@ -47,7 +47,8 @@
 <!-- App-wide toasts and confirmations. -->
 <div class="toasts" class:phone={media.phone} aria-live="polite">
   {#each ui.toasts as t (t.id)}
-    <div class="toast" transition:rise>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="toast" transition:rise onpointerenter={holdToast} onpointerleave={releaseToast} onfocusin={holdToast} onfocusout={releaseToast}>
       <span>{t.text}</span>
       {#if t.action}
         <button class="flat action" onclick={() => (dismissToast(t.id), t.action!.run())}>{t.action.label}</button>

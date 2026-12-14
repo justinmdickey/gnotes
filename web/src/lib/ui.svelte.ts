@@ -62,14 +62,33 @@ export const ui = $state({ toasts: [] as Toast[], confirm: null as Confirm | nul
 let nextToast = 1;
 
 /** An AdwToast: a short message at the bottom, optionally with one action like Undo. */
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+let toastId = 0;
+
 export function toast(text: string, action?: Toast["action"], timeout = action ? 5000 : 2600) {
   const id = nextToast++;
+  toastId = id;
+  clearTimeout(toastTimer);
   // One at a time, like libadwaita: a new toast replaces the old one.
   ui.toasts = [{ id, text, action }];
-  setTimeout(() => dismissToast(id), timeout);
+  toastTimer = setTimeout(() => dismissToast(id), timeout);
+}
+
+/** Holds a toast under the pointer or focus, so an Undo doesn't vanish while it's being read. */
+export function holdToast() {
+  clearTimeout(toastTimer);
+}
+
+/** Lets go of a held toast: it leaves 1500 ms later. */
+export function releaseToast() {
+  if (!ui.toasts.length) return;
+  const id = toastId;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => dismissToast(id), 1500);
 }
 
 export function dismissToast(id: number) {
+  clearTimeout(toastTimer);
   ui.toasts = ui.toasts.filter((t) => t.id !== id);
 }
 
