@@ -14,7 +14,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -164,7 +171,9 @@ private fun SignedInHost(container: AppContainer, displayName: String, baseUrl: 
                 containerColor = MaterialTheme.colorScheme.background,
                 contentWindowInsets = WindowInsets(0),
                 snackbarHost = { SnackbarHost(snackbar) },
-                bottomBar = { if (!wide && showBar) TabBar(tabs, activeTab, onTab = { set(stack.switchTo(it)) }, onNew = { newNote() }) },
+                bottomBar = { AnimatedVisibility(visible = !wide && showBar, enter = slideInVertically(tween(GnotesTokens.Motion.fastMs, easing = GnotesTokens.Motion.easeOut)) { it } + fadeIn(tween(GnotesTokens.Motion.fastMs)), exit = if (imeUp) ExitTransition.None else slideOutVertically(tween(GnotesTokens.Motion.fastMs, easing = GnotesTokens.Motion.easeOut)) { it } + fadeOut(tween(GnotesTokens.Motion.fastMs))) {
+                    TabBar(tabs, activeTab, onTab = { set(stack.switchTo(it)) }, onNew = { newNote() })
+                } },
             ) { pad ->
                 Row(Modifier.padding(pad).fillMaxSize()) {
                     // A view takes the whole width (a table needs it); a note opened from it replaces it, and Back returns.
@@ -322,6 +331,6 @@ val LocalToastShowing = compositionLocalOf<State<Boolean>> { mutableStateOf(fals
 /** Lifts a floating button above the toast (about its height) and drops it back when the toast goes. */
 @Composable
 fun Modifier.liftForToast(): Modifier {
-    val lift by animateDpAsState(if (LocalToastShowing.current.value) 64.dp else 0.dp, label = "toast lift")
+    val lift by animateDpAsState(if (LocalToastShowing.current.value) 64.dp else 0.dp, animationSpec = tween(GnotesTokens.Motion.fastMs, easing = GnotesTokens.Motion.easeOut), label = "toast lift")
     return this.offset(y = -lift)
 }

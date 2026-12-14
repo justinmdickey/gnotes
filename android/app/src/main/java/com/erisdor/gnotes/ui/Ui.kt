@@ -2,7 +2,10 @@ package com.erisdor.gnotes.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -67,7 +70,7 @@ fun SyncLine() {
     val sync = LocalSync.current
     var last by remember { mutableStateOf("") }
     if (sync.text != null) last = sync.text
-    AnimatedVisibility(sync.text != null, enter = expandVertically(), exit = shrinkVertically()) {
+    AnimatedVisibility(sync.text != null, enter = expandVertically(tween(GnotesTokens.Motion.fastMs, easing = GnotesTokens.Motion.easeOut)) + fadeIn(tween(GnotesTokens.Motion.fastMs)), exit = shrinkVertically(tween(GnotesTokens.Motion.fastMs, easing = GnotesTokens.Motion.easeOut)) + fadeOut(tween(GnotesTokens.Motion.fastMs))) {
         Row(
             Modifier.fillMaxWidth().background(Gnotes.colors.raised).clickable(onClick = sync.retry).height(24.dp).padding(horizontal = 16.dp)
                 .semantics { liveRegion = androidx.compose.ui.semantics.LiveRegionMode.Polite; contentDescription = last },
