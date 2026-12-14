@@ -1,8 +1,10 @@
 // Formatting commands for the toolbar and shortcuts. They edit the Markdown directly.
+import { completionStatus } from "@codemirror/autocomplete";
 import { syntaxTree } from "@codemirror/language";
 import { EditorSelection, Prec, type EditorState } from "@codemirror/state";
 import { keymap, type EditorView } from "@codemirror/view";
 import { EMBED } from "./attachments";
+import { indentLine } from "./indent";
 
 export type Block = "title" | "heading" | "subheading" | "body" | "check" | "bullet" | "number" | "quote";
 export type Inline = "bold" | "italic" | "strike" | "code";
@@ -96,6 +98,32 @@ export function toggleInline(view: EditorView, kind: Inline): boolean {
   return true;
 }
 
+/**
+ * Indents or outdents every list line the selection touches, one level at a time, in a single
+ * undo step. Does nothing when no touched line is a list line, so Tab keeps its normal focus
+ * behaviour outside lists; the slash menu's own Tab binding wins while its popup is open.
+ */
+export function indentList(view: EditorView, dir: 1 | -1): boolean {
+  const { state } = view;
+  const lines = new Map<number, { from: number; text: string }>();
+  for (const r of state.selection.ranges) {
+    for (let l = state.doc.lineAt(r.from).number; l <= state.doc.lineAt(r.to).number; l++) {
+      const line = state.doc.line(l);
+      lines.set(l, { from: line.from, text: line.text });
+    }
+  }
+  const changes = [...lines.values()].flatMap(({ from, text }) => {
+    const next = indentLine(text, dir);
+    return next === null ? [] : [{ from, to: from + text.length, insert: next }];
+  });
+  if (!changes.length) return false;
+  const changeSet = state.changes(changes);
+  const selection = state.selection.map(changeSet);
+  view.dispatch(state.update({ changes: changeSet, selection, scrollIntoView: true, userEvent: "input.indent" }));
+  view.focus();
+  return true;
+}
+
 /** What the toolbar should show as active at the main cursor. */
 export function activeFormats(state: EditorState): { block: Block; inline: Set<Inline> } {
   const head = state.selection.main.head;
@@ -122,6 +150,9 @@ export const formatKeymap = [
   { key: "Mod-Shift-l", run: (v: EditorView) => setBlock(v, "check") },
   { key: "Mod-Shift-7", run: (v: EditorView) => setBlock(v, "number") },
   { key: "Mod-Shift-8", run: (v: EditorView) => setBlock(v, "bullet") },
+  // While the slash menu is open, its own bindings take Tab and Shift+Tab.
+  { key: "Tab", run: (v: EditorView) => completionStatus(v.state) === null && indentList(v, 1) },
+  { key: "Shift-Tab", run: (v: EditorView) => completionStatus(v.state) === null && indentList(v, -1) },
 ];
 
 /** The hidden block marker that starts line `n`, or 0 in code and on photo lines, where text is literal. */
