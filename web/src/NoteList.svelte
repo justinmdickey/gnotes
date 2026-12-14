@@ -12,6 +12,7 @@
   import { media, scrollEdge } from "./lib/ui.svelte";
   import { myTypes } from "./lib/types.svelte";
   import { viewsState } from "./lib/views.svelte";
+  import { rowWhen } from "./lib/when";
   import FolderList from "./FolderList.svelte";
   import MoveDialog from "./MoveDialog.svelte";
   import NewNotebookDialog from "./NewNotebookDialog.svelte";
@@ -253,12 +254,6 @@
     renaming = false;
   }
 
-  function when(ms: number) {
-    const d = new Date(ms);
-    const today = new Date().toDateString() === d.toDateString();
-    return today ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString();
-  }
-
   const reveal = (node: Element) => slide(node, { duration: media.reduced ? 0 : 200, easing: cubicOut });
 </script>
 
@@ -395,7 +390,7 @@
           {#if note.shared}<span class="shared-badge" title="Shared"><Icon name="person" size={16} /></span>{/if}
         </span>
         <span class="meta">
-          <span class="time">{when(note.updated_at)}</span>
+          <span class="time">{rowWhen(note.updated_at)}</span>
           {#if hits.get(note.id)?.snippet.some((p) => p.hit)}
             <!-- Where the words matched, which may be far down the note. -->
             <span class="dim snippet">{#if hits.get(note.id)!.file}<span class="file-from" title="From an attached file"><Icon name="file" size={12} />{hits.get(note.id)!.file}</span>{/if}{#each hits.get(note.id)!.snippet as part, i (i)}{#if part.hit}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}</span>

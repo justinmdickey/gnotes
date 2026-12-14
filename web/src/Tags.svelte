@@ -7,6 +7,7 @@
   import StatusPage from "./lib/StatusPage.svelte";
   import { app, goBack, navigate, openNote, pathOf } from "./lib/store.svelte";
   import { media, scrollEdge } from "./lib/ui.svelte";
+  import { rowWhen } from "./lib/when";
 
   /** The tag whose notes show, or null for the Tags page itself. */
   const tag = $derived(app.view.kind === "tag" ? app.view.tag : null);
@@ -42,12 +43,6 @@
       }
     });
   });
-
-  function when(ms: number) {
-    const d = new Date(ms);
-    const today = new Date().toDateString() === d.toDateString();
-    return today ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString();
-  }
 
   const reveal = (node: Element) => slide(node, { duration: media.reduced ? 0 : 200, easing: cubicOut });
 </script>
@@ -94,7 +89,7 @@
               <button class="flat note" onclick={() => openNote(n.id)}>
                 <span class="note-title"><span class="t">{n.title || "New Note"}</span></span>
                 <span class="meta">
-                  <span class="time">{when(n.updated_at)}</span>
+                  <span class="time">{rowWhen(n.updated_at)}</span>
                   {#if pathOf(n.notebook_id).length}
                     <span class="where dim"><Icon name="folder" size={12} /><span>{pathOf(n.notebook_id).join(" › ")}</span></span>
                   {/if}
