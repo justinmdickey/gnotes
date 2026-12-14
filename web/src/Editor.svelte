@@ -3,6 +3,7 @@
   import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
   import { EditorView, keymap } from "@codemirror/view";
   import { defaultKeymap } from "@codemirror/commands";
+  import { closeSearchPanel, findNext, findPrevious, openSearchPanel, search } from "@codemirror/search";
   import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
   import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
   import { tags } from "@lezer/highlight";
@@ -661,6 +662,15 @@
           EditorView.lineWrapping,
           steps.keymap,
           deleteKeymap,
+          // Ctrl+F finds in the note; only these bindings of the search panel's, the rest (select
+          // all matches, go to line, select next occurrence) stay unbound. Read-only notes find too.
+          search({ top: true }),
+          keymap.of([
+            { key: "Mod-f", run: openSearchPanel },
+            { key: "F3", run: findNext, shift: findPrevious },
+            { key: "Mod-g", run: findNext, shift: findPrevious },
+            { key: "Escape", run: closeSearchPanel },
+          ]),
           keymap.of([...formatKeymap, ...defaultKeymap]),
           // While typing, the text moves up a line at a time to keep this much room below the
           // cursor, so the line being written never touches the format bar or keyboard.
@@ -2155,6 +2165,61 @@
 
   .page :global(.cm-editor.cm-focused) {
     outline: none;
+  }
+
+  /* The find bar (Ctrl+F), styled as an app panel: find only, no replace row or checkboxes. */
+  .page :global(.cm-panels) {
+    background: var(--headerbar-bg);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .page :global(.cm-search) {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 12px;
+    font-size: var(--text-sm);
+  }
+
+  .page :global(.cm-search .cm-textfield) {
+    padding: 4px 10px;
+    border-radius: var(--radius);
+    background: var(--entry-bg);
+    color: var(--fg);
+    border: none;
+    outline: none;
+  }
+
+  .page :global(.cm-search .cm-textfield:focus) {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-bg) 60%, transparent);
+  }
+
+  .page :global(.cm-search .cm-button) {
+    padding: 4px 10px;
+    border: none;
+    border-radius: var(--radius);
+    background: var(--button-bg);
+    color: var(--fg);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .page :global(.cm-search .cm-button:active) {
+    background: var(--active);
+  }
+
+  .page :global(.cm-search label),
+  .page :global(.cm-search br) {
+    display: none;
+  }
+
+  .page :global(.cm-searchMatch) {
+    background: var(--highlight-bg);
+    color: var(--highlight-fg);
+  }
+
+  .page :global(.cm-searchMatch-selected) {
+    outline: 2px solid var(--accent);
   }
 
   .page :global(.cm-scroller) {
