@@ -16,7 +16,7 @@
   import { linkPaste } from "./lib/paste";
   import Icon from "./lib/Icon.svelte";
   import { codeBlocks } from "./lib/codeBlocks";
-  import { linkClicks, livePreview, setWikiNotes } from "./lib/livePreview";
+  import { linkClicks, livePreview, setWikiNotes, setWikiSelf } from "./lib/livePreview";
   import { slashMenu } from "./lib/slash";
   import { dragHandles, moveBoundary } from "./lib/dragHandles";
   import { undoCommands } from "./lib/undo";
@@ -137,10 +137,11 @@
       const t = n.title.trim().toLowerCase();
       if (t && !map.has(t)) map.set(t, n.id);
     }
-    view.dispatch({ effects: setWikiNotes.of(map) });
+    view.dispatch({ effects: [setWikiNotes.of(map), setWikiSelf.of(note?.id ?? null)] });
   }
   $effect(() => {
     void app.tree.notes;
+    void note?.id;
     untrack(pushWikiNotes);
   });
   const ephemeral = new EphemeralStore(30_000);

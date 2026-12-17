@@ -496,6 +496,17 @@ export const wikiNotesField = StateField.define<Map<string, string>>({
   },
 });
 
+/** The note being edited, so a [[link]] to its own title reads as missing. */
+export const setWikiSelf = StateEffect.define<string | null>();
+export const wikiSelfField = StateField.define<string | null>({
+  create: () => null,
+  update(value, tr) {
+    for (const e of tr.effects)
+      if (e.is(setWikiSelf)) value = e.value;
+    return value;
+  },
+});
+
 /** Line numbers touched by the selection. Their marks stay visible so they can be edited. */
 function activeLines(view: EditorView): Set<number> {
   const active = new Set<number>();
@@ -555,6 +566,7 @@ function build(view: EditorView): { decorations: DecorationSet; atomic: Decorati
   // Wiki links: [[Title]] or [[Title|alias]] point at the note with that title. The brackets
   // hide like other marks, except on the line being edited.
   const wiki = state.field(wikiNotesField);
+  const self = state.field(wikiSelfField);
   for (const { from, to } of view.visibleRanges) {
     for (let pos = from; pos <= to; ) {
       const line = state.doc.lineAt(pos);
@@ -567,7 +579,9 @@ function build(view: EditorView): { decorations: DecorationSet; atomic: Decorati
         const raw = m[1];
         const pipe = raw.indexOf("|");
         const target = (pipe >= 0 ? raw.slice(0, pipe) : raw).trim();
-        const id = wiki.get(target.toLowerCase()) ?? null;
+        // A self-link reads as missing, like one to a note the reader can't see.
+        const resolved = wiki.get(target.toLowerCase()) ?? null;
+        const id = resolved === self ? null : resolved;
         const spanFrom = line.from + m.index;
         const spanTo = spanFrom + m[0].length;
         decos.push(wikiMark(id).range(spanFrom, spanTo));
@@ -735,6 +749,7 @@ const livePreviewPlugin = ViewPlugin.fromClass(
 
 export const livePreview = [
   wikiNotesField,
+  wikiSelfField,
   livePreviewPlugin,
   // The cursor steps over bullets and checkboxes instead of into them.
   EditorView.atomicRanges.of((view) => view.plugin(livePreviewPlugin)?.atomic ?? Decoration.none),

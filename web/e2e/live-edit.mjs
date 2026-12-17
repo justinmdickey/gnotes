@@ -554,7 +554,7 @@ try {
   // Wiki links: [[Title]] links to the note with that title; a missing one reads as such.
   await alice.click(".pane.editor header button[aria-label='New Note']");
   await alice.waitForFunction(() => document.querySelector(".editor .headerbar .title strong")?.textContent === "New Note" && document.activeElement?.matches(".cm-content[contenteditable=true]"));
-  await alice.keyboard.type("# Recipes\nSee [[Groceries]] for the list.\nAlso a [[Nope]] that isn't a note.\nMore at [the cookbook](https://example.com/cook) or https://example.org/plain today.");
+  await alice.keyboard.type("# Recipes\nSee [[Groceries]] for the list.\nAlso a [[Nope]] that isn't a note.\nEven [[Recipes]], this very note, links nowhere.\nMore at [the cookbook](https://example.com/cook) or https://example.org/plain today.");
   await alice.evaluate(() => document.activeElement?.blur());
   await alice.waitForFunction(
     () =>
@@ -563,6 +563,18 @@ try {
     { timeout: 5000 },
   );
   check(true, "a [[link]] to a note renders as a link, and a missing one reads as such");
+  // A self-link reads as missing, like one to a note the reader can't see. Wait for the tree to
+  // pick up this note's own title first, so the link really resolves against it and not by absence.
+  await alice.waitForFunction(() => [...document.querySelectorAll(".pane.list .note")].some((b) => b.textContent.includes("Recipes")), { timeout: 5000 });
+  check(
+    await alice
+      .waitForFunction(
+        () => [...document.querySelectorAll(".cm-wikilink")].some((l) => l.textContent === "Recipes" && l.classList.contains("cm-wikilink-missing")),
+        { timeout: 5000 },
+      )
+      .then(() => true, () => false),
+    "a [[link]] to this very note reads as missing",
+  );
   if (process.env.SHOTS) await alice.screenshot({ path: join(process.env.SHOTS, "desktop-wikilink.png") });
   // Web links: [text](url) reads as its text, a bare address as itself, and a click opens a new tab.
   check(
