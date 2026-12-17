@@ -786,6 +786,7 @@ impl NoteHandler for Flush {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     fn nb(id: &str, name: &str, parent: Option<&str>, role: Role) -> TreeNotebook {
         TreeNotebook {
@@ -822,6 +823,99 @@ mod tests {
     fn titles_skip_heading_marks() {
         assert_eq!(title_and_preview("# Groceries\n\n- milk\n- eggs"), ("Groceries".into(), "- milk - eggs".into()));
         assert_eq!(title_and_preview(""), (String::new(), String::new()));
+    }
+
+    /// The background pass behind "every note available offline": a note whose editor never opened
+    /// still gets its snapshot on this computer. Against a real server, like tests/client.rs.
+    #[tokio::test]
+    async fn the_background_fetch_fills_the_cache_for_notes_never_opened() {
+        // A server with one note holding text, typed in over a sync client as the app would.
+        let dir = tempfile::tempdir().unwrap();
+        let config = gnotes_server::Config {
+            vision: None,
+            summary: None,
+            embed: None,
+            whisper: None,
+            data_dir: dir.path().to_path_buf(),
+            bind: "127.0.0.1:0".parse().unwrap(),
+            web_dir: dir.path().join("web"),
+            public_url: None,
+            extra_origins: vec![],
+            invite_url: None,
+        };
+        let state = gnotes_server::build(config).await.unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        tokio::spawn(gnotes_server::serve(state.clone(), listener));
+        gnotes_server::auth::create_user(&state.db, "ann", "Ann", "password123", false).await.unwrap();
+        let (api, me) = Api::login(&base, "ann", "password123").await.unwrap();
+        let note = api.create_note(None, None).await.unwrap();
+
+        let (sync, events) = SyncClient::start(api.clone());
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if let Event::Status(Status::Online) = events.recv().await.unwrap() {
+                    break;
+                }
+            }
+        })
+        .await
+        .unwrap();
+        sync.join(&note, None);
+        let mut doc = NoteDoc::new();
+        let data = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                match events.recv().await.unwrap() {
+                    Event::Update { data, .. } => break data,
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .unwrap();
+        doc.import(&data).unwrap();
+        doc.insert(0, "bought milk");
+        for u in doc.take_outbox() {
+            assert!(sync.send_update(&note, &u));
+        }
+        drop(sync);
+        // Wait until the server's tree shows the text, or the fetch could race it.
+        loop {
+            if api.tree().await.unwrap().notes[0].title == "bought milk" {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+
+        // The client's own cache goes to a temp folder for this test only.
+        let gdir = tempfile::tempdir().unwrap();
+        unsafe { std::env::set_var("GNOTES_GTK_DIR", gdir.path()) };
+        let session = Session { server: base, token: api.token, user: me, local: false };
+
+        // The Store lives on its own thread with a main context, like the app's. The result comes
+        // back over a oneshot, so this test's runtime keeps serving while the other thread runs.
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        std::thread::spawn(move || {
+            let context = glib::MainContext::default();
+            let _guard = context.acquire();
+            let store = Store::start(&session);
+            store.refresh_tree();
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while std::time::Instant::now() < deadline && store.cached_text(&note).is_none() {
+                context.iteration(false);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let out = match (store.cached_text(&note), store.cache.note(&note)) {
+                (Some(text), Some(file)) => format!("text={text};file={}", file.len() > 0),
+                (Some(text), None) => format!("text={text};file=false"),
+                (None, _) => "missing".to_owned(),
+            };
+            let _ = tx.send(out);
+        });
+        let out = rx.await.unwrap();
+        assert!(out != "missing", "the background fetch never filled the cache for a note never opened");
+        assert!(out.contains("text=bought milk"), "the cached copy must hold the server's text: {out}");
+        assert!(out.ends_with("file=true"), "the copy must be on disk: {out}");
     }
 }
 
