@@ -497,6 +497,13 @@ impl Room {
             return Err(RoomError::OutOfSync);
         }
         self.record(state, &mut st, conn, data, &user_id, None, &before).await;
+        // Tell the client that wrote it that the server now holds the edit: the header's "Saved"
+        // means on the server, not just stored on this device. Rejected updates never get here.
+        if let Some(client) = st.clients.get(&conn) {
+            let _ = client.tx.send(control(json!({
+                "t": "saved", "note": self.id, "version": STANDARD.encode(st.doc.oplog_vv().encode()),
+            })));
+        }
         Ok(())
     }
 

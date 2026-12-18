@@ -413,6 +413,59 @@ async fn sharing_controls_access() {
 }
 
 #[tokio::test]
+async fn saved_confirms_a_persisted_update_to_its_writer_only() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    let alice = user(&server, "alice").await;
+    let bob = user(&server, "bob").await;
+    let note = alice.post("/notes", json!({})).await["id"].as_str().unwrap().to_owned();
+    alice
+        .post("/shares", json!({ "resource_type": "note", "resource_id": note, "username": "bob", "role": "viewer" }))
+        .await;
+
+    // A viewer's update is refused: no "saved" comes for it. The next message after the error is
+    // the rejoin's answer, so a "saved" couldn't hide anywhere between.
+    let mut bob_ws = bob.ws().await;
+    let (_, server_vv, _) = bob_ws.join_and_sync(&note, None).await;
+    let mut bob_doc = LoroDoc::new();
+    bob_ws.send_frame(0x01, &note, &edit(&bob_doc, 0, "nope")).await;
+    assert_eq!(bob_ws.control("error").await["code"], "forbidden");
+    bob_ws.join(&note, Some(&server_vv)).await;
+    match bob_ws.next().await {
+        Msg::Control(v) => assert_eq!(v["t"], "joined", "a refused update earns no saved"),
+        Msg::Frame(..) => panic!("expected joined, not a frame"),
+    }
+
+    // An editor's update is persisted and confirmed to the one who sent it, with the version it landed at.
+    let mut alice_ws = alice.ws().await;
+    alice_ws.join_and_sync(&note, None).await;
+    let mut alice_doc = LoroDoc::new();
+    let data = edit(&alice_doc, 0, "milk\n");
+    alice_ws.send_frame(0x01, &note, &data).await;
+    let saved = alice_ws.control("saved").await;
+    assert_eq!(saved["note"], note);
+    let vv = VersionVector::decode(&STANDARD.decode(saved["version"].as_str().unwrap()).unwrap()).unwrap();
+    for (peer, counter) in alice_doc.oplog_vv().iter() {
+        assert!(vv.get(peer).is_some_and(|s| s >= counter), "the saved version covers the edit that was sent");
+    }
+
+    // Bob sees the edit but no "saved": it went to the writer only.
+    bob_ws.frame(0x01).await; // the rejoin's answer: the catch-up frame, empty at that point
+    let update = bob_ws.frame(0x01).await;
+    let mut bob_doc2 = LoroDoc::new();
+    bob_doc2.import(&update).unwrap();
+    assert!(bob_doc2.get_text("body").to_string().contains("milk"));
+    bob_ws.join(&note, Some(&vv)).await;
+    loop {
+        match bob_ws.next().await {
+            Msg::Control(v) if v["t"] == "joined" => break,
+            Msg::Control(v) => assert_ne!(v["t"], "saved", "seeing someone else's edit earns no saved"),
+            Msg::Frame(..) => panic!("expected joined before any frame"),
+        }
+    }
+}
+
+#[tokio::test]
 async fn live_sync_presence_and_persistence() {
     let dir = TempDir::new().unwrap();
     let server = start(&dir).await;
@@ -447,6 +500,9 @@ async fn live_sync_presence_and_persistence() {
     let seen = EphemeralStore::new(30_000);
     seen.apply(&bob_ws.frame(0x02).await).unwrap();
     assert_eq!(seen.get("1-cm-user").unwrap().into_string().unwrap().as_str(), "Alice");
+    // The delete must be stamped a strictly newer millisecond than the set, or the receiving
+    // store's last-write-wins keeps the set; this gap makes that sure.
+    tokio::time::sleep(Duration::from_millis(2)).await;
     alice_ws.send_json(json!({ "t": "leave", "note": note })).await;
     seen.apply(&bob_ws.frame(0x02).await).unwrap();
     assert!(seen.get("1-cm-user").is_none());
