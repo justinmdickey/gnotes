@@ -420,7 +420,9 @@ export async function startDemo({ ai = false } = {}) {
   mkdirSync(runtime, { mode: 0o700 });
   writeFileSync(
     join(runtime, "sway.conf"),
-    'output HEADLESS-1 resolution 1600x1000\nfor_window [app_id="com.erisdor.Gnotes"] floating enable\ndefault_border none\n',
+    // Float by title, not app_id: sway 1.12 here reports the window's app_id as "gnotes", not the
+    // GApplication's com.erisdor.Gnotes, so an app_id rule never matches and the window tiles full-size.
+    'output HEADLESS-1 resolution 1600x1000\nfor_window [title="Gnotes"] floating enable\ndefault_border none\n',
   );
   const swayEnv = { ...process.env, XDG_RUNTIME_DIR: runtime, WLR_BACKENDS: "headless", WLR_LIBINPUT_NO_DEVICES: "1", WLR_RENDERER: "pixman" };
   for (const v of ["WAYLAND_DISPLAY", "DISPLAY", "SWAYSOCK", "I3SOCK"]) delete swayEnv[v];
