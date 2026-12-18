@@ -3930,7 +3930,10 @@ impl Editor {
             return;
         }
         for t in self.timers.take() {
-            t.remove();
+            // A one-shot that already fired destroyed itself; removing it again would panic.
+            if glib::MainContext::default().find_source_by_id(&t).is_some() {
+                t.remove();
+            }
         }
         if let Some(t) = self.save_timer.take() {
             t.remove();
@@ -3970,7 +3973,10 @@ impl Editor {
         if blank {
             self.store.cache.forget(&self.id);
             self.store.forget_note(&self.id);
-            if !queued {
+            if queued {
+                // The create may still be in flight: discarding now could land before it.
+                self.store.mark_discard(&self.id);
+            } else {
                 let api = self.store.api.clone();
                 let id = self.id.clone();
                 glib::spawn_future_local(async move {
