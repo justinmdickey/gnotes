@@ -413,17 +413,25 @@ impl ViewPage {
     pub(super) fn new_in(self: &Rc<Self>, option: Option<String>) {
         let (Some(main), Some(q), Some(g)) = (self.main(), self.query.borrow().clone(), self.group_prop()) else { return };
         let notebook = self.home_notebook(&q, &main);
-        glib::spawn_future_local(async move {
-            let Some(id) = main.store.create_note(notebook) else { return };
+        let (main, store) = (main.clone(), main.store.clone());
+        // The patch waits until the server has the note; sent straight after create_note it could
+        // beat the background create and come back 404.
+        store.create_note_after(notebook, move |nid, made| {
+            if made.is_err() {
+                return;
+            }
             let mut props = serde_json::Map::new();
-            if let Some(o) = option {
+            if let Some(o) = option.as_ref() {
                 props.insert(g.id.clone(), json!(o));
             }
-            let (api, nid, tid) = (main.store.api.clone(), id.clone(), q.type_id.clone());
-            match bg(async move { api.patch_props(&nid, json!({ "type": tid, "properties": props })).await }).await {
-                Ok(_) => main.open_note(&id, true),
-                Err(e) => main.toast(&e.to_string()),
-            }
+            let (api, tid, id) = (main.store.api.clone(), q.type_id.clone(), nid.to_owned());
+            glib::spawn_future_local(async move {
+                let id2 = id.clone();
+                match bg(async move { api.patch_props(&id2, json!({ "type": tid, "properties": props })).await }).await {
+                    Ok(_) => main.open_note(&id, true),
+                    Err(e) => main.toast(&e.to_string()),
+                }
+            });
         });
     }
 

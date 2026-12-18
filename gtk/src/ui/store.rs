@@ -87,6 +87,8 @@ pub struct Store {
     pub on_reminder: RefCell<Option<Box<dyn Fn(crate::api::Reminder)>>>,
     /// A note made here that the server refused (window.rs: closes its editor if it's open).
     pub on_note_failed: RefCell<Option<Box<dyn Fn(&str)>>>,
+    /// Notes closed blank while their create was still in flight, discarded once it lands.
+    discards: RefCell<std::collections::HashSet<String>>,
     refreshing: Cell<bool>,
     refresh_again: Cell<bool>,
     /// The background pass that keeps the notes on this computer up to date, one at a time.
@@ -136,6 +138,7 @@ impl Store {
             on_signed_out: Default::default(),
             on_reminder: Default::default(),
             on_note_failed: Default::default(),
+            discards: Default::default(),
             refreshing: Cell::new(false),
             refresh_again: Cell::new(false),
             saving_all: Cell::new(false),
@@ -394,6 +397,12 @@ impl Store {
         self.fresh.borrow_mut().remove(id)
     }
 
+    /// A note closed blank while its create was in flight: discard it once the server has it.
+    /// Discarding straight away could land before the create, on another connection.
+    pub fn mark_discard(&self, id: &str) {
+        self.discards.borrow_mut().insert(id.to_owned());
+    }
+
     /// The type a note this client just made should start with, once.
     pub fn take_fresh_type(&self, id: &str) -> Option<String> {
         self.fresh_type.borrow_mut().remove(id)
@@ -582,6 +591,18 @@ impl Store {
     /// happens in the background, and the row goes away again if it fails. Until the server has the
     /// note it stays queued, so an editor opened now doesn't join a note that isn't there.
     pub fn create_note(self: &Rc<Self>, notebook_id: Option<String>) -> Option<String> {
+        self.create_note_after(notebook_id, |_, _| {})
+    }
+
+    /// Like `create_note`, and `after` runs once the server has the note (`Ok`) or refused it
+    /// (`Err`), so a caller can chain a follow-up call without racing the background create —
+    /// a request sent straight away can beat the create and come back 404. A note left queued
+    /// offline never reaches `after`; it is made on reconnect instead.
+    pub fn create_note_after(
+        self: &Rc<Self>,
+        notebook_id: Option<String>,
+        after: impl FnOnce(&str, crate::api::Result<()>) + 'static,
+    ) -> Option<String> {
         let id = uuid::Uuid::now_v7().to_string();
         self.fresh.borrow_mut().insert(id.clone());
         let default = notebook_id.as_deref().and_then(|nb| self.default_type_of(nb));
@@ -600,17 +621,31 @@ impl Store {
                 Ok(_) => {
                     // The server has it: the queue no longer holds it, and an open editor joins.
                     store.cache.unqueue(&nid);
-                    store.rejoin(&nid);
+                    if store.discards.borrow_mut().remove(&nid) {
+                        // Closed blank while the create was in flight: the note goes away again.
+                        let api = store.api.clone();
+                        let id = nid.clone();
+                        glib::spawn_future_local(async move {
+                            let _ = bg(async move { api.discard_note(&id).await }).await;
+                        });
+                    } else {
+                        store.rejoin(&nid);
+                    }
+                    after(&nid, Ok(()));
                 }
                 // Offline it stays queued and is made on reconnect, as back_online does.
-                Err(e) if e.is_offline() => {}
+                Err(e) if e.is_offline() => {
+                    store.discards.borrow_mut().remove(&nid);
+                }
                 Err(e) => {
                     store.cache.unqueue(&nid);
                     store.forget_note(&nid);
+                    store.discards.borrow_mut().remove(&nid);
                     if let Some(f) = &*store.on_note_failed.borrow() {
                         f(&nid);
                     }
                     store.toast(&e.to_string());
+                    after(&nid, Err(e));
                 }
             }
         });
