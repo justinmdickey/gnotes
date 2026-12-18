@@ -427,7 +427,7 @@ async fn saved_confirms_a_persisted_update_to_its_writer_only() {
     // the rejoin's answer, so a "saved" couldn't hide anywhere between.
     let mut bob_ws = bob.ws().await;
     let (_, server_vv, _) = bob_ws.join_and_sync(&note, None).await;
-    let mut bob_doc = LoroDoc::new();
+    let bob_doc = LoroDoc::new();
     bob_ws.send_frame(0x01, &note, &edit(&bob_doc, 0, "nope")).await;
     assert_eq!(bob_ws.control("error").await["code"], "forbidden");
     bob_ws.join(&note, Some(&server_vv)).await;
@@ -439,7 +439,7 @@ async fn saved_confirms_a_persisted_update_to_its_writer_only() {
     // An editor's update is persisted and confirmed to the one who sent it, with the version it landed at.
     let mut alice_ws = alice.ws().await;
     alice_ws.join_and_sync(&note, None).await;
-    let mut alice_doc = LoroDoc::new();
+    let alice_doc = LoroDoc::new();
     let data = edit(&alice_doc, 0, "milk\n");
     alice_ws.send_frame(0x01, &note, &data).await;
     let saved = alice_ws.control("saved").await;
@@ -452,7 +452,7 @@ async fn saved_confirms_a_persisted_update_to_its_writer_only() {
     // Bob sees the edit but no "saved": it went to the writer only.
     bob_ws.frame(0x01).await; // the rejoin's answer: the catch-up frame, empty at that point
     let update = bob_ws.frame(0x01).await;
-    let mut bob_doc2 = LoroDoc::new();
+    let bob_doc2 = LoroDoc::new();
     bob_doc2.import(&update).unwrap();
     assert!(bob_doc2.get_text("body").to_string().contains("milk"));
     bob_ws.join(&note, Some(&vv)).await;
@@ -461,6 +461,19 @@ async fn saved_confirms_a_persisted_update_to_its_writer_only() {
             Msg::Control(v) if v["t"] == "joined" => break,
             Msg::Control(v) => assert_ne!(v["t"], "saved", "seeing someone else's edit earns no saved"),
             Msg::Frame(..) => panic!("expected joined before any frame"),
+        }
+    }
+
+    // A write that fails earns no "saved": with note_updates gone, the insert errors and the
+    // update is still forwarded, but the confirmation must not come.
+    sqlx::query("DROP TABLE note_updates").execute(&server.state.db).await.unwrap();
+    alice_ws.send_frame(0x01, &note, &edit(&alice_doc, 5, "!")).await;
+    alice_ws.join(&note, Some(&alice_doc.oplog_vv())).await;
+    loop {
+        match alice_ws.next().await {
+            Msg::Control(v) if v["t"] == "joined" => break,
+            Msg::Control(v) => assert_ne!(v["t"], "saved", "a failed write earns no saved"),
+            Msg::Frame(..) => {}
         }
     }
 }
