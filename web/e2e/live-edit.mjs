@@ -448,6 +448,9 @@ try {
   await alice.keyboard.up("Control");
   await alice.keyboard.type(" and bread");
   await bob.waitForFunction(() => document.querySelector(".cm-content")?.innerText.includes("bread"), { timeout: 5000 });
+  // Online, the header's "Saved" only appears once the server confirms it holds the edit.
+  await alice.waitForFunction(() => [...document.querySelectorAll(".save-state")].some((e) => e.textContent.trim() === "Saved"), { timeout: 5000 });
+  check(true, "online, the note header's Saved waits for the server's confirmation");
   // Blur both so no line shows its raw Markdown, then compare what each person sees.
   for (const p of [alice, bob]) await p.evaluate(() => document.activeElement?.blur());
   const [a, b] = [await text(alice), await text(bob)];
