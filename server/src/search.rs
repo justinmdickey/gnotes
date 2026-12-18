@@ -122,23 +122,8 @@ pub async fn index(state: &AppState, note: &str, body: &str) -> sqlx::Result<()>
     let own = plain_text(body);
     let (title, own_rest) = own.split_once('\n').unwrap_or((&own, ""));
     let refs = att_refs(body);
-    // The text of the linked PDFs, appended after the note's own text, so FTS, embeddings and
-    // Ask read it with no changes of their own. Only the note's own attachments: a link copied
-    // from a note the reader can't see mustn't bring that note's PDF into their search.
-    let texts: Vec<(String, String)> = if refs.is_empty() {
-        vec![]
-    } else {
-        sqlx::query_as::<_, (String, String)>(
-            "SELECT a.filename, t.text FROM attachment_text t
-             JOIN attachments a ON a.id = t.attachment_id
-             WHERE a.id IN (SELECT value FROM json_each(?)) AND a.note_id = ? AND t.text != ''",
-        )
-        .bind(serde_json::to_string(&refs).unwrap_or_default())
-        .bind(note)
-        .fetch_all(&state.db)
-        .await?
-    };
-    let mut rest = own_rest.to_owned();
+    let mut texts = pdf_texts(state, &refs, note).await?;
+    let mut base = own_rest.to_owned();
     // The note's text properties (an author, a source), after its own words, so searching
     // "Powers" finds the book. Ids (a choice's option, a link's note) say nothing to read.
     let values: Vec<String> = sqlx::query_scalar(
@@ -149,34 +134,63 @@ pub async fn index(state: &AppState, note: &str, body: &str) -> sqlx::Result<()>
     .await?;
     for v in values.iter().filter(|v| !crate::props::is_id(v)) {
         let v: String = v.chars().filter(|c| !c.is_control()).collect();
-        if !rest.is_empty() {
-            rest.push('\n');
+        if !base.is_empty() {
+            base.push('\n');
         }
-        rest.push_str(&v);
+        base.push_str(&v);
     }
-    let mut spans: Vec<(String, i64, i64)> = Vec::new();
-    for (filename, text) in &texts {
-        rest.push('\n');
-        let start = rest.len() as i64;
-        rest.push_str(text);
-        let end = rest.len() as i64;
-        spans.push((filename.clone(), start, end));
+    // A PDF's text is read out in the background: it can be stored while this note is being
+    // indexed, and the re-indexing that follows the extraction can run before this write lands,
+    // so the note would keep the PDF out of its search for good. Reading the text again after
+    // writing catches exactly that, and indexes once more when it changed.
+    loop {
+        let mut rest = base.clone();
+        let mut spans: Vec<(String, i64, i64)> = Vec::new();
+        for (filename, text) in &texts {
+            rest.push('\n');
+            let start = rest.len() as i64;
+            rest.push_str(text);
+            let end = rest.len() as i64;
+            spans.push((filename.clone(), start, end));
+        }
+        sqlx::query(
+            "INSERT INTO note_text (note_id, title, body, pdf_spans, att_refs) VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT (note_id) DO UPDATE SET title = excluded.title, body = excluded.body,
+                 pdf_spans = excluded.pdf_spans, att_refs = excluded.att_refs
+             WHERE note_text.title != excluded.title OR note_text.body != excluded.body
+                OR note_text.pdf_spans IS NOT excluded.pdf_spans OR note_text.att_refs IS NOT excluded.att_refs",
+        )
+        .bind(note)
+        .bind(title)
+        .bind(&rest)
+        .bind(serde_json::to_string(&spans).unwrap_or_default())
+        .bind(serde_json::to_string(&refs).unwrap_or_default())
+        .execute(&state.db)
+        .await?;
+        let fresh = pdf_texts(state, &refs, note).await?;
+        if fresh == texts {
+            return Ok(());
+        }
+        texts = fresh;
     }
-    sqlx::query(
-        "INSERT INTO note_text (note_id, title, body, pdf_spans, att_refs) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (note_id) DO UPDATE SET title = excluded.title, body = excluded.body,
-             pdf_spans = excluded.pdf_spans, att_refs = excluded.att_refs
-         WHERE note_text.title != excluded.title OR note_text.body != excluded.body
-            OR note_text.pdf_spans IS NOT excluded.pdf_spans OR note_text.att_refs IS NOT excluded.att_refs",
+}
+
+/// The text of the PDFs `refs` links, for appending after a note's own text, so FTS, embeddings
+/// and Ask read it with no changes of their own. Only the note's own attachments: a link copied
+/// from a note the reader can't see mustn't bring that note's PDF into their search.
+async fn pdf_texts(state: &AppState, refs: &[String], note: &str) -> sqlx::Result<Vec<(String, String)>> {
+    if refs.is_empty() {
+        return Ok(vec![]);
+    }
+    sqlx::query_as::<_, (String, String)>(
+        "SELECT a.filename, t.text FROM attachment_text t
+         JOIN attachments a ON a.id = t.attachment_id
+         WHERE a.id IN (SELECT value FROM json_each(?)) AND a.note_id = ? AND t.text != ''",
     )
+    .bind(serde_json::to_string(refs).unwrap_or_default())
     .bind(note)
-    .bind(title)
-    .bind(&rest)
-    .bind(serde_json::to_string(&spans).unwrap_or_default())
-    .bind(serde_json::to_string(&refs).unwrap_or_default())
-    .execute(&state.db)
-    .await?;
-    Ok(())
+    .fetch_all(&state.db)
+    .await
 }
 
 /// The attachment ids a note's body links to (`att:…`), for PDF text and re-indexing.

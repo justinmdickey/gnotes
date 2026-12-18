@@ -459,7 +459,7 @@ try {
   // Remote cursor and presence avatar.
   await alice.waitForFunction(() => document.querySelector(".loro-cursor")?.style.getPropertyValue("--name") === '"Bob"', { timeout: 5000 });
   check(true, "alice sees bob's cursor labelled Bob");
-  await bob.waitForSelector(".peers .avatar[title='Alice is here']", { timeout: 5000 });
+  await bob.waitForSelector(".peers .avatar[title='Alice is here']", { timeout: 15000 });
   check(true, "bob sees alice in the presence list");
 
   // Alice types right where Bob's cursor is: her text goes after it, as it does on his screen, instead of pushing it along.
@@ -635,7 +635,9 @@ try {
   await alice.waitForFunction(() => document.querySelector(".editor .headerbar .title strong")?.textContent === "Recipes", { timeout: 5000 });
   check(true, "clicking a note in a tag's page opens it");
   await alice.evaluate((h) => (location.hash = h), groceriesHash);
-  await alice.waitForFunction(() => document.querySelector(".editor .headerbar .title strong")?.textContent === "Groceries", { timeout: 5000 });
+  await alice.waitForFunction(() => document.querySelector(".editor .headerbar .title strong")?.textContent === "Groceries");
+  // The headerbar's title is the tree's and can lead the reopened note's text; wait for the line.
+  await alice.waitForFunction(() => [...document.querySelectorAll(".cm-line")].some((l) => l.textContent.includes("milk")), { timeout: 10000 });
   // Pointing at a line's grip says who wrote it.
   const milk = await alice.evaluate(() => {
     const r = [...document.querySelectorAll(".cm-line")].find((l) => l.textContent.includes("milk")).getBoundingClientRect();
@@ -882,6 +884,9 @@ try {
   await alice.waitForSelector(".cm-content[contenteditable=true]");
   await alice.waitForFunction(() => document.querySelector(".cm-content")?.innerText.trim() === "");
   await alice.keyboard.type("# Packed offline\nsocks");
+  // The lists follow a note's title only once the debounced save has written the device copy;
+  // "Saved on this device" in the note's header is that save done.
+  await alice.waitForFunction(() => document.querySelector(".save-state")?.textContent?.includes("Saved on this device"), { timeout: 15000 });
   await alice.waitForFunction(() => document.querySelector("nav")?.innerText.includes("Packed offline"), { timeout: 5000 });
   check(true, "a note made offline opens for typing and is listed by its title");
   // Offline, a task in a note kept on this device still ticks from Tasks, and goes up on reconnecting.
@@ -2937,8 +2942,12 @@ try {
   // A PDF dropped on a note becomes a file chip with its name and size; the server has the file.
   const fileNoteId = await alice.evaluate(() => fetch("/api/notes", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) => r.json()).then((n) => n.id));
   await alice.evaluate((id) => (location.hash = `#/note/${id}`), fileNoteId);
-  await alice.waitForSelector(".cm-content[contenteditable=true]", { timeout: 5000 });
-  await new Promise((r) => setTimeout(r, 300));
+  // The new note's editor replaces the open note's in one swap; a drop before the swap puts the
+  // chip in the old note, and the old note leaves with it. Wait for the new, empty editor.
+  await alice.waitForFunction(() => {
+    const c = document.querySelector(".cm-content[contenteditable=true]");
+    return c !== null && c.innerText.trim() === "";
+  }, { timeout: 10000 });
   await alice.evaluate(() => {
     const dt = new DataTransfer();
     dt.items.add(new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "manual.pdf", { type: "application/pdf" }));
@@ -3300,7 +3309,10 @@ try {
   };
   const clickDone = () => alice.evaluate(() => [...document.querySelectorAll("dialog .actions button")].find((b) => b.textContent === "Done").click());
   check((await rangeText()) === "Empty", "a new date range is empty");
-  await alice.click(".propgrid button[aria-label='Read: choose dates']");
+  // Clicking through the DOM in one step: a late props refresh can swap the button between the
+  // selector resolving and the mouse event landing, and the click is lost with the old node.
+  const openRange = () => alice.evaluate(() => document.querySelector(".propgrid button[aria-label='Read: choose dates']").click());
+  await openRange();
   await alice.waitForSelector(".month button[data-day]");
   check((await alice.$$(".month")).length === 2, "the range picker shows two months");
   const dayBtn = (n) => alice.evaluate((n) => { const b = [...document.querySelectorAll(".month button[data-day]")][n]; b.click(); return b.dataset.day; }, n);
@@ -3308,7 +3320,7 @@ try {
   await clickDone();
   await alice.waitForFunction(() => document.querySelector(".propgrid button[aria-label='Read: choose dates']")?.textContent.startsWith("Started"), { timeout: 5000 });
   check(true, `a start alone reads as Started (${await rangeText()})`);
-  await alice.click(".propgrid button[aria-label='Read: choose dates']");
+  await openRange();
   await alice.waitForSelector(".month button[data-day]");
   const d2 = await dayBtn(9);
   await clickDone();
@@ -3324,7 +3336,7 @@ try {
   await alice.reload();
   await alice.waitForFunction(() => document.querySelector(".propgrid button[aria-label='Read: choose dates']")?.textContent.includes("→"), { timeout: 8000 });
   check(true, "a date range survives a reload");
-  await alice.click(".propgrid button[aria-label='Read: choose dates']");
+  await openRange();
   await alice.waitForSelector("button[aria-label='Clear the finish']");
   await alice.click("button[aria-label='Clear the finish']");
   await clickDone();
@@ -3618,12 +3630,15 @@ try {
     const reading = (await cols()).find((c) => c.name === "Reading");
     check(reading.cards.includes("New Note"), `New Book in Reading makes a Book with Status Reading (${reading.cards})`);
 
-    // At phone width a card's menu moves it.
+    // At phone width a card's menu moves it. The width change is a resize the app answers live:
+    // wait until the board has laid itself out for the phone (no card is mouse-draggable now),
+    // or the layout's own resize event can close the menu right after it opens.
     await alice.setViewport({ width: 390, height: 800 });
-    await alice.waitForSelector(".board .more button", { timeout: 5000 });
+    await alice.waitForFunction(() => !document.querySelector(".board .card[draggable=true]"), { timeout: 10000 });
     await alice.evaluate(() => [...document.querySelectorAll(".board .card")].find((c) => c.textContent.includes("Emma")).parentElement.querySelector(".more button").click());
-    await alice.waitForSelector("[role=menu]", { timeout: 3000 });
-    const items = await alice.evaluate(() => [...document.querySelectorAll("[role=menu] [role=menuitem], [role=menu] [role=menuitemradio], [role=menu] button")].map((e) => e.textContent.trim()).filter(Boolean));
+    const menuItems = () => alice.evaluate(() => [...document.querySelectorAll("[role=menu] [role=menuitem], [role=menu] [role=menuitemradio], [role=menu] button")].map((e) => e.textContent.trim()).filter(Boolean));
+    let items = [];
+    await until("a card's menu to list the columns", async () => ((items = await menuItems()), items.length > 0), 5000);
     check(items.includes("Move to Done") && items.includes("Move to To read"), `a card's menu lists the columns (${items})`);
     await alice.evaluate(() => [...document.querySelectorAll("[role=menu] *")].find((e) => e.textContent.trim() === "Move to Done" && e.children.length < 3)?.click());
     await alice.waitForFunction(() => [...document.querySelectorAll(".board .col")].find((c) => c.querySelector(".status").textContent.trim() === "Done")?.textContent.includes("Emma"), { timeout: 8000 });
