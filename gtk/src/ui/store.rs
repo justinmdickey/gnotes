@@ -918,9 +918,8 @@ mod tests {
         let mut doc = NoteDoc::new();
         let data = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                match events.recv().await.unwrap() {
-                    Event::Update { data, .. } => break data,
-                    _ => {}
+                if let Event::Update { data, .. } = events.recv().await.unwrap() {
+                    break data;
                 }
             }
         })
@@ -959,7 +958,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(10));
             }
             let out = match (store.cached_text(&note), store.cache.note(&note)) {
-                (Some(text), Some(file)) => format!("text={text};file={}", file.len() > 0),
+                (Some(text), Some(file)) => format!("text={text};file={}", !file.is_empty()),
                 (Some(text), None) => format!("text={text};file=false"),
                 (None, _) => "missing".to_owned(),
             };
