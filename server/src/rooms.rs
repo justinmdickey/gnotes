@@ -496,15 +496,24 @@ impl Room {
             // Loro keeps pending changes and applies them once the gap is filled by the rejoin.
             return Err(RoomError::OutOfSync);
         }
-        self.record(state, &mut st, conn, data, &user_id, None, &before).await;
+        let persisted_write = self.record(state, &mut st, conn, data, &user_id, None, &before).await;
+        // Tell the client that wrote it that the server now holds the edit: the header's "Saved"
+        // means on the server, not just stored on this device. Rejected updates never get here,
+        // and a write that failed earns nothing either.
+        if persisted_write && let Some(client) = st.clients.get(&conn) {
+            let _ = client.tx.send(control(json!({
+                "t": "saved", "note": self.id, "version": STANDARD.encode(st.doc.oplog_vv().encode()),
+            })));
+        }
         Ok(())
     }
 
     /// After `data` was imported into the doc: sends it to every client but `from`, and saves it,
     /// the note's title, preview, search text and tasks, and which sessions (Loro peers) were `user_id`'s.
+    /// Returns whether the write to the database succeeded.
     // The args mirror the call sites; bundling them into a struct would only move the field list.
     #[allow(clippy::too_many_arguments)]
-    async fn record(&self, state: &AppState, st: &mut RoomState, from: u64, data: &[u8], user_id: &str, key_name: Option<&str>, before: &VersionVector) {
+    async fn record(&self, state: &AppState, st: &mut RoomState, from: u64, data: &[u8], user_id: &str, key_name: Option<&str>, before: &VersionVector) -> bool {
         Self::broadcast(st, from, &frame(KIND_UPDATE, &self.id, data));
         // Sessions with new edits in this update are this user's, for showing who wrote what.
         let peers: Vec<String> =
@@ -647,6 +656,7 @@ impl Room {
         {
             tracing::error!("snapshot for note {key}: {e:#}");
         }
+        persisted.is_ok()
     }
 
     pub async fn apply_presence(&self, conn: u64, data: &[u8]) -> Result<(), RoomError> {

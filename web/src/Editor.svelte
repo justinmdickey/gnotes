@@ -215,6 +215,10 @@
   // one dropped. A dirty note left closed is pushed up on the next reconnect.
   const ownId = untrack(() => props.noteId);
   let editedSinceJoin = false;
+  // The version of the latest edit sent to the server, and whether a "saved" has covered it:
+  // online, "Saved" in the header only means the server holds it.
+  let lastSent: VersionVector | null = null;
+  let serverSaved = false;
   let dirty = false;
   function markDirty() {
     if (dirty) return;
@@ -293,7 +297,12 @@
       setSaveState("idle");
       return;
     }
-    void cache.saveNote(ownId, doc).then(() => setSaveState(app.status === "online" && !dirty ? "saved" : "local"));
+    // The device copy first, always; "saved" waits for the server's confirmation while online.
+    void cache.saveNote(ownId, doc).then(() => {
+      if (app.status !== "online") setSaveState("local");
+      else if (serverSaved) setSaveState("saved");
+      // Else it stays "saving": the "saved" for the latest edit hasn't arrived (handler.saved settles it).
+    });
     // The server retitles notes as they change; offline, the lists follow here instead.
     if (app.status !== "online") retitle(ownId, doc.getText("body").toString());
   }
@@ -758,6 +767,8 @@
 
     const offDoc = doc.subscribeLocalUpdates((bytes) => {
       editedSinceJoin = true;
+      lastSent = doc.oplogVersion();
+      serverSaved = false;
       if (!sync.sendUpdate(noteId, bytes)) markDirty();
     });
     const offSave = doc.subscribe(() => {
@@ -775,14 +786,31 @@
         editedSinceJoin = false;
         // Upload anything typed while disconnected. It stays dirty until a later join shows the server has it.
         const cmp = doc.oplogVersion().compare(server);
+        let pushed = false;
         if (hasData && r !== "viewer" && (cmp === undefined || cmp > 0)) {
+          // Pushed while offline: "saved" comes when the server holds it, not before.
+          lastSent = doc.oplogVersion();
+          serverSaved = false;
+          pushed = true;
           sync.sendUpdate(noteId, doc.export({ mode: "update", from: server }));
         } else if (dirty) {
           dirty = false;
           void cache.clearDirty(noteId);
         }
-        // Rejoined cleanly: what sat on this device is saved on the server now, too.
-        if (saveState === "local") setSaveState("saved");
+        // Rejoined cleanly: what sat on this device is saved on the server now, too — unless this
+        // join is pushing new edits, which the coming "saved" will confirm.
+        if (saveState === "local") setSaveState(pushed ? "saving" : "saved");
+      },
+      saved(server: VersionVector) {
+        const cmp = lastSent?.compare(server);
+        if (cmp === undefined || cmp > 0) return; // the server's copy doesn't cover the latest edit
+        serverSaved = true;
+        // A save whose debounce already ran and is waiting on this confirmation can finish now.
+        if (saveState === "saving" && saveTimer === undefined) {
+          void cache.saveNote(ownId, doc).then(() => {
+            if (saveState === "saving") setSaveState(app.status === "online" ? "saved" : "local");
+          });
+        }
       },
       update(data) {
         doc.import(data);

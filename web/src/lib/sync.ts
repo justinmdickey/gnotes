@@ -14,6 +14,8 @@ export interface NoteHandler {
   update(data: Uint8Array): void;
   presence(data: Uint8Array): void;
   role(role: Role): void;
+  /** The server persisted an update this client sent; the version the server now has. */
+  saved(serverVersion: VersionVector): void;
   /** Access was removed, or the note is gone. */
   lost(reason: "revoked" | "not_found"): void;
   outOfSync(): void;
@@ -272,6 +274,9 @@ export class SyncClient {
         break;
       case "role":
         h.role(msg.role);
+        break;
+      case "saved":
+        h.saved(VersionVector.decode(unb64(msg.version)));
         break;
       case "revoked":
         this.notes.delete(msg.note);

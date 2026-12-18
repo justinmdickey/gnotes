@@ -370,6 +370,7 @@ function upload(id: string): Promise<void> {
         update: (data) => void doc.import(data),
         presence() {},
         role() {},
+        saved() {},
         lost() {
           // The note is gone or no longer shared here: the edits can't go up, so the copy goes too.
           lost = true;
