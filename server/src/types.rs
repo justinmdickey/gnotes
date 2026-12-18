@@ -720,18 +720,18 @@ fn coerce_link(p: &Property, v: &Value, note: &str, visible: &BTreeSet<String>) 
 /// a bare number or date, a one-line list) or as a person would type it (single quotes, bare words).
 fn front_value(raw: &str) -> Value {
     let raw = raw.trim();
-    if raw.starts_with('"') || raw.starts_with('[') {
-        if let Ok(v) = serde_json::from_str::<Value>(raw) {
-            return v;
-        }
+    if (raw.starts_with('"') || raw.starts_with('['))
+        && let Ok(v) = serde_json::from_str::<Value>(raw)
+    {
+        return v;
     }
     if let Some(inner) = raw.strip_prefix('\'').and_then(|r| r.strip_suffix('\'')) {
         return Value::String(inner.to_owned());
     }
-    if let Ok(n) = raw.parse::<f64>() {
-        if let Some(n) = serde_json::Number::from_f64(n) {
-            return if n.as_f64().is_some_and(|f| f.fract() == 0.0 && f.abs() < 1e15) { json!(n.as_f64().unwrap() as i64) } else { Value::Number(n) };
-        }
+    if let Ok(n) = raw.parse::<f64>()
+        && let Some(n) = serde_json::Number::from_f64(n)
+    {
+        return if n.as_f64().is_some_and(|f| f.fract() == 0.0 && f.abs() < 1e15) { json!(n.as_f64().unwrap() as i64) } else { Value::Number(n) };
     }
     Value::String(raw.to_owned())
 }
@@ -754,10 +754,10 @@ pub fn import_props(t: &TypeRow, entries: &[(String, String)], resolve: &mut dyn
             let mut ids: Vec<String> = Vec::new();
             for title in &titles {
                 let inner = title.trim().strip_prefix("[[").and_then(|x| x.strip_suffix("]]")).map(str::trim);
-                if let Some(id) = inner.and_then(&mut *resolve) {
-                    if !ids.contains(&id) {
-                        ids.push(id);
-                    }
+                if let Some(id) = inner.and_then(&mut *resolve)
+                    && !ids.contains(&id)
+                {
+                    ids.push(id);
                 }
             }
             ids.truncate(MAX_LINKS);
@@ -897,6 +897,8 @@ pub async fn patch_note_for(state: &AppState, me: &User, id: &str, body: PropsBo
 /// type and property, newest first inside a group. A row counts only when that property is a live
 /// `link` property of the pointing note's effective type. `stamp` renders `updated_at`.
 pub async fn relations(state: &AppState, me: &str, target: &str, stamp: impl Fn(i64) -> Value) -> ApiResult<Value> {
+    // sqlx rows are positional tuples; naming them wouldn't help readers.
+    #[allow(clippy::type_complexity)]
     let rows: Vec<(String, String, Option<String>, i64, String, Option<String>, String)> = sqlx::query_as(concat!(
         crate::search::visible_notes!(),
         "SELECT n.id, n.title, n.notebook_id, n.updated_at, np.prop_id, n.type_id, n.owner_id

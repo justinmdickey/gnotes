@@ -798,8 +798,8 @@ impl ViewPage {
                         let rel = text.strip_prefix("today").is_some_and(|r| r.is_empty() || (r.len() > 1 && (r.starts_with('+') || r.starts_with('-')) && r[1..].chars().all(|c| c.is_ascii_digit())));
                         if rel { Some(json!(text)) } else { parse_date(&text).map(|d| json!(d)) }
                     }
-                    "tag" => Some(json!(text.trim_start_matches('#').to_lowercase())).filter(|_| !text.is_empty()),
-                    _ => Some(json!(text)).filter(|_| !text.is_empty()),
+                    "tag" => (!text.is_empty()).then(|| json!(text.trim_start_matches('#').to_lowercase())),
+                    _ => (!text.is_empty()).then(|| json!(text)),
                 };
                 let Some(value) = value else {
                     if let Some(main) = me.main() {
@@ -1204,11 +1204,11 @@ fn chip_text(w: &gtk::Widget) -> String {
             out.push(l.text().to_string());
             return;
         }
-        if let Some(b) = w.downcast_ref::<gtk::Button>() {
-            if let Some(t) = b.label() {
-                out.push(t.to_string());
-                return;
-            }
+        if let Some(b) = w.downcast_ref::<gtk::Button>()
+            && let Some(t) = b.label()
+        {
+            out.push(t.to_string());
+            return;
         }
         let mut c = w.first_child();
         while let Some(x) = c {
@@ -1274,7 +1274,7 @@ fn menu_chip(head: &str, value: Option<&str>, icon: Option<&str>, items: Vec<(St
     }
     inner.append(&gtk::Label::builder().use_markup(true).label(chip_markup(head, value)).build());
     let btn = gtk::MenuButton::builder().child(&inner).css_classes(["view-chip", "flat"]).halign(gtk::Align::Start).build();
-    btn.update_property(&[gtk::accessible::Property::Label(&format!("{head} {}", value.unwrap_or("")).trim().to_owned())]);
+    btn.update_property(&[gtk::accessible::Property::Label(format!("{head} {}", value.unwrap_or("")).trim())]);
     let pop = gtk::Popover::new();
     let col = gtk::Box::builder().orientation(gtk::Orientation::Vertical).build();
     for (text, on, act) in items {

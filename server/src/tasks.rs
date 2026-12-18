@@ -128,11 +128,11 @@ pub fn find_when(text: &str) -> Option<When> {
             end += 6;
         }
         let mut repeat = None;
-        if let Some(rest) = text.get(end..).and_then(|r| r.strip_prefix(" every ")) {
-            if let Some(r) = REPEATS.iter().find(|r| rest.starts_with(**r) && ends(end + 7 + r.len())) {
-                repeat = Some((*r).to_owned());
-                end += 7 + r.len();
-            }
+        if let Some(rest) = text.get(end..).and_then(|r| r.strip_prefix(" every "))
+            && let Some(r) = REPEATS.iter().find(|r| rest.starts_with(**r) && ends(end + 7 + r.len()))
+        {
+            repeat = Some((*r).to_owned());
+            end += 7 + r.len();
         }
         return Some(When { date: date.to_owned(), time, repeat, span: i..end });
     }
@@ -226,11 +226,11 @@ pub fn parse(body: &str) -> Vec<Task> {
         if in_fence {
             continue;
         }
-        if in_board && let Some(h) = line.trim_start().strip_prefix("##") {
-            if h.is_empty() || h.starts_with([' ', '\t']) {
-                column = Some(h.trim().to_owned());
-                continue;
-            }
+        if in_board && let Some(h) = line.trim_start().strip_prefix("##")
+            && (h.is_empty() || h.starts_with([' ', '\t']))
+        {
+            column = Some(h.trim().to_owned());
+            continue;
         }
         let Some((done, rest)) = checkbox(line) else { continue };
         let (when, text) = due_date(rest);

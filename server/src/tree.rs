@@ -272,6 +272,8 @@ pub(crate) async fn load_tree(state: &AppState, me: &User) -> ApiResult<Tree> {
     .bind(serde_json::to_string(&shared_ids)?)
     .fetch_all(db)
     .await?;
+    // sqlx rows are positional tuples; naming them wouldn't help readers.
+    #[allow(clippy::type_complexity)]
     let direct_notes: Vec<(String, Option<String>, String, String, String, i64, bool, bool, String)> = sqlx::query_as(
         "SELECT n.id, n.notebook_id, n.title, n.preview, u.display_name, n.updated_at, n.hide_tasks, n.pinned, s.role
          FROM shares s JOIN notes n ON n.id = s.resource_id JOIN users u ON u.id = n.owner_id
@@ -376,9 +378,9 @@ pub(crate) async fn load_tree(state: &AppState, me: &User) -> ApiResult<Tree> {
     }
 
     let mut notebooks: Vec<_> = notebooks.into_values().collect();
-    notebooks.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    notebooks.sort_by_key(|a| a.name.to_lowercase());
     let mut notes: Vec<_> = notes.into_values().collect();
-    notes.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    notes.sort_by_key(|b| std::cmp::Reverse(b.updated_at));
     Ok(Tree { notebooks, notes, shared })
 }
 

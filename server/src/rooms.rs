@@ -502,6 +502,8 @@ impl Room {
 
     /// After `data` was imported into the doc: sends it to every client but `from`, and saves it,
     /// the note's title, preview, search text and tasks, and which sessions (Loro peers) were `user_id`'s.
+    // The args mirror the call sites; bundling them into a struct would only move the field list.
+    #[allow(clippy::too_many_arguments)]
     async fn record(&self, state: &AppState, st: &mut RoomState, from: u64, data: &[u8], user_id: &str, key_name: Option<&str>, before: &VersionVector) {
         Self::broadcast(st, from, &frame(KIND_UPDATE, &self.id, data));
         // Sessions with new edits in this update are this user's, for showing who wrote what.
@@ -566,7 +568,7 @@ impl Room {
             if props_changed {
                 crate::props::index(&state.db, &key, &props).await?;
             }
-            crate::search::index(&state, &key, &body).await?;
+            crate::search::index(state, &key, &body).await?;
             if tasks_changed {
                 crate::tasks::index(&state.db, &key, &tasks).await?;
             }

@@ -148,6 +148,8 @@ pub async fn accept_invite(
 ) -> ApiResult<(CookieJar, Json<User>)> {
     let now = now_ms();
     // Claim the invite first so two people racing on one link can't both sign up.
+    // sqlx rows are positional tuples; naming them wouldn't help readers.
+    #[allow(clippy::type_complexity)]
     let claimed: Option<(String, String, Option<String>, Option<String>, String)> = sqlx::query_as(
         "UPDATE invites SET used_at = ?1 WHERE token_hash = ?2 AND used_at IS NULL AND expires_at > ?1
          RETURNING id, created_by, resource_type, resource_id, role",

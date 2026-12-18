@@ -52,6 +52,8 @@ pub async fn list(
 ) -> ApiResult<Json<Value>> {
     let id = parse_id(&id).ok_or(AppError::NotFound)?;
     require_note(&state, &me.id, &id, Role::Viewer).await?;
+    // sqlx rows are positional tuples; naming them wouldn't help readers.
+    #[allow(clippy::type_complexity)]
     let rows: Vec<(i64, Option<String>, Option<String>, i64, Option<String>)> = sqlx::query_as(
         "SELECT v.id, v.user_id, u.display_name, v.created_at, v.key_name FROM note_versions v
          LEFT JOIN users u ON u.id = v.user_id WHERE v.note_id = ? ORDER BY v.created_at DESC, v.id DESC",

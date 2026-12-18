@@ -66,9 +66,8 @@ pub(crate) async fn remove_orphan_blobs(db: &sqlx::SqlitePool, data_dir: &Path, 
     }
 }
 
-/// Any file may be attached; the 50 MB limit is the only gate. What a file *is* decides how it's
-/// sent back (inline image, sandboxed PDF, or a named download) in `download`.
-
+// Any file may be attached; the 50 MB limit is the only gate. What a file *is* decides how it's
+// sent back (inline image, sandboxed PDF, or a named download) in `download`.
 pub(crate) fn clean_filename(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or("").trim();
     let cleaned: String = base.chars().filter(|c| !c.is_control()).take(120).collect();

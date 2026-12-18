@@ -96,10 +96,10 @@ pub async fn set_daily(
         Some(Value::String(id)) => Some(id.clone()),
         _ => return Err(AppError::BadRequest("notebook_id is a notebook id, or null for the default".into())),
     };
-    if let Some(id) = &notebook_id {
-        if crate::perms::notebook_role(&state.db, &me.id, id).await? != Some(crate::perms::Role::Owner) {
-            return Err(AppError::NotFound);
-        }
+    if let Some(id) = &notebook_id
+        && crate::perms::notebook_role(&state.db, &me.id, id).await? != Some(crate::perms::Role::Owner)
+    {
+        return Err(AppError::NotFound);
     }
     sqlx::query("UPDATE users SET daily_notebook_id = ? WHERE id = ?")
         .bind(&notebook_id)

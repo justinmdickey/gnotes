@@ -1541,7 +1541,6 @@ async fn live_transcription_relays_audio_and_text() {
         }
     };
     assert_eq!(next().await["t"], "ready");
-    drop(next);
     ws.send(Message::Binary(vec![0u8; 3200].into())).await.unwrap();
     ws.send(Message::Binary(vec![0u8; 1600].into())).await.unwrap();
     ws.send(Message::Text(r#"{"t":"commit"}"#.into())).await.unwrap();
@@ -3475,7 +3474,7 @@ async fn scribe_acts_at_the_level_chosen() {
 
     // An undo is checked like any edit: someone who can't edit the note can't use one to change it.
     let forged = json!({ "action": { "kind": "replaced", "note": groceries, "title": "", "text": "", "before": "pwned", "after": "buy milk" } });
-    let before = note_text(&server, &groceries).await;
+    let _before = note_text(&server, &groceries).await;
     let res = carol.send(reqwest::Method::POST, "/ask/undo", forged.clone()).await;
     assert_eq!(res.status(), 404, "a stranger's undo");
     // A viewer's append is refused, and the model is told so; the note is unchanged.
@@ -4228,7 +4227,7 @@ async fn history_holds_properties_and_restore_brings_them_back() {
     gnotes_server::rooms::write_text(&server.state, new_id, "x", None, |_| "# Dune Messiah\n".into()).await.unwrap();
     let now = gnotes_server::rooms::read_props(&server.state, new_id).await.unwrap().0;
     assert_eq!(now.values[&author], "F. Herbert");
-    assert!(now.values.get(&rating).is_none());
+    assert!(!now.values.contains_key(&rating));
 
     let restored = alice.post(&format!("/notes/{note}/history/{first}/restore"), json!({})).await;
     assert_eq!(restored["text"], "# Dune\n");

@@ -89,7 +89,7 @@ pub async fn round(state: &AppState) -> anyhow::Result<()> {
         // Still open and still theirs to see: the note's line as it reads now.
         let open: Vec<TaskItem> = tasks::visible(state, &user, Some(false), None).await?.into_iter().filter(|t| t.note == note && t.text == text).collect();
         if let Some(t) = open.iter().find(|t| t.line == line).or(open.first()) {
-            deliver(state, &user, &t).await?;
+            deliver(state, &user, t).await?;
         }
     }
 

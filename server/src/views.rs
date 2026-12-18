@@ -162,7 +162,7 @@ fn day_ms(d: jiff::civil::Date, tz: &jiff::tz::TimeZone) -> ApiResult<i64> {
     Ok(tz.to_timestamp(d.at(0, 0, 0, 0)).map_err(|_| AppError::BadRequest("That date is out of range".into()))?.as_millisecond())
 }
 
-fn need_str<'a>(c: &'a Cond) -> ApiResult<&'a str> {
+fn need_str(c: &Cond) -> ApiResult<&str> {
     match &c.value {
         Some(Value::String(s)) => Ok(s),
         _ => bad(format!("{} {} needs a text value", c.field, c.op)),
@@ -495,6 +495,8 @@ pub async fn run(state: &AppState, me: &User, notebooks: Option<&HashSet<String>
     let kinds: HashMap<&str, &Property> = t.live().map(|p| (p.id.as_str(), p)).collect();
     let mut props: HashMap<String, BTreeMap<String, Value>> = HashMap::new();
     let mut targets: HashSet<String> = HashSet::new();
+    // sqlx rows are positional tuples; naming them wouldn't help readers.
+    #[allow(clippy::type_complexity)]
     let stored: Vec<(String, String, i64, Option<String>, Option<f64>)> = sqlx::query_as(
         "SELECT note_id, prop_id, ord, text_value, num_value FROM note_props WHERE note_id IN (SELECT value FROM json_each(?)) ORDER BY note_id, prop_id, ord",
     )
@@ -515,9 +517,8 @@ pub async fn run(state: &AppState, me: &User, notebooks: Option<&HashSet<String>
             ("link", Some(id), _) => {
                 targets.insert(id.clone());
                 if p.multi {
-                    match slot.entry(prop).or_insert_with(|| json!([])) {
-                        Value::Array(a) => a.push(json!(id)),
-                        _ => {}
+                    if let Value::Array(a) = slot.entry(prop).or_insert_with(|| json!([])) {
+                        a.push(json!(id))
                     }
                 } else {
                     slot.insert(prop, json!(id));

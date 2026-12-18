@@ -145,18 +145,15 @@ fn zip_time(modified: i64) -> zip::DateTime {
         return zip::DateTime::default_for_write();
     };
     let at = at.to_offset(time::UtcOffset::UTC);
-    match time::Month::try_from(at.month()) {
-        Ok(month) => zip::DateTime::from_date_and_time(
-            at.year().try_into().unwrap_or(1980),
-            month.into(),
-            at.day(),
-            at.hour(),
-            at.minute(),
-            at.second(),
-        )
-        .unwrap_or_else(|_| zip::DateTime::default_for_write()),
-        Err(_) => zip::DateTime::default_for_write(),
-    }
+    zip::DateTime::from_date_and_time(
+        at.year().try_into().unwrap_or(1980),
+        at.month().into(),
+        at.day(),
+        at.hour(),
+        at.minute(),
+        at.second(),
+    )
+    .unwrap_or_else(|_| zip::DateTime::default_for_write())
 }
 
 fn mtime_ms(meta: &std::fs::Metadata) -> Option<i64> {
@@ -389,6 +386,8 @@ pub async fn download(
 
 
 /// Every file under the export folder with its modified time, plus the folders, deepest first.
+// The return is a one-off tuple; a named type would only add indirection.
+#[allow(clippy::type_complexity)]
 fn walk(root: &Path) -> std::io::Result<(HashMap<PathBuf, Option<i64>>, Vec<PathBuf>)> {
     let mut files = HashMap::new();
     let mut dirs = Vec::new();

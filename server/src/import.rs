@@ -254,21 +254,20 @@ fn rewrite_links(body: &str, link: &mut impl FnMut(&str) -> Option<String>) -> S
 /// One link's worth of `content` (the text after its opening `[`): the Obsidian `[[path|alt]]` form
 /// for embeds, or the `[alt](target)` form for both. Returns the replacement and how much of
 /// `content` it consumes, or None to leave the link alone.
-fn link_at<'a>(
-    content: &'a str,
+fn link_at(
+    content: &str,
     link: &mut impl FnMut(&str) -> Option<String>,
     is_embed: bool,
 ) -> Option<(String, usize)> {
-    if is_embed {
-        if let Some(inner) = content.strip_prefix('[') {
-            if let Some(end) = inner.find("]]") {
-                let (target, alt) = inner[..end].split_once('|').unwrap_or((&inner[..end], ""));
-                // Obsidian's "|300" is a width, not a caption.
-                let alt = if alt.chars().all(|c| c.is_ascii_digit() || c == 'x') { "" } else { alt };
-                if let Some(id) = link(target.trim()) {
-                    return Some((format!("![{alt}](att:{id})"), 1 + end + 2));
-                }
-            }
+    if is_embed
+        && let Some(inner) = content.strip_prefix('[')
+        && let Some(end) = inner.find("]]")
+    {
+        let (target, alt) = inner[..end].split_once('|').unwrap_or((&inner[..end], ""));
+        // Obsidian's "|300" is a width, not a caption.
+        let alt = if alt.chars().all(|c| c.is_ascii_digit() || c == 'x') { "" } else { alt };
+        if let Some(id) = link(target.trim()) {
+            return Some((format!("![{alt}](att:{id})"), 1 + end + 2));
         }
     }
     content.find("](").and_then(|mid| {
@@ -459,9 +458,9 @@ pub async fn import(
             let typed = entries
                 .iter()
                 .find(|(k, _)| k.eq_ignore_ascii_case("type"))
-                .and_then(|(_, v)| match serde_json::from_str::<serde_json::Value>(v.trim()) {
-                    Ok(serde_json::Value::String(s)) => Some(s),
-                    _ => Some(v.trim().trim_matches(['"', '\'']).to_owned()),
+                .map(|(_, v)| match serde_json::from_str::<serde_json::Value>(v.trim()) {
+                    Ok(serde_json::Value::String(s)) => s,
+                    _ => v.trim().trim_matches(['"', '\'']).to_owned(),
                 })
                 .and_then(|name| types.iter().find(|t| t.name.to_lowercase() == name.trim().to_lowercase()));
             let props = match typed {

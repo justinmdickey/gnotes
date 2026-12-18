@@ -521,22 +521,22 @@ fn row(p: &PropDef, shown: &Shown, hooks: &Hooks) -> gtk::Widget {
                 }
             });
             // Editing shows the bare number; leaving shows it with its unit again.
-            if let Some(entry) = e.downcast_ref::<gtk::Entry>() {
-                if let Some(n) = n {
-                    let (plain, nice) = (format!("{n}"), shown_text.clone());
-                    let focus = gtk::EventControllerFocus::new();
-                    let en = entry.clone();
-                    let plain2 = plain.clone();
-                    focus.connect_enter(move |_| en.set_text(&plain2));
-                    let en = entry.clone();
-                    focus.connect_leave(move |_| {
-                        // The commit (below, on leave) reads the text first; this only restyles an unchanged value.
-                        if en.text() == plain {
-                            en.set_text(&nice);
-                        }
-                    });
-                    entry.add_controller(focus);
-                }
+            if let Some(entry) = e.downcast_ref::<gtk::Entry>()
+                && let Some(n) = n
+            {
+                let (plain, nice) = (format!("{n}"), shown_text.clone());
+                let focus = gtk::EventControllerFocus::new();
+                let en = entry.clone();
+                let plain2 = plain.clone();
+                focus.connect_enter(move |_| en.set_text(&plain2));
+                let en = entry.clone();
+                focus.connect_leave(move |_| {
+                    // The commit (below, on leave) reads the text first; this only restyles an unchanged value.
+                    if en.text() == plain {
+                        en.set_text(&nice);
+                    }
+                });
+                entry.add_controller(focus);
             }
             row.append(&e);
         }
@@ -981,7 +981,7 @@ pub fn link_picker(main: &Rc<Main>, note_id: &str, exclude: Vec<String>, apply: 
                 .filter(|n| n.id != own && !exclude.contains(&n.id) && (q.is_empty() || n.title.to_lowercase().contains(&q) || (n.title.is_empty() && "new note".contains(&q))))
                 .cloned()
                 .collect();
-            notes.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+            notes.sort_by_key(|b| std::cmp::Reverse(b.updated_at));
             for n in notes.into_iter().take(60) {
                 let row = adw::ActionRow::builder().title(glib::markup_escape_text(if n.title.is_empty() { "New Note" } else { &n.title })).activatable(true).build();
                 row.add_prefix(&gtk::Image::from_icon_name("text-x-generic-symbolic"));

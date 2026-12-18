@@ -783,6 +783,24 @@ impl NoteHandler for Flush {
     }
 }
 
+/// This computer's time zone as an IANA name, like `Europe/Berlin`: `TZ` if it names one, else
+/// where `/etc/localtime` points, else GLib's idea of it.
+pub fn time_zone() -> Option<String> {
+    let named = |s: &str| {
+        let s = s.trim_start_matches(':');
+        (s.contains('/') || s == "UTC").then(|| s.to_owned())
+    };
+    if let Some(tz) = std::env::var("TZ").ok().and_then(|t| named(&t)) {
+        return Some(tz);
+    }
+    if let Ok(link) = std::fs::read_link("/etc/localtime")
+        && let Some((_, name)) = link.to_string_lossy().split_once("zoneinfo/")
+    {
+        return Some(name.to_owned());
+    }
+    named(glib::TimeZone::local().identifier().as_str())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -823,22 +841,4 @@ mod tests {
         assert_eq!(title_and_preview("# Groceries\n\n- milk\n- eggs"), ("Groceries".into(), "- milk - eggs".into()));
         assert_eq!(title_and_preview(""), (String::new(), String::new()));
     }
-}
-
-/// This computer's time zone as an IANA name, like `Europe/Berlin`: `TZ` if it names one, else
-/// where `/etc/localtime` points, else GLib's idea of it.
-pub fn time_zone() -> Option<String> {
-    let named = |s: &str| {
-        let s = s.trim_start_matches(':');
-        (s.contains('/') || s == "UTC").then(|| s.to_owned())
-    };
-    if let Some(tz) = std::env::var("TZ").ok().and_then(|t| named(&t)) {
-        return Some(tz);
-    }
-    if let Ok(link) = std::fs::read_link("/etc/localtime")
-        && let Some((_, name)) = link.to_string_lossy().split_once("zoneinfo/")
-    {
-        return Some(name.to_owned());
-    }
-    named(glib::TimeZone::local().identifier().as_str())
 }

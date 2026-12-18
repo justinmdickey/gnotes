@@ -95,10 +95,10 @@ pub fn reply_note(reply: &str, original: &str) -> String {
     }
     let mut text = text.trim_matches('\n').trim_end();
     // A fence around the whole reply, unless the note itself starts with code.
-    if text.starts_with("```") && text.ends_with("```") && !original.trim_start().starts_with("```") {
-        if let Some((_, inner)) = text.split_once('\n') {
-            text = inner.strip_suffix("```").unwrap_or(inner).trim_matches('\n').trim_end();
-        }
+    if text.starts_with("```") && text.ends_with("```") && !original.trim_start().starts_with("```")
+        && let Some((_, inner)) = text.split_once('\n')
+    {
+        text = inner.strip_suffix("```").unwrap_or(inner).trim_matches('\n').trim_end();
     }
     let tail = &original[original.trim_end().len()..];
     format!("{text}{tail}")
@@ -216,10 +216,10 @@ fn task(line: &str) -> Option<(bool, &str)> {
         rest = r.trim_start();
     } else {
         let digits = rest.chars().take_while(char::is_ascii_digit).count();
-        if digits > 0 {
-            if let Some(r) = rest[digits..].strip_prefix(['.', ')']) {
-                rest = r.trim_start();
-            }
+        if digits > 0
+            && let Some(r) = rest[digits..].strip_prefix(['.', ')'])
+        {
+            rest = r.trim_start();
         }
     }
     let done = match rest.get(..3)? {

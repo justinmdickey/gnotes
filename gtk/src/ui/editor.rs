@@ -1111,12 +1111,12 @@ impl Editor {
             }
         }
         if !self.store.local {
-            action(&rest, "Linked From…", "linked-from", Box::new(|m, id| dialogs::linked_from(m, id)));
-            action(&rest, "History", "history", Box::new(|m, id| dialogs::history(m, id)));
+            action(&rest, "Linked From…", "linked-from", Box::new(dialogs::linked_from));
+            action(&rest, "History", "history", Box::new(dialogs::history));
         }
         if role.is_some_and(Role::can_edit) {
             let pinned = self.store.note(&self.id).is_some_and(|n| n.pinned);
-            action(&rest, if pinned { "Unpin" } else { "Pin" }, "pin", Box::new(|m, id| dialogs::toggle_pin(m, id)));
+            action(&rest, if pinned { "Unpin" } else { "Pin" }, "pin", Box::new(dialogs::toggle_pin));
             action(&rest, "Move to…", "move", Box::new(|m, id| {
                 if let Some(n) = m.store.note(id) {
                     dialogs::move_to(m, &Item::Note(n));
@@ -2412,10 +2412,10 @@ impl Editor {
         });
         let weak = Rc::downgrade(self);
         self.search_bar.connect_search_mode_enabled_notify(move |bar| {
-            if let Some(e) = weak.upgrade() {
-                if !bar.is_search_mode() {
-                    e.clear_search();
-                }
+            if let Some(e) = weak.upgrade()
+                && !bar.is_search_mode()
+            {
+                e.clear_search();
             }
         });
     }
@@ -3158,10 +3158,10 @@ impl Editor {
         let att3 = att.to_owned();
         let clicks = gtk::EventControllerLegacy::new();
         clicks.connect_event(move |_, ev| {
-            if ev.event_type() == gdk::EventType::ButtonRelease {
-                if let Some(e) = weak.upgrade() {
-                    e.open_file(&att3);
-                }
+            if ev.event_type() == gdk::EventType::ButtonRelease
+                && let Some(e) = weak.upgrade()
+            {
+                e.open_file(&att3);
             }
             glib::Propagation::Proceed
         });
@@ -3809,10 +3809,10 @@ impl Editor {
     /// Ctrl+F: reveals the search bar, pre-fills with the selection if it's on one line, and focuses.
     pub fn find(&self) {
         // Pre-fill from the selection when it sits on one line.
-        if let Some((a, b)) = self.buffer.selection_bounds() {
-            if a.line() == b.line() {
-                self.search_entry.set_text(&self.buffer.text(&a, &b, false));
-            }
+        if let Some((a, b)) = self.buffer.selection_bounds()
+            && a.line() == b.line()
+        {
+            self.search_entry.set_text(&self.buffer.text(&a, &b, false));
         }
         
         // Show the search bar and focus it.
@@ -3833,13 +3833,13 @@ impl Editor {
         let matches_bytes: Vec<(i32, i32)> = matches.iter().map(|&(a, b)| (a as i32, b as i32)).collect();
         
         // Apply new tag and store matches.
-        if !matches_bytes.is_empty() {
-            if let Some(tag) = self.buffer.tag_table().lookup("find-match") {
-                for &(m_start, m_end) in &matches_bytes {
-                    let s = self.buffer.iter_at_offset(m_start);
-                    let e = self.buffer.iter_at_offset(m_end);
-                    self.buffer.apply_tag(&tag, &s, &e);
-                }
+        if !matches_bytes.is_empty()
+            && let Some(tag) = self.buffer.tag_table().lookup("find-match")
+        {
+            for &(m_start, m_end) in &matches_bytes {
+                let s = self.buffer.iter_at_offset(m_start);
+                let e = self.buffer.iter_at_offset(m_end);
+                self.buffer.apply_tag(&tag, &s, &e);
             }
         }
         
@@ -3907,7 +3907,7 @@ impl Editor {
         self.buffer.select_range(&start_iter, &end_iter);
         
         // Scroll to it.
-        let mut iter = start_iter.clone();
+        let mut iter = start_iter;
         self.view.scroll_to_iter(&mut iter, 0.1, false, 0.0, 0.0);
     }
 

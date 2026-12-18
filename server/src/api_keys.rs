@@ -71,6 +71,8 @@ pub struct ApiKey {
 
 /// `GET /me/keys`: your keys, newest first. Never the keys themselves, which aren't stored.
 pub async fn list_keys(State(state): State<AppState>, CurrentUser(me): CurrentUser) -> ApiResult<Json<Vec<ApiKey>>> {
+    // sqlx rows are positional tuples; naming them wouldn't help readers.
+    #[allow(clippy::type_complexity)]
     let rows: Vec<(String, String, String, i64, Option<i64>, Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT k.id, k.name, k.scope, k.created_at, k.last_used_at, k.notebook_id, nb.name
          FROM api_keys k LEFT JOIN notebooks nb ON nb.id = k.notebook_id AND nb.deleted_at IS NULL
@@ -235,6 +237,8 @@ impl FromRequestParts<AppState> for KeyUser {
             .map(str::trim)
             .filter(|t| t.starts_with(KEY_PREFIX))
             .ok_or(AppError::BadKey)?;
+        // sqlx rows are positional tuples; naming them wouldn't help readers.
+        #[allow(clippy::type_complexity)]
         let row: Option<(String, String, String, Option<i64>, Option<String>, String, String, String, bool, ScribeAccess, Option<String>)> = sqlx::query_as(
             "SELECT k.id, k.name, k.scope, k.last_used_at, k.notebook_id, u.id, u.username, u.display_name, u.is_admin, u.scribe_access, u.daily_notebook_id
              FROM api_keys k JOIN users u ON u.id = k.user_id

@@ -707,10 +707,10 @@ async fn scribe_turn(state: &AppState, me: &User, cfg: &ChatConfig, messages: &[
             if name == "search_notes" && tx.send(event("sources", json!({ "query": found.query, "terms": found.terms, "notes": found.notes }))).await.is_err() {
                 return Ok(());
             }
-            if let Some(action) = action {
-                if tx.send(event("action", serde_json::to_value(action).unwrap())).await.is_err() {
-                    return Ok(());
-                }
+            if let Some(action) = action
+                && tx.send(event("action", serde_json::to_value(action).unwrap())).await.is_err()
+            {
+                return Ok(());
             }
             messages.push(json!({ "role": "tool", "tool_call_id": call["id"], "content": result }));
         }
@@ -1247,11 +1247,11 @@ impl From<AppError> for ToolError {
     }
 }
 
-impl ToolError {
-    fn to_string(&self) -> String {
+impl std::fmt::Display for ToolError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ToolError::NotFound => "There's no such note you can see".into(),
-            ToolError::Other(m) => m.clone(),
+            ToolError::NotFound => f.write_str("There's no such note you can see"),
+            ToolError::Other(m) => f.write_str(m),
         }
     }
 }
