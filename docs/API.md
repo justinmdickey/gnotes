@@ -182,7 +182,7 @@ Errors have a status and a JSON body saying what went wrong:
 | 401 | No key, or a wrong or revoked one |
 | 403 | Not allowed: a read-only key writing, an Add only key changing or deleting, or a note you can only view |
 | 404 | No such note or notebook, or you can't see it (or it's outside the notebook the key is limited to) |
-| 409 | Can't right now, e.g. search by meaning isn't set up |
+| 409 | Can't right now, e.g. search by meaning isn't set up. When an AI service failed, the body also has `reason` (`offline`, `unreachable`, `timeout`, `rate_limit`, `auth` or `error`) and `upstream`, the service's own one-line message or `null`; `message` already says it in plain words |
 
 ## Details
 

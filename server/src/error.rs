@@ -23,11 +23,18 @@ pub enum AppError {
     TooManyAttempts,
     /// The chat service answered 400 to a request that offered tools; fall back to answer-only.
     ToolsRejected,
+    /// An AI service failed. `reason` is one of `offline`, `unreachable`, `timeout`, `rate_limit`,
+    /// `auth`, `error`; `message` says it in plain words; `upstream` is the service's own message.
+    Ai { reason: &'static str, message: String, upstream: Option<String> },
     Internal(anyhow::Error),
 }
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
+        if let AppError::Ai { reason, message, upstream } = self {
+            let body = json!({ "error": "conflict", "message": message, "reason": reason, "upstream": upstream });
+            return (StatusCode::CONFLICT, Json(body)).into_response();
+        }
         let (status, code, message) = match self {
             AppError::BadRequest(m) => (StatusCode::BAD_REQUEST, "bad_request", m),
             AppError::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized", "Not logged in".into()),
@@ -46,6 +53,7 @@ impl IntoResponse for AppError {
                 "Too many wrong passwords. Try again in 15 minutes.".into(),
             ),
             AppError::ToolsRejected => (StatusCode::CONFLICT, "conflict", "The chat service doesn't support tools".into()),
+            AppError::Ai { .. } => unreachable!("answered above"),
             AppError::Internal(e) => {
                 tracing::error!("internal error: {e:#}");
                 (StatusCode::INTERNAL_SERVER_ERROR, "internal", "Internal error".into())

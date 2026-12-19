@@ -319,7 +319,7 @@ pub async fn transcribe(
         let status = res.status();
         let body = res.text().await.unwrap_or_default();
         tracing::warn!("transcription failed with {status}: {body}");
-        return Err(AppError::Conflict("The transcription service returned an error".into()));
+        return Err(crate::chat::explain("transcription", Some(status.as_u16()), false, &body));
     }
     let body: Value = res.json().await?;
     let text = body.get("text").and_then(Value::as_str).unwrap_or_default().trim().to_owned();
@@ -348,7 +348,7 @@ async fn send_recording(
     }
     req.send().await.map_err(|e| {
         tracing::warn!("transcription request failed: {e:#}");
-        AppError::Conflict("Couldn't reach the transcription service".into())
+        crate::chat::explain("transcription", None, e.is_timeout(), "")
     })
 }
 

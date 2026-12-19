@@ -1764,6 +1764,50 @@ async fn fake_tidier(rewrite: Rewrite) -> String {
     url
 }
 
+/// A chat model that always answers `status` with `body`.
+async fn failing_ai(status: u16, body: &'static str) -> String {
+    let fake = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(move || async move { (axum::http::StatusCode::from_u16(status).unwrap(), body) }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, fake).await });
+    url
+}
+
+#[tokio::test]
+async fn ai_failures_say_what_happened() {
+    let dir = TempDir::new().unwrap();
+    let server = start(&dir).await;
+    auth::create_user(&server.state.db, "root", "", "password123", true).await.unwrap();
+    let root = login(&server.base, "root").await;
+    let alice = user(&server, "alice").await;
+    let res = import(&alice, None, vec![("Plan.md", b"Plan\ncall Bob".to_vec())]).await;
+    assert!(res.status().is_success());
+    let plan = alice.get("/tree").await["notes"][0]["id"].as_str().unwrap().to_owned();
+    let path = format!("/notes/{plan}/tidy");
+
+    let cases: [(u16, &'static str, &str, &str); 4] = [
+        (503, r#"{"error":{"message":"nobody has chat models online right now"}}"#, "offline", "The AI model is offline right now. Try again in a few minutes."),
+        (429, "{}", "rate_limit", "The AI service is busy or over its limit. Try again in a minute."),
+        (401, "{}", "auth", "The AI service refused this server's API key. An admin needs to fix it in Settings."),
+        (500, r#"{"error":"the model fell over"}"#, "error", "The AI service said: the model fell over"),
+    ];
+    for (status, body, reason, message) in cases {
+        let url = failing_ai(status, body).await;
+        root.send(reqwest::Method::PUT, "/admin/settings/summary", json!({ "url": url, "model": "m" })).await;
+        let res = alice.send(reqwest::Method::POST, &path, json!({})).await;
+        assert_eq!(res.status(), 409);
+        let err: Value = res.json().await.unwrap();
+        assert_eq!((err["reason"].as_str(), err["message"].as_str()), (Some(reason), Some(message)), "{err}");
+    }
+    // Nothing listening at all.
+    root.send(reqwest::Method::PUT, "/admin/settings/summary", json!({ "url": "http://127.0.0.1:1/v1", "model": "m" })).await;
+    let err: Value = alice.send(reqwest::Method::POST, &path, json!({})).await.json().await.unwrap();
+    assert_eq!(err["reason"], "unreachable", "{err}");
+}
+
 #[tokio::test]
 async fn tidy_up_never_loses_anything() {
     let rewrite: Rewrite = std::sync::Arc::new(std::sync::Mutex::new(|n| n.to_owned()));

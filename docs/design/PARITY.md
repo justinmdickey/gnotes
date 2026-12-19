@@ -96,6 +96,7 @@ The ledger of DESIGN-SYSTEM.md section 8: one row per feature, one column per cl
 | Scribe chat with citations and Undo | ✓ | ✓ | ✓ |
 | Summary | ✓ | ✓ | ✓ |
 | Tidy Up, Edit with AI, AI Prompt | ✓ | ✓ | ✓ |
+| AI failures say what happened (offline, unreachable, timeout, rate limit, bad key, the service's own message) and offer Try Again | ✓ | ✓ | ✓ |
 | Photo text (OCR) | ✓ | ✓ (Get Text) | ✓ |
 | Voice memo, transcript after recording | ✓ | ✓ | ✓ |
 | Live transcript while recording | ✓ | ✓ | planned (needs the realtime websocket) |

@@ -115,11 +115,17 @@ impl Embedder {
 /// The embeddings service failed (down, refused, or answered nonsense), as opposed to a problem
 /// with one note. The whole run stops and is retried later.
 #[derive(Debug)]
-struct ServiceError(String);
+struct ServiceError {
+    why: String,
+    /// What the service answered, if it did, and what it said.
+    status: Option<u16>,
+    body: String,
+    timed_out: bool,
+}
 
 impl std::fmt::Display for ServiceError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.why)
     }
 }
 
@@ -295,7 +301,7 @@ async fn embed_note(state: &AppState, cfg: &ChatConfig, id: &str) -> anyhow::Res
 
 /// Asks the service for one embedding per input, scaled to length 1 so similarity is a dot product.
 async fn embed(state: &AppState, cfg: &ChatConfig, inputs: &[String]) -> anyhow::Result<Vec<Vec<f32>>> {
-    let fail = |why: String| anyhow::Error::new(ServiceError(why));
+    let fail = |why: String| anyhow::Error::new(ServiceError { why, status: None, body: String::new(), timed_out: false });
     let mut req = state
         .http
         .post(format!("{}/embeddings", cfg.url))
@@ -304,11 +310,14 @@ async fn embed(state: &AppState, cfg: &ChatConfig, inputs: &[String]) -> anyhow:
     if let Some(key) = &cfg.key {
         req = req.bearer_auth(key);
     }
-    let res = req.send().await.map_err(|e| fail(format!("request failed: {e}")))?;
+    let res = req.send().await.map_err(|e| {
+        anyhow::Error::new(ServiceError { why: format!("request failed: {e}"), status: None, body: String::new(), timed_out: e.is_timeout() })
+    })?;
     if !res.status().is_success() {
         let status = res.status();
         let body = res.text().await.unwrap_or_default();
-        return Err(fail(format!("answered {status}: {body}")));
+        let why = format!("answered {status}: {body}");
+        return Err(anyhow::Error::new(ServiceError { why, status: Some(status.as_u16()), body, timed_out: false }));
     }
     let body: Value = res.json().await.map_err(|e| fail(format!("unreadable answer: {e}")))?;
     let mut data: Vec<(u64, Vec<f32>)> = body["data"]
@@ -362,7 +371,10 @@ pub(crate) async fn matches(state: &AppState, user: &str, cfg: &ChatConfig, quer
     let input = format!("{}{query}", instructions(&cfg.model).0);
     let mut q = embed(state, cfg, &[input]).await.map_err(|e| {
         tracing::warn!("semantic search query failed: {e:#}");
-        AppError::Conflict("Couldn't reach the semantic search service".into())
+        match e.downcast_ref::<ServiceError>() {
+            Some(s) => crate::chat::explain("semantic search", s.status, s.timed_out, &s.body),
+            None => AppError::Conflict("Couldn't reach the semantic search service".into()),
+        }
     })?;
     let q = q.remove(0);
     let rows: Vec<(String, String, String, Vec<u8>)> = sqlx::query_as(concat!(

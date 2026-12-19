@@ -1241,7 +1241,7 @@ impl From<AppError> for ToolError {
     fn from(e: AppError) -> Self {
         match e {
             AppError::NotFound => ToolError::NotFound,
-            AppError::BadRequest(m) | AppError::NotAllowed(m) | AppError::Conflict(m) => ToolError::Other(m),
+            AppError::BadRequest(m) | AppError::NotAllowed(m) | AppError::Conflict(m) | AppError::Ai { message: m, .. } => ToolError::Other(m),
             _ => ToolError::Other("Something went wrong".into()),
         }
     }
@@ -1528,14 +1528,15 @@ pub async fn ask(State(state): State<AppState>, CurrentUser(me): CurrentUser, Js
     let (tx, rx) = mpsc::channel(4096);
     tokio::spawn(async move {
         if let Err(e) = turn(state, me, embed_cfg, chat_cfg, earlier, question, tx.clone()).await {
-            let message = match e {
-                AppError::Conflict(m) | AppError::BadRequest(m) => m,
+            let (message, reason, upstream) = match e {
+                AppError::Conflict(m) | AppError::BadRequest(m) => (m, None, None),
+                AppError::Ai { reason, message, upstream } => (message, Some(reason), upstream),
                 other => {
                     tracing::error!("ask failed: {other:?}");
-                    "Something went wrong".into()
+                    ("Something went wrong".into(), None, None)
                 }
             };
-            let _ = tx.send(event("error", json!({ "message": message }))).await;
+            let _ = tx.send(event("error", json!({ "message": message, "reason": reason, "upstream": upstream }))).await;
         }
     });
     let events = futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|e| (Ok::<_, Infallible>(e), rx)) });

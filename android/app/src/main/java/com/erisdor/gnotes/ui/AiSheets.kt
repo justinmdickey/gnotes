@@ -116,6 +116,11 @@ fun AiNoteSheet(container: AppContainer, noteId: String, kind: AiKind, text: Str
                 }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 8.dp)) }
+            // Tidy up has no form to press again, so a failure offers it here.
+            if (error != null && !busy && kind == AiKind.Tidy) Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
+                GTextButton(onClick = onDismiss, tone = Tone.Quiet) { Text("Close") }
+                Button(onClick = ::run) { Text("Try again") }
+            }
         }
     }
 }
