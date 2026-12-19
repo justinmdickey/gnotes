@@ -461,7 +461,7 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
         return if (z > s) s until z else null
     }
 
-    fun clearSel() { xsel = null; dragging = false; edge = 0 }
+    fun clearSel() { xsel = null; dragging = false; edge = 0; pasteMenu = 0 }
 
     /** True when the selection runs right over [e], a block with no text of its own (a table, a picture, a board): it is copied and deleted with the rest. */
     fun covers(e: EBlock): Boolean {
@@ -670,7 +670,7 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
         return if (clip.itemCount > 0) clip.getItemAt(0).coerceToText(c)?.toString()?.takeIf { it.isNotEmpty() } else null
     }
 
-    private class Hit(val e: EBlock, val vis: Int, val word: IntRange)
+    private class Hit(val e: EBlock, val vis: Int, val word: IntRange, val onText: Boolean)
 
     /** The text position under [p] (editor coordinates): the nearest text block vertically, and the character in it. */
     private fun hit(p: Offset): Hit? {
@@ -690,7 +690,10 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
         val w = lay.getWordBoundary(disp.coerceAtMost(maxOf(0, lay.layoutInput.text.length - 1)))
         val v = e.toVis(disp - 1, due)
         val ws = e.toVis((w.start - 1).coerceAtLeast(0), due); val we = e.toVis((w.end - 1).coerceAtLeast(0), due)
-        return Hit(e, v, ws..maxOf(ws, we))
+        // A press in empty space or past the end of a line is not on a word: it places the caret instead of selecting one.
+        val line = lay.getLineForVerticalPosition(local.y.coerceIn(0f, lay.size.height.toFloat()))
+        val on = com.erisdor.gnotes.data.PressTarget.onText(local.x, local.y, lay.getLineLeft(line), lay.getLineRight(line), lay.size.height.toFloat(), 12f)
+        return Hit(e, v, ws..maxOf(ws, we), on)
     }
 
     private fun pos(id: Long, off: Int): Pair<Int, Int> = items.indexOfFirst { it.id == id } to off
@@ -700,9 +703,30 @@ internal class BlockEditor(initial: String, focusOffset: Int, val scope: Corouti
         edge = if (p.y < edgePx) -1 else if (p.y > viewH - edgePx) 1 else 0
     }
 
+    /** Bumped to ask the selection overlay for a Paste menu at the caret (a long press on empty space); 0 when there is none. */
+    var pasteMenu by mutableIntStateOf(0)
+
+    /** A long press away from any word: the caret goes to visible offset [vis] of [e] and a Paste menu opens there. */
+    private fun placeCaret(e: EBlock, vis: Int) {
+        clearSel(); linkPop = null
+        focus(e.id, -1)
+        e.field?.edit { selection = TextRange(1 + vis.coerceIn(0, e.vis().length)) }
+        pasteMenu = ++serial
+    }
+
+    /** Pastes the clipboard at the caret, over the selection if there is one. */
+    fun pasteAtCaret() {
+        val t = getClip() ?: return
+        val e = focused() ?: return
+        val v = e.vsel()
+        if (t.contains('\n')) paste(e, v.min, v.max, t) else insertText(t)
+    }
+
     /** A long press at [p]: the word under it is selected and the finger can now drag to widen it, over as many blocks as it likes. */
     fun beginDrag(p: Offset): Boolean {
         val h = hit(p) ?: return false
+        if (!h.onText) { placeCaret(h.e, h.vis); return false }
+        pasteMenu = 0
         dragging = true
         word = Triple(h.e.id, h.word.first, h.word.last)
         xsel = XSel(h.e.id, h.word.first, h.e.id, h.word.last)

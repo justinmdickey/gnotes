@@ -76,7 +76,7 @@ internal suspend fun PointerInputScope.selectionGestures(ed: BlockEditor, @Suppr
             }
             o
         }
-        if (outcome == 1) { ed.linkPop = null; if (ed.xsel != null && !ed.nearHandle(down.position)) ed.clearSel(); return@awaitEachGesture }
+        if (outcome == 1) { ed.linkPop = null; ed.pasteMenu = 0; if (ed.xsel != null && !ed.nearHandle(down.position)) ed.clearSel(); return@awaitEachGesture }
         if (outcome != null) return@awaitEachGesture
         // A long press.
         ed.linkPop = null
@@ -153,6 +153,7 @@ internal class EditorToolbar(private val base: TextToolbar, private val ed: Bloc
         if (ed.xsel != null || onCopyRequested != null) return
         base.showMenu(rect, null, onPasteRequested, null) { ed.selectAll() }
     }
+    fun showPaste(rect: Rect, paste: () -> Unit, all: () -> Unit) = base.showMenu(rect, null, paste, null, all)
     fun show(rect: Rect, copy: () -> Unit, paste: () -> Unit, cut: () -> Unit, all: () -> Unit) = base.showMenu(rect, copy, paste, cut, all)
     fun close() = base.hide()
 }
@@ -191,6 +192,24 @@ internal fun SelectionOverlay(ed: BlockEditor, state: LazyListState, toolbar: Ed
                 all = { ed.selectAll() },
             )
         } else toolbar.close()
+    }
+    // A long press on empty space puts the caret there and offers Paste (the way a native field does); the next tap or edit drops the menu.
+    val pm = ed.pasteMenu
+    LaunchedEffect(pm) {
+        if (pm == 0) { if (ed.xsel == null) toolbar.close(); return@LaunchedEffect }
+        if (ed.xsel != null) return@LaunchedEffect
+        // The field takes focus a beat after the press; wait for the caret to be on screen.
+        var at: Pair<Offset, Float>? = null
+        repeat(20) { if (at == null) { at = ed.caretPoint(); if (at == null) withFrameNanos { } } }
+        val (pt, lh) = at ?: return@LaunchedEffect
+        toolbar.showPaste(
+            Rect(pt.x + ed.origin.x, pt.y - lh + ed.origin.y, pt.x + ed.origin.x + 1f, pt.y + ed.origin.y),
+            paste = { ed.pasteAtCaret(); ed.pasteMenu = 0 },
+            all = { ed.pasteMenu = 0; ed.selectAll() },
+        )
+        // Gone when the caret moves elsewhere (a tap, typing).
+        val start = ed.focused()?.field?.selection
+        snapshotFlow { ed.focused()?.field?.selection }.collect { if (it != start) { ed.pasteMenu = 0; toolbar.close() } }
     }
     DisposableEffect(Unit) { onDispose { toolbar.close() } }
     LaunchedEffect(ctx) { ed.context = ctx }
