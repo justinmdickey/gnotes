@@ -49,6 +49,7 @@
 //! invite <file>             a new account's invite link goes in <file>
 //! save-service <kind>|<url>|<model>         kind: whisper, vision, summary or embed
 //! set-combo <row>|<choice>  picks <choice> in the open dialog's row titled <row> ("Style|OLED")
+//! show-row <title>          scrolls the open dialog to the row with that title
 //! pick-accent <name>        clicks that swatch of Appearance's Accent row
 //! import <path>             as Settings › Import
 //! summary                  opens the open note's Summary view
@@ -746,6 +747,19 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
             match (row, index) {
                 (Some(row), Some(i)) => row.set_selected(i),
                 _ => eprintln!("drive: set-combo: no row {title:?} with {choice:?}"),
+            }
+        }
+        "show-row" => {
+            // Scrolls the dialog so the row's group starts near the top.
+            let row = main.window.visible_dialog().and_then(|d| find::<adw::PreferencesRow>(d.upcast_ref(), &|r| r.title() == arg));
+            let scroller = row.as_ref().and_then(|r| r.ancestor(gtk::ScrolledWindow::static_type())).and_downcast::<gtk::ScrolledWindow>();
+            let content = scroller.as_ref().and_then(|s| s.child()).and_then(|v| v.first_child());
+            match (row, scroller, content) {
+                (Some(row), Some(scroller), Some(content)) => {
+                    let y = row.compute_point(&content, &gtk::graphene::Point::new(0.0, 0.0)).map_or(0.0, |p| p.y());
+                    scroller.vadjustment().set_value(f64::from(y) - 60.0);
+                }
+                _ => eprintln!("drive: show-row: no row {arg:?}"),
             }
         }
         "pick-accent" => {

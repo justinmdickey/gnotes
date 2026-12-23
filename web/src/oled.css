@@ -84,3 +84,11 @@
 [data-style="oled"] .boxed-list > li + li {
   border-top: none;
 }
+
+/* The sidebar's current row: the accent, soft behind and full on the words (on a wide window; a phone's list has no current row). */
+@media (min-width: 701px) {
+  [data-style="oled"] nav .row.selected:not(.heading .row) {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+}

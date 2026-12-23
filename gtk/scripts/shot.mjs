@@ -6,7 +6,7 @@
 //   screens: login local local:settings home note:<title> notebook:<name> recent search:<query> shared trash
 //            share:<title> move:<title> new-notebook menu shortcuts notemenu:<title> styles:<title> scribe tasks new-task
 //            reminder (a reminder's alert)   (default: home note:Groceries)
-//            settings:types (Note Types in Preferences) picktype:<title> (a note's type picker)
+//            settings:appearance (Preferences, scrolled to Appearance) settings:types (Note Types in Preferences) picktype:<title> (a note's type picker)
 //            view:<name> (a saved view as a table; "Bookshelf" is seeded)
 //   --narrow | --wide     window size (default: both)
 //   --size <w>x<h>        one window size of your own, named by its size (for example 1920x1080)
@@ -152,6 +152,8 @@ for (const target of targets) {
             ? { GNOTES_LOCAL: "1", GNOTES_OPEN: target.split(":").slice(1).join(":") || "home", GNOTES_SHOT: file }
             : target === "reminder"
               ? { GNOTES_DRIVE: ["wait-tree", `remind ${JSON.stringify(reminder)}`, "sleep 600", `shot ${file}`, "quit"].join("\n") }
+              : target === "settings:appearance"
+                ? { GNOTES_DRIVE: ["wait-tree", "open settings", "sleep 800", "show-row Style", "sleep 500", `shot ${file}`, "quit"].join("\n") }
               : { GNOTES_OPEN: openTarget, GNOTES_SHOT: file }),
           ...(target === "scribe" ? { GNOTES_SHOT_DELAY: "6000" } : {}),
           ...(flag("--my-theme") ? { XDG_CONFIG_HOME: join(homedir(), ".config") } : {}),

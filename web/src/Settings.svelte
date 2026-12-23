@@ -1077,7 +1077,7 @@
   }
 
   /* Accent: its name on a line of its own, the eight swatches spread under it. */
-  .accent-row {
+  .boxed li.accent-row {
     flex-direction: column;
     align-items: stretch;
     gap: 4px;
@@ -1086,7 +1086,8 @@
   .swatches {
     display: flex;
     justify-content: space-between;
-    max-width: 400px;
+    /* The discs line up with the row's words: a swatch is a 40px target around a 30px disc. */
+    margin: 0 -5px;
   }
 
   .swatch {
