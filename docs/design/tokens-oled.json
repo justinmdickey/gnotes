@@ -1,0 +1,311 @@
+{
+ "meta": {
+  "name": "gnotes OLED style",
+  "note": "The second look of the GTK and web clients (Preferences > Appearance > Style > OLED): the suite's design system, black ground, one accent, Inter. Same token names as tokens.json; only what differs from the GTK look is listed, everything else falls through. scripts/gen-tokens.py writes web/src/tokens-oled.css, gtk/src/ui/tokens-oled.css, tokens-oled-dark.css and the accent table in tokens.rs from this file. Android is not built from it: it has the suite look already."
+ },
+ "color": {
+  "window-bg": {
+   "light": "#f1f1ee",
+   "dark": "#000000",
+   "role": "background"
+  },
+  "view-bg": {
+   "light": "#f1f1ee",
+   "dark": "#000000",
+   "role": "background"
+  },
+  "sidebar-bg": {
+   "light": "#f9f9f7",
+   "dark": "#0e0e0e",
+   "role": "surface"
+  },
+  "headerbar-bg": {
+   "light": "#f1f1ee",
+   "dark": "#000000",
+   "role": "background"
+  },
+  "dialog-bg": {
+   "light": "#f9f9f7",
+   "dark": "#0e0e0e",
+   "role": "surface"
+  },
+  "popover-bg": {
+   "light": "#ffffff",
+   "dark": "#141414",
+   "role": "raised"
+  },
+  "card-bg": {
+   "light": "#f9f9f7",
+   "dark": "#0e0e0e",
+   "role": "surface"
+  },
+  "fg": {
+   "light": "#161616",
+   "dark": "#f2f2f2",
+   "role": "text"
+  },
+  "dim-fg": {
+   "light": "#575757",
+   "dark": "#a6a6a6",
+   "role": "text-secondary"
+  },
+  "border": {
+   "light": "#e4e4e0",
+   "dark": "#1a1a1a",
+   "role": "hairline"
+  },
+  "hover": {
+   "light": "#000000/5",
+   "dark": "#ffffff/6"
+  },
+  "active": {
+   "light": "#000000/9",
+   "dark": "#ffffff/11"
+  },
+  "button-bg": {
+   "light": "#000000/7",
+   "dark": "#ffffff/10"
+  },
+  "button-hover": {
+   "light": "#000000/11",
+   "dark": "#ffffff/15"
+  },
+  "button-active": {
+   "light": "#000000/18",
+   "dark": "#ffffff/22"
+  },
+  "entry-bg": {
+   "light": "#000000/6",
+   "dark": "#ffffff/8"
+  },
+  "scrim": {
+   "light": "#000000/40",
+   "dark": "#000000/60",
+   "role": "scrim"
+  },
+  "destructive": {
+   "light": "#b3261e",
+   "dark": "#cf6679",
+   "role": "error"
+  },
+  "destructive-bg": {
+   "light": "#b3261e",
+   "dark": "#b3261e",
+   "role": "destructive"
+  },
+  "success": {
+   "light": "#157a3c",
+   "dark": "#22c55e",
+   "role": "success"
+  },
+  "success-bg": {
+   "light": "#157a3c",
+   "dark": "#22c55e",
+   "role": "success"
+  },
+  "warning": {
+   "light": "#a3530a",
+   "dark": "#f59e0b",
+   "role": "warning"
+  },
+  "warning-bg": {
+   "light": "#a3530a",
+   "dark": "#f59e0b",
+   "role": "warning"
+  },
+  "shared": {
+   "light": "#1f5fcc",
+   "dark": "#3b82f6",
+   "role": "info",
+   "note": "Blue, not the GTK look's yellow: next to a gold accent a yellow badge would read as the accent."
+  },
+  "toast-bg": {
+   "light": "#161616",
+   "dark": "#262626"
+  },
+  "toast-fg": {
+   "light": "#f2f2f2",
+   "dark": "#f2f2f2"
+  },
+  "fab-scrim": {
+   "light": "#f1f1ee/72",
+   "dark": "#000000/72"
+  }
+ },
+ "code": {
+  "bg": {
+   "light": "#ffffff/60",
+   "dark": "#ffffff/6",
+   "note": "A lift, as everywhere in this look: lighter than the ground in both themes (the GTK look darkens it in light). Keeps the code colours at 4.5:1."
+  }
+ },
+ "accent": {
+  "note": "The suite's eight swatches, in its order, Gold the default. fill: buttons, switches, the swatch itself, the same in both themes, with `fg` on it. text: the accent as text, icon or ring on the ground; dark = the fill, light = a darker tone that reads 4.5:1 on the light ground. Gold's light text tone is darker here than the suite's bright gold: gnotes sets links and note text in it.",
+  "default": "gold",
+  "fg": "#000000",
+  "soft": {
+   "light": 20,
+   "dark": 16
+  },
+  "swatches": [
+   {
+    "id": "gold",
+    "name": "Gold",
+    "fill": "#e9b949",
+    "text-light": "#866200"
+   },
+   {
+    "id": "orange",
+    "name": "Orange",
+    "fill": "#f08a4b",
+    "text-light": "#ac5002"
+   },
+   {
+    "id": "red",
+    "name": "Red",
+    "fill": "#e5646e",
+    "text-light": "#c53046"
+   },
+   {
+    "id": "pink",
+    "name": "Pink",
+    "fill": "#e883b5",
+    "text-light": "#b0417d"
+   },
+   {
+    "id": "purple",
+    "name": "Purple",
+    "fill": "#a98bff",
+    "text-light": "#7950d2"
+   },
+   {
+    "id": "blue",
+    "name": "Blue",
+    "fill": "#5b9bf5",
+    "text-light": "#1a68cc"
+   },
+   {
+    "id": "teal",
+    "name": "Teal",
+    "fill": "#3cc4b5",
+    "text-light": "#03776d"
+   },
+   {
+    "id": "green",
+    "name": "Green",
+    "fill": "#6cc56f",
+    "text-light": "#017c1c"
+   }
+  ]
+ },
+ "font": {
+  "sans": [
+   "Inter Variable",
+   "Inter",
+   "Adwaita Sans",
+   "Cantarell",
+   "system-ui",
+   "sans-serif"
+  ],
+  "note": "The web client bundles Inter (the Latin files are kept for offline use); GTK uses Inter when the desktop has it and Adwaita Sans, which is drawn from Inter, when not."
+ },
+ "radius": {
+  "sm": 6,
+  "base": 8,
+  "md": 12,
+  "lg": 14,
+  "pill": 999
+ },
+ "shadow": {
+  "note": "The suite has no shadows: a floating thing is a lighter fill with a one-pixel ring.",
+  "sm": {
+   "light": "none",
+   "dark": "none"
+  },
+  "md": {
+   "light": "0 0 0 1px #d6d6d1",
+   "dark": "0 0 0 1px #262626"
+  },
+  "lg": {
+   "light": "0 0 0 1px #d6d6d1",
+   "dark": "0 0 0 1px #262626"
+  },
+  "fab": {
+   "light": "0 0 0 1px #d6d6d1",
+   "dark": "0 0 0 1px #262626"
+  }
+ },
+ "extra": {
+  "note": "Roles the suite has and the GTK look does not; only the OLED stylesheets (web/src/oled.css, gtk/src/ui/oled.css) use them.",
+  "track": {
+   "light": "#d6d6d1",
+   "dark": "#262626",
+   "use": "the off part of a switch, the ring around a floating thing, the outline of a quiet button"
+  },
+  "muted-fg": {
+   "light": "#696969",
+   "dark": "#8c8c8c",
+   "use": "tracked-caps labels, hints, counts"
+  },
+  "raised": {
+   "light": "#ffffff",
+   "dark": "#141414",
+   "use": "a fill one step above a card: a row under the pointer in a list on `surface`"
+  }
+ },
+ "adw": {
+  "note": "GTK only: the libadwaita variables the OLED look sets, each from a token above or a literal. Written both as a CSS variable and as a named colour (@window_bg_color), since style.css and libadwaita use both.",
+  "window-bg-color": "window-bg",
+  "window-fg-color": "fg",
+  "view-bg-color": "view-bg",
+  "view-fg-color": "fg",
+  "headerbar-bg-color": "headerbar-bg",
+  "headerbar-fg-color": "fg",
+  "headerbar-border-color": "border",
+  "headerbar-backdrop-color": "headerbar-bg",
+  "headerbar-shade-color": "border",
+  "headerbar-darker-shade-color": "border",
+  "sidebar-bg-color": "sidebar-bg",
+  "sidebar-fg-color": "fg",
+  "sidebar-backdrop-color": "sidebar-bg",
+  "sidebar-shade-color": "border",
+  "sidebar-border-color": "border",
+  "secondary-sidebar-bg-color": "sidebar-bg",
+  "secondary-sidebar-fg-color": "fg",
+  "secondary-sidebar-backdrop-color": "sidebar-bg",
+  "secondary-sidebar-shade-color": "border",
+  "secondary-sidebar-border-color": "border",
+  "card-bg-color": "card-bg",
+  "card-fg-color": "fg",
+  "card-shade-color": "border",
+  "dialog-bg-color": "dialog-bg",
+  "dialog-fg-color": "fg",
+  "popover-bg-color": "popover-bg",
+  "popover-fg-color": "fg",
+  "popover-shade-color": "border",
+  "thumbnail-bg-color": "popover-bg",
+  "thumbnail-fg-color": "fg",
+  "overview-bg-color": "sidebar-bg",
+  "overview-fg-color": "fg",
+  "shade-color": "border",
+  "scrollbar-outline-color": "window-bg",
+  "destructive-color": "destructive",
+  "destructive-bg-color": "destructive-bg",
+  "destructive-fg-color": "#ffffff",
+  "error-color": "destructive",
+  "error-bg-color": "destructive-bg",
+  "error-fg-color": "#ffffff",
+  "success-color": "success",
+  "success-bg-color": "success-bg",
+  "success-fg-color": {
+   "light": "#ffffff",
+   "dark": "#000000"
+  },
+  "warning-color": "warning",
+  "warning-bg-color": "warning-bg",
+  "warning-fg-color": {
+   "light": "#ffffff",
+   "dark": "#000000"
+  }
+ }
+}

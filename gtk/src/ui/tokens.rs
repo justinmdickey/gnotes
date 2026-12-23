@@ -77,3 +77,35 @@ pub const RADIUS_PILL: i32 = 999;
 pub const MOTION_FAST_MS: u32 = 150;
 pub const MOTION_SLIDE_MS: u32 = 340;
 pub const TEXT_ROOT_PX: i32 = 15;
+
+// The OLED style (docs/design/tokens-oled.json). `OLED_*` stands in for the constant of the same name above.
+
+/// One accent to pick in Appearance: its saved id, its name, the fill, and the tone for text on the light ground.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Accent {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub fill: &'static str,
+    pub text_light: &'static str,
+}
+
+pub const OLED_ACCENTS: [Accent; 8] = [
+    Accent { id: "gold", name: "Gold", fill: "#e9b949", text_light: "#866200" },
+    Accent { id: "orange", name: "Orange", fill: "#f08a4b", text_light: "#ac5002" },
+    Accent { id: "red", name: "Red", fill: "#e5646e", text_light: "#c53046" },
+    Accent { id: "pink", name: "Pink", fill: "#e883b5", text_light: "#b0417d" },
+    Accent { id: "purple", name: "Purple", fill: "#a98bff", text_light: "#7950d2" },
+    Accent { id: "blue", name: "Blue", fill: "#5b9bf5", text_light: "#1a68cc" },
+    Accent { id: "teal", name: "Teal", fill: "#3cc4b5", text_light: "#03776d" },
+    Accent { id: "green", name: "Green", fill: "#6cc56f", text_light: "#017c1c" },
+];
+pub const OLED_ACCENT_DEFAULT: &str = "gold";
+pub const OLED_ACCENT_FG: &str = "#000000";
+/// The accent's share in the fill behind a selected row, in percent.
+pub const OLED_ACCENT_SOFT_LIGHT: u32 = 20;
+pub const OLED_ACCENT_SOFT_DARK: u32 = 16;
+pub const OLED_SHARED: Themed = Themed { light: Rgba { hex: "#1f5fcc", alpha: 1.00 }, dark: Rgba { hex: "#3b82f6", alpha: 1.00 } };
+pub const OLED_TOAST_BG: Themed = Themed { light: Rgba { hex: "#161616", alpha: 1.00 }, dark: Rgba { hex: "#262626", alpha: 1.00 } };
+pub const OLED_TOAST_FG: Themed = Themed { light: Rgba { hex: "#f2f2f2", alpha: 1.00 }, dark: Rgba { hex: "#f2f2f2", alpha: 1.00 } };
+pub const OLED_FAB_SCRIM: Themed = Themed { light: Rgba { hex: "#f1f1ee", alpha: 0.72 }, dark: Rgba { hex: "#000000", alpha: 0.72 } };
+pub const OLED_CODE_BG: Themed = Themed { light: Rgba { hex: "#ffffff", alpha: 0.60 }, dark: Rgba { hex: "#ffffff", alpha: 0.06 } };
