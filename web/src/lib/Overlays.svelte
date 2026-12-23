@@ -133,7 +133,7 @@
     width: 36px;
     height: 36px;
     border-radius: 50%;
-    background: rgb(53 132 228 / 30%);
+    background: color-mix(in srgb, var(--accent-bg) 30%, transparent);
     color: var(--toast-action);
   }
 

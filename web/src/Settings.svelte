@@ -11,6 +11,9 @@
   import { app, colorFor, endSession, goBack, importable, importNotes, setUser } from "./lib/store.svelte";
   import { ask, media, scrollEdge, toast } from "./lib/ui.svelte";
   import { disablePush, enablePush, push } from "./lib/reminders.svelte";
+  import { ACCENTS } from "./lib/accents";
+  import { showsAccent, STYLES, THEMES, type Style, type Theme } from "./lib/appearance";
+  import { appearance, setAccent, setStyle, setTheme } from "./lib/appearance.svelte";
 
   /** Shown on phones as a page over the tabs, like them but with a back chevron, rather than a full screen with Back. */
   let { tab = false }: { tab?: boolean } = $props();
@@ -405,6 +408,46 @@
             onclick={() => (push.state === "on" ? disablePush() : enablePush())}
           ></button>
         </li>
+      </ul>
+
+      <h2 class="group-title">Appearance</h2>
+      <ul class="boxed appearance">
+        <li>
+          <label class="label" for="style-pick">Style</label>
+          <select id="style-pick" class="daily-pick" value={appearance.style} onchange={(e) => setStyle(e.currentTarget.value as Style)}>
+            {#each STYLES as s (s.id)}
+              <option value={s.id}>{s.name}</option>
+            {/each}
+          </select>
+        </li>
+        <li>
+          <label class="label" for="theme-pick">Theme</label>
+          <select id="theme-pick" class="daily-pick" value={appearance.theme} onchange={(e) => setTheme(e.currentTarget.value as Theme)}>
+            {#each THEMES as t (t.id)}
+              <option value={t.id}>{t.name}</option>
+            {/each}
+          </select>
+        </li>
+        {#if showsAccent(appearance)}
+          <li class="accent-row">
+            <span class="label" id="accent-label">Accent</span>
+            <div class="swatches" role="radiogroup" aria-labelledby="accent-label">
+              {#each ACCENTS as a (a.id)}
+                <button
+                  class="swatch"
+                  role="radio"
+                  aria-checked={appearance.accent === a.id}
+                  aria-label={a.name}
+                  title={a.name}
+                  style:--swatch={a.fill}
+                  onclick={() => setAccent(a.id)}
+                >
+                  {#if appearance.accent === a.id}<Icon name="check" size={18} />{/if}
+                </button>
+              {/each}
+            </div>
+          </li>
+        {/if}
       </ul>
 
       <h2 class="group-title">Devices</h2>
@@ -1031,6 +1074,47 @@
   .daily-pick {
     flex: 0 1 45%;
     min-width: 0;
+  }
+
+  /* Accent: its name on a line of its own, the eight swatches spread under it. */
+  .accent-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+
+  .swatches {
+    display: flex;
+    justify-content: space-between;
+    max-width: 400px;
+  }
+
+  .swatch {
+    position: relative;
+    width: 40px;
+    min-width: 40px;
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--accent-fg);
+  }
+
+  .swatch::before {
+    content: "";
+    position: absolute;
+    inset: 5px;
+    border-radius: 50%;
+    background: var(--swatch);
+  }
+
+  .swatch :global(svg) {
+    position: relative;
+  }
+
+  .swatch[aria-checked="true"] {
+    box-shadow: inset 0 0 0 2px var(--fg);
   }
 
   .pick-notebook {

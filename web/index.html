@@ -11,6 +11,18 @@
     <link rel="icon" href="/icon-512.png" type="image/png" sizes="512x512" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" sizes="512x512" />
     <title>Gnotes</title>
+    <!-- Settings > Appearance, before anything is painted (lib/appearance.ts sets the same attributes
+         once the app loads). A device that never chose gets no attribute. -->
+    <script>
+      try {
+        var d = document.documentElement, s = localStorage, t = s.getItem("gnotes.theme"), a = s.getItem("gnotes.accent");
+        if (t === "light" || t === "dark") d.setAttribute("data-theme", t);
+        if (s.getItem("gnotes.style") === "oled") {
+          d.setAttribute("data-style", "oled");
+          if (a && a !== "gold") d.setAttribute("data-accent", a);
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="app">
@@ -30,6 +42,35 @@
             background: #1d1d20;
             color: #ffffff;
           }
+        }
+        /* A theme or the OLED style chosen in Settings > Appearance: the same grounds as tokens.css and
+           tokens-oled.css. */
+        html[data-theme="light"],
+        html[data-theme="light"] body {
+          background: #ffffff;
+          color: #000000;
+        }
+        html[data-theme="dark"],
+        html[data-theme="dark"] body {
+          background: #1d1d20;
+          color: #ffffff;
+        }
+        html[data-style="oled"],
+        html[data-style="oled"] body {
+          background: #f1f1ee;
+          color: #161616;
+        }
+        @media (prefers-color-scheme: dark) {
+          html[data-style="oled"]:not([data-theme="light"]),
+          html[data-style="oled"]:not([data-theme="light"]) body {
+            background: #000000;
+            color: #f2f2f2;
+          }
+        }
+        html[data-style="oled"][data-theme="dark"],
+        html[data-style="oled"][data-theme="dark"] body {
+          background: #000000;
+          color: #f2f2f2;
         }
         #boot-splash {
           height: 100%;

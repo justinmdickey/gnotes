@@ -1,0 +1,86 @@
+/*
+  The OLED style (Settings > Appearance > Style): the one place its look is written down.
+
+  Colors, corners, shadows and the font are tokens: tokens-oled.css, generated from
+  docs/design/tokens-oled.json, swaps the values every component already reads. This file holds only
+  what a token cannot say: the few shapes the suite draws differently from Adwaita. Every rule sits
+  under [data-style="oled"], so none of it reaches the GTK style. Components do not know which style is on.
+*/
+
+/* A lit button under the pointer goes a step lighter in dark, a step darker in light. */
+:root[data-style="oled"] {
+  --accent-hover: color-mix(in srgb, var(--accent-bg) 80%, white);
+  --knob: var(--dim-fg);
+}
+
+:root[data-style="oled"][data-theme="light"] {
+  --accent-hover: color-mix(in srgb, var(--accent-bg) 90%, black);
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-style="oled"]:not([data-theme="dark"]) {
+    --accent-hover: color-mix(in srgb, var(--accent-bg) 90%, black);
+  }
+}
+
+/* No shadows: a filled button is its color and nothing else. */
+[data-style="oled"] button.suggested {
+  box-shadow: none;
+  font-weight: 600;
+}
+
+@media (hover: hover) {
+  [data-style="oled"] button.suggested:hover {
+    background: var(--accent-hover);
+  }
+}
+
+/* The switch: a track with no border, the accent when on. */
+[data-style="oled"] .switch {
+  background: var(--track);
+}
+
+[data-style="oled"] .switch::after {
+  background: var(--knob);
+  box-shadow: none;
+}
+
+[data-style="oled"] .switch[aria-checked="true"]::after {
+  background: var(--accent-fg);
+}
+
+/* Keyboard focus: a solid two-pixel ring in the accent. */
+[data-style="oled"] select:focus-visible,
+[data-style="oled"] button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+[data-style="oled"] input:focus {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* Selected text, in a field or a note. */
+[data-style="oled"] ::selection {
+  background: color-mix(in srgb, var(--accent-bg) 35%, transparent);
+}
+
+/* The label over a group of rows: small tracked capitals. */
+[data-style="oled"] .group-title {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--muted-fg);
+}
+
+/* A group of rows is a card: its fill, no ring, no lines between rows. */
+[data-style="oled"] .boxed,
+[data-style="oled"] .boxed-list {
+  box-shadow: none;
+}
+
+[data-style="oled"] .boxed li + li,
+[data-style="oled"] .boxed-list > li + li {
+  border-top: none;
+}

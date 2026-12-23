@@ -19,6 +19,7 @@
 //   --phone | --desktop   viewport (default: both); --wide: a 1900px window (properties in a side panel)
 //   --props-open          start with the properties summary opened (collapsed by default)
 //   --dark | --light      color scheme (default: dark)
+//   --oled [--accent <id>] the OLED style of Settings > Appearance (files get "-oled" in their names), with that accent
 //   --ai                  stand-in AI services: summaries, embeddings and Ask
 //   --out <dir>           where PNGs go (default: /tmp/gnotes-shots)
 //   --offline             visit each screen, then stop the server and shoot them offline
@@ -34,7 +35,7 @@ const args = process.argv.slice(2);
 const flag = (f) => args.includes(f);
 const outIdx = args.indexOf("--out");
 const out = outIdx >= 0 ? args[outIdx + 1] : "/tmp/gnotes-shots";
-const screens = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--out");
+const screens = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--out" && args[i - 1] !== "--accent");
 const targets = screens.length ? screens : ["home", "notebook:Kitchen", "note:Groceries", "account"];
 
 // A minimal single-page PDF with a text layer (a valid xref), so a search can find its words.
@@ -64,6 +65,10 @@ const viewports = flag("--wide") ? [["wide", { width: 1900, height: 900 }]] : [
   ...(flag("--tablet") ? [["tablet", { width: 820, height: 1180, hasTouch: true }]] : []),
 ];
 const scheme = flag("--light") ? "light" : "dark";
+// Settings > Appearance, as this device would have saved it.
+const oled = flag("--oled");
+const accentIdx = args.indexOf("--accent");
+const accent = accentIdx >= 0 ? args[accentIdx + 1] : null;
 const offline = flag("--offline");
 
 const root = resolve(import.meta.dirname, "../..");
@@ -545,6 +550,7 @@ try {
     await page.setViewport(viewport);
     if (flag("--props-open")) await page.evaluateOnNewDocument(() => localStorage.setItem("gnotes.props-open", "1"));
     await page.emulateMediaFeatures([{ name: "prefers-color-scheme", value: scheme }]);
+    if (oled) await page.evaluateOnNewDocument((a) => (localStorage.setItem("gnotes.style", "oled"), a && localStorage.setItem("gnotes.accent", a)), accent);
     await page.goto(base);
     await page.waitForSelector("nav");
     pages.push([name, page]);
@@ -561,7 +567,7 @@ try {
     await page.bringToFront();
     for (const target of targets) {
       await go(page, target);
-      const file = join(out, `${name}-${scheme}${offline ? "-offline" : ""}-${target.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.png`);
+      const file = join(out, `${name}-${oled ? `oled${accent ? "-" + accent : ""}-` : ""}${scheme}${offline ? "-offline" : ""}-${target.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.png`);
       await page.screenshot({ path: file });
       console.log(file);
     }

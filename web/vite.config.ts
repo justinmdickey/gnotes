@@ -22,7 +22,8 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,svg,png,ico,wasm}"],
+        // Inter is the OLED style's face: its Latin files are kept for offline use, the other scripts load when needed.
+        globPatterns: ["**/*.{js,css,html,svg,png,ico,wasm}", "**/inter-latin-wght-*.woff2"],
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         navigateFallbackDenylist: [/^\/api\//],
         // Shows reminders sent by Web Push and handles their Done and Snooze.

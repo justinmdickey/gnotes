@@ -1,7 +1,13 @@
 import { mount } from "svelte";
 import * as loro from "loro-crdt/web";
+import "@fontsource-variable/inter/wght.css";
+import "@fontsource-variable/inter/wght-italic.css";
 import "./tokens.css";
+import "./tokens-oled.css";
 import "./app.css";
+import "./oled.css";
+// Before the first screen is drawn: the style, theme and accent this device chose (Settings > Appearance).
+import "./lib/appearance.svelte";
 import App from "./App.svelte";
 
 // Some Android WebViews (Hermit lite apps) report a status-bar inset while laying
