@@ -54,7 +54,8 @@ pub fn color_tags(view: &NoteView) {
         let accent = accent();
         let mono = monospace();
         let code_bg = {
-            let c = super::tokens::CODE_BG.pick(dark);
+            let oled = super::appearance::current().style == super::appearance::Style::Oled;
+            let c = if oled { super::tokens::OLED_CODE_BG } else { super::tokens::CODE_BG }.pick(dark);
             let mut rgba = gdk::RGBA::parse(c.hex).unwrap_or(gdk::RGBA::BLACK);
             rgba.set_alpha(c.alpha);
             rgba
@@ -229,6 +230,16 @@ pub fn preview(text: &str) -> NoteView {
     restyle(&view);
     let r = restyle.clone();
     view.connect_realize(move |v| r(v));
+    {
+        // The style or the accent, as for light and dark.
+        let (weak, restyle) = (view.downgrade(), restyle.clone());
+        super::appearance::connect_changed(move || {
+            let Some(v) = weak.upgrade() else { return false };
+            let restyle = restyle.clone();
+            gtk::glib::idle_add_local_once(move || restyle(&v));
+            true
+        });
+    }
     let weak = view.downgrade();
     let manager = adw::StyleManager::default();
     let id = manager.connect_dark_notify(move |_| {

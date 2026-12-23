@@ -10,7 +10,8 @@
 //            view:<name> (a saved view as a table; "Bookshelf" is seeded)
 //   --narrow | --wide     window size (default: both)
 //   --size <w>x<h>        one window size of your own, named by its size (for example 1920x1080)
-//   --dark | --light      style (default: both)
+//   --dark | --light      theme (default: both)
+//   --oled [--accent <id>] the OLED style of Preferences > Appearance (files are named gtk-oled-…), with that accent
 //   --ai                  stand-in AI services, for summary:<title> tidy:<title> editai:<title> scribe
 //   --my-theme            your own GTK config (gtk.css, fonts) instead of stock Adwaita
 //   --out <dir>           where PNGs go (default: /tmp/gnotes-shots)
@@ -25,7 +26,9 @@ const flag = (f) => args.includes(f);
 const outIdx = args.indexOf("--out");
 const out = outIdx >= 0 ? args[outIdx + 1] : "/tmp/gnotes-shots";
 const sizeIdx = args.indexOf("--size");
-const screens = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--out" && args[i - 1] !== "--size");
+const accentIdx = args.indexOf("--accent");
+const appearance = flag("--oled") ? { style: "oled", ...(accentIdx >= 0 ? { accent: args[accentIdx + 1] } : {}) } : undefined;
+const screens = args.filter((a, i) => !a.startsWith("--") && !["--out", "--size", "--accent"].includes(args[i - 1]));
 const targets = screens.length ? screens : ["home", "note:Groceries"];
 const sizes = sizeIdx >= 0 ? [[args[sizeIdx + 1], args[sizeIdx + 1]]] : [...(flag("--narrow") ? [] : [["wide", "1280x800"]]), ...(flag("--wide") ? [] : [["narrow", "400x820"]])];
 const styles = [...(flag("--light") ? [] : ["dark"]), ...(flag("--dark") ? [] : ["light"])];
@@ -134,7 +137,7 @@ const saved = [];
 for (const target of targets) {
   for (const style of styles) {
     for (const [sizeName, size] of sizes) {
-      const file = join(out, `gtk-${target.replace(/[^\w.-]+/g, "_")}-${sizeName}-${style}.png`);
+      const file = join(out, `gtk-${appearance ? `oled-${appearance.accent ? appearance.accent + "-" : ""}` : ""}${target.replace(/[^\w.-]+/g, "_")}-${sizeName}-${style}.png`);
       rmSync(file, { force: true });
       // `scribe`: a Scribe turn that makes a change (needs --ai), given time to finish.
       const openTarget = target === "scribe" ? "ask:add a line to Groceries" : target;
@@ -143,6 +146,7 @@ for (const target of targets) {
         signedIn: target !== "login" && !target.startsWith("local"),
         style,
         size,
+        appearance,
         env: {
           ...(target.startsWith("local")
             ? { GNOTES_LOCAL: "1", GNOTES_OPEN: target.split(":").slice(1).join(":") || "home", GNOTES_SHOT: file }

@@ -195,6 +195,8 @@ fn account_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::Prefer
     today.add(&daily);
     page.add(&today);
 
+    page.add(&super::appearance::group());
+
     let devices = adw::PreferencesGroup::builder().title("Devices").build();
     let others = adw::ActionRow::builder().title("Other Devices").subtitle("Signs out everywhere but here").build();
     let out = button("Sign Out Others");

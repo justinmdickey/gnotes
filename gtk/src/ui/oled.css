@@ -1,0 +1,210 @@
+/*
+  The OLED style (Preferences > Appearance > Style): the one place its look is written down.
+
+  Loaded by appearance.rs, above style.css, only while the style is OLED. Colors come from
+  tokens-oled.css or tokens-oled-dark.css (generated from docs/design/tokens-oled.json), which set
+  libadwaita's own variables, and the accent from appearance.rs. This file holds what a color
+  cannot say: the font and the shapes the suite draws differently from Adwaita. Widgets do not
+  know which style is on.
+*/
+
+:root {
+  /* .dim-label and friends: the suite's second text grey rather than Adwaita's 55 percent. */
+  --dim-opacity: 0.68;
+  --border-opacity: 0.1;
+}
+
+window,
+popover,
+tooltip,
+.background {
+  font-family: var(--gnotes-font-sans);
+}
+
+/* A note reads in the same face as the rest (the GTK style uses the desktop's document font). */
+.note-text {
+  font-family: var(--gnotes-font-sans);
+}
+
+/* No shadows: a floating thing is a lighter fill with a one-pixel ring. */
+popover > contents,
+popover > arrow {
+  box-shadow: 0 0 0 1px var(--gnotes-track);
+  border-radius: var(--gnotes-radius-md);
+}
+
+dialog.background > sheet,
+floating-sheet > sheet,
+dialog > sheet,
+window.dialog,
+toast {
+  box-shadow: 0 0 0 1px var(--gnotes-track);
+}
+
+floating-sheet > sheet,
+dialog > sheet {
+  border-radius: var(--gnotes-radius-lg);
+}
+
+toast {
+  background-color: var(--gnotes-toast-bg);
+  color: var(--gnotes-toast-fg);
+  border-radius: var(--gnotes-radius-md);
+}
+
+toast button {
+  color: var(--accent-bg-color);
+}
+
+.card,
+list.boxed-list,
+list.boxed-list-separate > row {
+  box-shadow: none;
+  border-radius: var(--gnotes-radius-lg);
+}
+
+/* Rows in a card have no lines between them. */
+list.boxed-list > row,
+list.boxed-list > row.expander row {
+  border-bottom-color: transparent;
+}
+
+/* The label over a group of rows: small tracked capitals. */
+preferencesgroup > box > box.header .title,
+preferencesgroup .heading {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--gnotes-muted-fg);
+}
+
+.sidebar-heading {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--gnotes-muted-fg);
+  opacity: 1;
+}
+
+/* Controls. */
+button {
+  border-radius: var(--gnotes-radius-base);
+}
+
+button.pill,
+button.circular,
+menubutton.circular > button {
+  border-radius: var(--gnotes-radius-pill);
+}
+
+button.suggested-action,
+button.destructive-action {
+  box-shadow: none;
+  font-weight: 600;
+}
+
+entry,
+spinbutton,
+.entry {
+  border-radius: var(--gnotes-radius-base);
+}
+
+searchbar entry,
+headerbar entry,
+entry.search {
+  border-radius: 10px;
+}
+
+switch {
+  background-color: var(--gnotes-track);
+  box-shadow: none;
+}
+
+switch > slider {
+  background-color: var(--gnotes-dim-fg);
+  box-shadow: none;
+}
+
+switch:checked {
+  background-color: var(--accent-bg-color);
+}
+
+switch:checked > slider {
+  background-color: var(--accent-fg-color);
+}
+
+checkbutton > check,
+checkbutton > radio {
+  box-shadow: inset 0 0 0 2px var(--gnotes-track);
+}
+
+checkbutton > check:checked,
+checkbutton > radio:checked {
+  box-shadow: none;
+}
+
+/* Keyboard focus: a solid two-pixel ring in the accent. */
+*:focus-visible {
+  outline-color: var(--accent-color);
+  outline-width: 2px;
+}
+
+/* Selected text. */
+selection {
+  background-color: alpha(var(--accent-bg-color), 0.35);
+  color: inherit;
+}
+
+/* The place you are: the accent's soft fill and the accent as text. */
+.navigation-sidebar > row:selected,
+.navigation-sidebar row.current {
+  background-color: var(--gnotes-accent-soft);
+  color: var(--accent-color);
+}
+
+.navigation-sidebar > row:selected:hover,
+.navigation-sidebar row.current:hover {
+  background-color: var(--gnotes-accent-soft);
+}
+
+.navigation-sidebar > row,
+.navigation-sidebar row {
+  border-radius: var(--gnotes-radius-base);
+}
+
+/* Bars sit on the ground with a hairline, not a shade. */
+headerbar,
+toolbarview > .top-bar,
+toolbarview > .bottom-bar {
+  box-shadow: none;
+}
+
+/* Accent: eight discs of 30 in targets of 40; the chosen one wears a ring and a check. */
+button.accent-swatch {
+  min-width: 30px;
+  min-height: 30px;
+  margin: 5px;
+  padding: 0;
+  border-radius: 999px;
+  color: var(--accent-fg-color);
+  box-shadow: none;
+  -gtk-icon-size: 18px;
+}
+
+button.accent-swatch:hover {
+  filter: brightness(1.1);
+}
+
+button.accent-swatch > image {
+  opacity: 0;
+}
+
+button.accent-swatch:checked {
+  box-shadow: 0 0 0 3px var(--card-bg-color), 0 0 0 5px var(--window-fg-color);
+}
+
+button.accent-swatch:checked > image {
+  opacity: 1;
+}

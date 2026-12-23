@@ -33,6 +33,74 @@ async function waitFile(name, ms = 30_000) {
 }
 const signal = (name) => writeFileSync(f(name), "");
 
+// Preferences > Appearance: Style, Theme and Accent, each applied at once and kept on this computer.
+{
+  const saved = join(demo.data, "gtk/.config/appearance.json");
+  const step = (n) => ["sleep 700", `dump ${f(`look-${n}.json`)}`];
+  const run = demo.runApp({
+    // No theme forced from outside: Theme is what is being tested.
+    style: "",
+    env: {
+      GNOTES_DRIVE: [
+        "wait-tree",
+        "open settings",
+        ...step(0),
+        `signal ${f("look-fresh")}`,
+        `wait-file ${f("look-go")}`,
+        "set-combo Theme|Light",
+        ...step("1a"),
+        "set-combo Theme|Dark",
+        ...step(1),
+        "set-combo Style|OLED",
+        ...step(2),
+        "pick-accent Blue",
+        ...step(3),
+        "set-combo Theme|Light",
+        ...step(4),
+        "set-combo Style|GTK",
+        ...step(5),
+        "pick-accent Green",
+        "set-combo Style|OLED",
+        "set-combo Theme|Dark",
+        "sleep 300",
+        "quit",
+      ].join("\n"),
+    },
+  });
+  await waitFile("look-fresh");
+  const untouched = !existsSync(saved);
+  signal("look-go");
+  const { code, stderr } = await run;
+  const look = (n) => (existsSync(f(`look-${n}.json`)) ? dump(`look-${n}.json`).appearance : {});
+  const [fresh, gtkDark, oled, blue, oledLight, gtkLight] = [0, 1, 2, 3, 4, 5].map(look);
+  check("a first start is the GTK style, following the system, with no Accent row", code === 0 && fresh.style === "gtk" && fresh.theme === "system" && fresh.accent_row === false && untouched, { code, stderr, fresh, untouched });
+  // Whatever the desktop prefers, one of Light and Dark is a change.
+  const gtkLightFirst = look("1a");
+  check(
+    "Theme goes light and dark at once in the GTK style",
+    gtkLightFirst.dark === false && gtkLightFirst.theme === "light" && gtkLightFirst.text_color !== "#ffffff" && gtkDark.dark === true && gtkDark.style === "gtk" && gtkDark.text_color === "#ffffff" && gtkDark.accent_row === false,
+    { gtkLightFirst, gtkDark },
+  );
+  check("Style switches to OLED at once: the suite's text and gold, and the Accent row", oled.style === "oled" && oled.text_color === "#f2f2f2" && oled.accent_color === "#e9b949" && oled.accent_row === true, oled);
+  check("a swatch changes the accent at once", blue.accent === "blue" && blue.accent_color === "#5b9bf5", blue);
+  check("OLED has a light theme, with the accent's darker tone for text", oledLight.dark === false && oledLight.text_color === "#161616" && oledLight.accent_color === "#1a68cc", oledLight);
+  check(
+    "back to GTK: Adwaita's own colors, no Accent row",
+    gtkLight.style === "gtk" && gtkLight.accent_row === false && gtkLight.text_color === gtkLightFirst.text_color && gtkLight.accent_color === gtkLightFirst.accent_color && gtkLight.accent_color !== "#1a68cc",
+    { gtkLight, gtkLightFirst },
+  );
+  const file = existsSync(saved) ? JSON.parse(readFileSync(saved, "utf8")) : {};
+  // Green was not showing in the GTK style, so it could not be picked: blue holds.
+  check("the choices are saved on this computer", file.style === "oled" && file.theme === "dark" && file.accent === "blue", file);
+  const again = await demo.runApp({ fresh: false, style: "", env: { GNOTES_DRIVE: ["wait-tree", ...step(6), "quit"].join("\n") } });
+  const kept = look(6);
+  check("the look is there at the next start", again.code === 0 && kept.style === "oled" && kept.dark === true && kept.text_color === "#f2f2f2" && kept.accent_color === "#5b9bf5", { code: again.code, kept });
+  if (process.env.GNOTES_E2E_ONLY === "appearance") {
+    console.log(failed ? "some checks failed" : "all checks passed");
+    process.exit(failed ? 1 : 0);
+  }
+}
+
 /** Polls the server until `ok` holds for a note's text. */
 async function serverText(id, ok, ms = 5000) {
   let text;

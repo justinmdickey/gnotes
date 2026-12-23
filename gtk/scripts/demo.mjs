@@ -440,8 +440,13 @@ export async function startDemo({ ai = false } = {}) {
    * Runs the app signed in as Ann (unless `signedIn` is false) until it quits. `env` adds
    * GNOTES_OPEN, GNOTES_DRIVE, GNOTES_SHOT and the like. Resolves with its exit code.
    */
-  function runApp({ env: extra = {}, signedIn = true, style = "dark", size = "1280x800", fresh = true, timeout = 60_000 } = {}) {
+  // `appearance`: what Preferences > Appearance would have saved, e.g. { style: "oled", accent: "blue" }.
+  function runApp({ env: extra = {}, signedIn = true, style = "dark", size = "1280x800", fresh = true, timeout = 60_000, appearance } = {}) {
     if (fresh) rmSync(gtkDir, { recursive: true, force: true });
+    if (appearance) {
+      mkdirSync(join(gtkDir, ".config"), { recursive: true });
+      writeFileSync(join(gtkDir, ".config/appearance.json"), JSON.stringify(appearance));
+    }
     if (signedIn && !existsSync(join(gtkDir, ".config/session.json"))) {
       mkdirSync(join(gtkDir, ".config"), { recursive: true });
       writeFileSync(join(gtkDir, ".config/session.json"), JSON.stringify({ server: base, token: ann.token, user: ann.user }));

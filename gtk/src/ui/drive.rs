@@ -48,6 +48,8 @@
 //! revoke-key <name>
 //! invite <file>             a new account's invite link goes in <file>
 //! save-service <kind>|<url>|<model>         kind: whisper, vision, summary or embed
+//! set-combo <row>|<choice>  picks <choice> in the open dialog's row titled <row> ("Style|OLED")
+//! pick-accent <name>        clicks that swatch of Appearance's Accent row
 //! import <path>             as Settings › Import
 //! summary                  opens the open note's Summary view
 //! wait-summary <text>      the Summary view shows <text>
@@ -242,6 +244,23 @@ fn fields(w: &gtk::Widget) -> Vec<gtk::Widget> {
         child = c.next_sibling();
     }
     out
+}
+
+/// The first widget of type `T` under `w` that `want` accepts.
+fn find<T: IsA<gtk::Widget>>(w: &gtk::Widget, want: &dyn Fn(&T) -> bool) -> Option<T> {
+    if let Some(t) = w.downcast_ref::<T>()
+        && want(t)
+    {
+        return Some(t.clone());
+    }
+    let mut child = w.first_child();
+    while let Some(c) = child {
+        if let Some(found) = find(&c, want) {
+            return Some(found);
+        }
+        child = c.next_sibling();
+    }
+    None
 }
 
 /// The text in the dialog showing: its labels and text views.
@@ -718,6 +737,26 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
                 _ => eprintln!("drive: no dialog response {arg}"),
             }
         }
+        "set-combo" => {
+            let (title, choice) = arg.split_once('|').unwrap_or((arg, ""));
+            let row = main.window.visible_dialog().and_then(|d| find::<adw::ComboRow>(d.upcast_ref(), &|r| r.title() == title));
+            let index = row.as_ref().and_then(|r| r.model()).and_then(|m| {
+                (0..m.n_items()).find(|i| m.item(*i).and_downcast::<gtk::StringObject>().is_some_and(|s| s.string() == choice))
+            });
+            match (row, index) {
+                (Some(row), Some(i)) => row.set_selected(i),
+                _ => eprintln!("drive: set-combo: no row {title:?} with {choice:?}"),
+            }
+        }
+        "pick-accent" => {
+            let swatch = main.window.visible_dialog().and_then(|d| {
+                find::<gtk::ToggleButton>(d.upcast_ref(), &|b| b.has_css_class("accent-swatch") && b.tooltip_text().as_deref() == Some(arg))
+            });
+            match swatch {
+                Some(s) if s.is_mapped() => s.set_active(true),
+                _ => eprintln!("drive: pick-accent: no swatch {arg:?} showing"),
+            }
+        }
         "wait-dialog" => until(&format!("a dialog with {arg:?}"), || dialog_text(main).contains(arg)).await,
         "tidy" | "edit-ai" => {
             let kind = if cmd == "tidy" { super::ai::Rewrite::Tidy } else { super::ai::Rewrite::Edit };
@@ -820,6 +859,7 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
                 "user": main.store.user().display_name,
                 "local": main.store.local,
                 "dialog": main.window.visible_dialog().map(|d| d.title().to_string()),
+                "appearance": super::appearance::dump(main.window.upcast_ref(), main.window.visible_dialog().as_ref().map(|d| d.upcast_ref())),
                 "features": {
                     "summaries": main.store.features.borrow().summaries,
                     "transcription": main.store.features.borrow().transcription,

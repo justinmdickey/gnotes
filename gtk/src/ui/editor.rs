@@ -774,7 +774,16 @@ impl Editor {
             let manager = adw::StyleManager::default();
             manager.connect_dark_notify(restyle.clone());
             manager.connect_accent_color_notify(restyle.clone());
-            manager.connect_monospace_font_name_notify(restyle);
+            manager.connect_monospace_font_name_notify(restyle.clone());
+            // The style or the accent chosen in Preferences > Appearance.
+            let weak = Rc::downgrade(&editor);
+            super::appearance::connect_changed(move || {
+                let alive = weak.upgrade().is_some_and(|e| !e.closed.get());
+                if alive {
+                    restyle(&adw::StyleManager::default());
+                }
+                alive
+            });
             let weak = Rc::downgrade(&editor);
             view.connect_realize(move |_| {
                 if let Some(e) = weak.upgrade() {

@@ -4,6 +4,7 @@
 #![allow(clippy::type_complexity)]
 
 mod ai;
+mod appearance;
 mod complete;
 mod ask;
 mod code;
@@ -122,6 +123,8 @@ pub fn run() -> gtk::glib::ExitCode {
             gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
         follow_document_font();
+        // Last, so the OLED style, when it is the one chosen, sits above all of the above.
+        appearance::init();
     });
     app.connect_activate(|app| {
         if let Some(win) = app.active_window() {
