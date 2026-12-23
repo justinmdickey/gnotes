@@ -287,7 +287,11 @@
   "thumbnail-fg-color": "fg",
   "overview-bg-color": "sidebar-bg",
   "overview-fg-color": "fg",
-  "shade-color": "border",
+  "shade-color": {
+   "light": "#000000/20",
+   "dark": "#000000/30",
+   "use": "what dims the window under a dialog; libadwaita doubles the alpha, which makes it `scrim`"
+  },
   "scrollbar-outline-color": "window-bg",
   "destructive-color": "destructive",
   "destructive-bg-color": "destructive-bg",

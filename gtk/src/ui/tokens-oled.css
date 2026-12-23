@@ -33,7 +33,7 @@
 @define-color thumbnail_fg_color #161616;
 @define-color overview_bg_color #f9f9f7;
 @define-color overview_fg_color #161616;
-@define-color shade_color #e4e4e0;
+@define-color shade_color rgb(0 0 0 / 20%);
 @define-color scrollbar_outline_color #f1f1ee;
 @define-color destructive_color #b3261e;
 @define-color destructive_bg_color #b3261e;
@@ -80,7 +80,7 @@
   --thumbnail-fg-color: #161616;
   --overview-bg-color: #f9f9f7;
   --overview-fg-color: #161616;
-  --shade-color: #e4e4e0;
+  --shade-color: rgb(0 0 0 / 20%);
   --scrollbar-outline-color: #f1f1ee;
   --destructive-color: #b3261e;
   --destructive-bg-color: #b3261e;
