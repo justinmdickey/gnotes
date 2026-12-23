@@ -1210,6 +1210,59 @@ try {
   await closed(alice);
   await alice.waitForFunction(() => /Re-indexing \d+ notes?/.test(document.body.innerText));
   check(true, "Re-index embeds every note again");
+  // Appearance: Style, Theme and Accent, each applied at once and saved on this device.
+  {
+    const look = () =>
+      alice.evaluate(() => {
+        const root = document.documentElement;
+        const probe = document.body.appendChild(Object.assign(document.createElement("div"), { style: "color: var(--accent); background: var(--window-bg)" }));
+        const out = {
+          attrs: [root.dataset.style ?? null, root.dataset.theme ?? null, root.dataset.accent ?? null],
+          saved: ["style", "theme", "accent"].map((k) => localStorage.getItem(`gnotes.${k}`)),
+          picked: [document.querySelector("#style-pick")?.value, document.querySelector("#theme-pick")?.value],
+          accent: getComputedStyle(probe).color,
+          ground: getComputedStyle(probe).backgroundColor,
+          font: getComputedStyle(root).fontFamily,
+          accentRow: !!document.querySelector(".settings-layer .accent-row"),
+        };
+        probe.remove();
+        return out;
+      });
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const fresh = await look();
+    check(
+      same(fresh.attrs, [null, null, null]) && same(fresh.saved, [null, null, null]) && same(fresh.picked, ["gtk", "system"]) && !fresh.accentRow && fresh.ground === "rgb(250, 250, 251)",
+      "a device that never chose has the GTK style, the system theme and no Accent row",
+    );
+    await alice.select("#theme-pick", "dark");
+    const gtkDark = await look();
+    check(gtkDark.ground === "rgb(34, 34, 38)" && !gtkDark.accentRow && same(gtkDark.attrs, [null, "dark", null]), "Theme goes dark at once in the GTK style");
+    await alice.select("#style-pick", "oled");
+    const oled = await look();
+    check(
+      oled.ground === "rgb(0, 0, 0)" && oled.accent === "rgb(233, 185, 73)" && oled.accentRow && oled.font.startsWith('"Inter Variable"'),
+      "Style switches to OLED at once: black, gold, Inter, and the Accent row shows",
+    );
+    check((await alice.$$eval(".accent-row .swatch", (b) => b.map((x) => x.getAttribute("aria-label")).join(" "))) === "Gold Orange Red Pink Purple Blue Teal Green", "the Accent row has the suite's eight swatches");
+    await alice.click('.accent-row .swatch[aria-label="Blue"]');
+    const blue = await look();
+    check(blue.accent === "rgb(91, 155, 245)" && (await alice.$eval('.swatch[aria-label="Blue"]', (b) => b.getAttribute("aria-checked"))) === "true", "a swatch changes the accent at once");
+    await alice.select("#theme-pick", "light");
+    const oledLight = await look();
+    check(oledLight.ground === "rgb(241, 241, 238)" && oledLight.accent === "rgb(26, 104, 204)", "OLED has a light theme, with the accent's darker tone for text");
+    check(same(oledLight.saved, ["oled", "light", "blue"]), "the choices are saved on this device");
+    if (process.env.SHOTS) await alice.screenshot({ path: join(process.env.SHOTS, "desktop-settings-oled.png") });
+    await alice.reload();
+    await reloaded(alice);
+    await alice.waitForSelector("#style-pick");
+    const kept = await look();
+    check(same(kept.attrs, ["oled", "light", "blue"]) && same(kept.picked, ["oled", "light"]) && kept.ground === oledLight.ground && kept.accent === oledLight.accent && kept.accentRow, "the look is there after a reload");
+    await alice.select("#style-pick", "gtk");
+    const gtkLight = await look();
+    check(!gtkLight.accentRow && gtkLight.ground === fresh.ground && gtkLight.accent === fresh.accent && gtkLight.font === fresh.font, "back to GTK at once: Adwaita's colors and font, no Accent row");
+    await alice.select("#theme-pick", "system");
+    check(same((await look()).attrs, [null, null, null]), "GTK with the system theme puts nothing on the page");
+  }
   if (process.env.SHOTS) await alice.screenshot({ path: join(process.env.SHOTS, "desktop-settings.png") });
   await alice.click(".settings-layer .back");
   await alice.waitForFunction(() => !document.querySelector(".settings-layer"));

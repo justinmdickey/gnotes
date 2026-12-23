@@ -167,6 +167,20 @@ When the system asks for reduced motion, both durations are 0. GTK and Android u
 
 Every token is a custom property on `:root` with the same name as in the tables (`--window-bg`, `--text-sm`, `--radius-md`, `--space-lg`, `--fast`). Dark values sit under `@media (prefers-color-scheme: dark)`. Components use `var(--…)` and nothing else. `web/src/app.css` holds them by hand today; the generated `tokens.css` is the same block.
 
+### 3.1a The OLED style (web and GTK)
+
+Everything on this page describes the **GTK** style, the default. Settings › Appearance › Style offers a second one, **OLED**: the look of the other apps of the suite (black ground, surfaces at `#0e0e0e`, hairlines in place of shadows, one accent from eight, gold by default, Inter). Its values are [`tokens-oled.json`](tokens-oled.json), which holds only what differs from `tokens.json` and generates `web/src/tokens-oled.css`, `web/src/lib/accents.ts`, `gtk/src/ui/tokens-oled.css` and `tokens-oled-dark.css`.
+
+| | Web | GTK |
+|---|---|---|
+| Chosen style | `data-style="oled"` on `<html>` | three style providers, added only while OLED is chosen |
+| Theme: System / Light / Dark | `data-theme` on `<html>`; none for System | `AdwStyleManager` color scheme |
+| Accent (OLED only) | `data-accent` on `<html>` | `--accent-bg-color` and the rest, from the chosen swatch |
+| Shapes and what tokens cannot say | `web/src/oled.css` | `gtk/src/ui/oled.css` |
+| Kept in | `localStorage` (`gnotes.style`, `gnotes.theme`, `gnotes.accent`) | `appearance.json` in the app's config folder |
+
+Rules: the same three rows with the same words on both clients (Style: GTK, OLED. Theme: System, Light, Dark. Accent: Gold, Orange, Red, Pink, Purple, Blue, Teal, Green); the Accent row shows only with OLED; every choice applies at once. Structure, words and behavior never depend on the style: only colors, type and shapes do. On the light theme an accent used as text takes its darker `text-light` tone so it reads at 4.5:1 or better; as a fill it keeps its own color with black on it. With GTK chosen and Theme on System, nothing is set and the app is exactly the stock one. Android has no Style row: it follows Material and the system.
+
 ### 3.2 GTK: libadwaita variables first, gnotes variables for the rest
 
 libadwaita already carries most roles, with the same values, and keeps them right under high contrast and custom themes. So the GTK client **uses the Adwaita variable wherever one exists** and never restates its value:
