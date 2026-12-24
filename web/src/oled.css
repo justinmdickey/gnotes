@@ -74,15 +74,10 @@
   color: var(--muted-fg);
 }
 
-/* A group of rows is a card: its fill, no ring, no lines between rows. */
+/* A group of rows is a card: its fill, a hairline around it and between the rows. */
 [data-style="oled"] .boxed,
 [data-style="oled"] .boxed-list {
-  box-shadow: none;
-}
-
-[data-style="oled"] .boxed li + li,
-[data-style="oled"] .boxed-list > li + li {
-  border-top: none;
+  box-shadow: 0 0 0 1px var(--border);
 }
 
 /* The sidebar's current row: the accent, soft behind and full on the words (on a wide window; a phone's list has no current row). */
