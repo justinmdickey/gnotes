@@ -104,11 +104,22 @@ class ForgejoUpdateSourceTest {
     }
 
     @Test fun statusCodes() = runTest {
-        for ((code, kind) in listOf(401 to UpdateException.Kind.Auth, 403 to UpdateException.Kind.Auth, 404 to UpdateException.Kind.BadRelease, 500 to UpdateException.Kind.Network)) {
+        for ((code, kind) in listOf(401 to UpdateException.Kind.Auth, 403 to UpdateException.Kind.Auth, 404 to UpdateException.Kind.Network, 500 to UpdateException.Kind.Network)) {
             server.enqueue(MockResponse.Builder().code(code).build())
             val e = runCatching { source.latest() }.exceptionOrNull() as UpdateException
-            assertEquals(kind, e.kind)
+            assertEquals(kind, e.kind); assertEquals("The update server answered $code", e.message)
         }
+        server.enqueue(MockResponse.Builder().code(429).build())
+        assertEquals("Too many checks. Try again later", runCatching { source.latest() }.exceptionOrNull()!!.message)
+    }
+
+    @Test fun redirectsAreNeverFollowedDownToHttp() {
+        assertFalse(ForgejoUpdateSource(OkHttpClient(), token = { null }).http.followSslRedirects)
+    }
+
+    @Test fun anUnreachableServerSaysSoInPlainWords() = runTest {
+        server.close()
+        assertEquals("Can't reach the update server", runCatching { source.latest() }.exceptionOrNull()!!.message)
     }
 
     @Test fun downloadsAndVerifies() = runTest {
@@ -123,7 +134,7 @@ class ForgejoUpdateSourceTest {
         val dir = tmp.newFolder("u")
         val i = info(bytes, "b".repeat(64) + "  gnotes-0.2.0.apk\n")
         val e = runCatching { source.download(i, dir) { _, _ -> } }.exceptionOrNull() as UpdateException
-        assertEquals(UpdateException.Kind.ChecksumMismatch, e.kind); assertEquals(0, dir.listFiles()!!.size)
+        assertEquals(UpdateException.Kind.ChecksumMismatch, e.kind); assertEquals("The download was damaged, so it was deleted", e.message); assertEquals(0, dir.listFiles()!!.size)
     }
 
     @Test fun sizeMismatchIsRefused() = runTest {
@@ -146,13 +157,11 @@ class ForgejoUpdateSourceTest {
 }
 
 private class FakePrefs : UpdatePrefs {
-    var last = 0L; var skipped: String? = null; var token: String? = null
+    var last = 0L; var token: String? = null
     override suspend fun token() = token
     override suspend fun setToken(token: String?) { this.token = token?.takeIf { it.isNotBlank() } }
     override suspend fun lastCheckMillis() = last
     override suspend fun setLastCheck(millis: Long) { last = millis }
-    override suspend fun skippedTag() = skipped
-    override suspend fun setSkippedTag(tag: String?) { skipped = tag }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -209,10 +218,33 @@ class UpdateManagerTest {
         prefs.last = System.currentTimeMillis(); val m = manager(); m.checkIfDue(); assertEquals(UpdateState.Idle, m.state.value)
     }
 
-    @Test fun laterHidesThatReleaseFromTheAutomaticCheck() {
-        val m = manager(); m.checkNow(); m.dismiss(); assertEquals("android-v0.2.0", prefs.skipped)
-        prefs.last = 0; m.checkIfDue(); assertTrue(m.state.value is UpdateState.UpToDate)
-        m.checkNow(); assertTrue(m.state.value is UpdateState.Available)
+    @Test fun anOfferIsLookedForAgainAtTheNextStart() {
+        manager().checkNow(); assertEquals(0L, prefs.last)
+        val next = manager(); next.checkIfDue(); assertTrue(next.state.value is UpdateState.Available)
+        latest = null; next.checkNow(); assertTrue(prefs.last > 0)
+    }
+
+    @Test fun anAutomaticCheckLeavesAnOfferAlone() {
+        val m = manager(); m.checkNow(); m.install(); m.onInstallStatus(false, "Install canceled")
+        prefs.last = 0; m.checkIfDue()
+        assertEquals(UpdateState.Failed("Install canceled", info), m.state.value)
+    }
+
+    @Test fun theOfferStandsFromFoundToInstalled() {
+        assertNull(UpdateState.Idle.offered); assertNull(UpdateState.Failed("x").offered)
+        listOf(UpdateState.Available(info), UpdateState.Downloading(info, 0, 1), UpdateState.NeedsInstallPermission(info), UpdateState.Installing(info), UpdateState.AwaitingConfirmation(info), UpdateState.Failed("x", info))
+            .forEach { assertEquals(info, it.offered) }
+    }
+
+    @Test fun comingBackWithInstallsAllowedGoesOnByItself() {
+        canInstall = false; val m = manager(); m.checkNow(); m.install(); m.onAppBackground()
+        m.onAppForeground(); assertTrue(m.state.value is UpdateState.NeedsInstallPermission)
+        canInstall = true; m.onAppForeground(); assertEquals(listOf("0.2.0"), installed)
+    }
+
+    @Test fun anInstallWithNoReasonGivenSaysItDidNotFinish() {
+        val m = manager(); m.checkNow(); m.install(); m.onInstallStatus(false, null)
+        assertEquals(UpdateState.Failed("The install did not finish", info), m.state.value)
     }
 
     @Test fun installDownloadsThenHandsOver() { val m = manager(); m.checkNow(); m.install(); assertEquals(listOf("0.2.0"), installed); assertTrue(m.state.value is UpdateState.Installing) }

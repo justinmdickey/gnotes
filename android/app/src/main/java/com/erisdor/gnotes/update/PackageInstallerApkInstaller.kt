@@ -25,9 +25,9 @@ class PackageInstallerApkInstaller(private val context: Context) : ApkInstaller 
 
     override fun install(apk: File, expectedVersion: String) {
         val info = context.packageManager.getPackageArchiveInfo(apk.path, 0)
-            ?: throw UpdateException(UpdateException.Kind.Install, "The downloaded file is not a valid APK")
+            ?: throw UpdateException(UpdateException.Kind.Install, NOT_THIS_APP)
         if (info.packageName != context.packageName) {
-            throw UpdateException(UpdateException.Kind.Install, "The APK is for ${info.packageName}, not this app")
+            throw UpdateException(UpdateException.Kind.Install, NOT_THIS_APP)
         }
         try {
             commitSession(apk)
@@ -45,6 +45,8 @@ class PackageInstallerApkInstaller(private val context: Context) : ApkInstaller 
     }
 
     override fun clearConfirmNotification() = UpdateNotifier.clear(context)
+
+    private companion object { const val NOT_THIS_APP = "The download is not this app, so it was not installed" }
 
     private fun commitSession(apk: File) {
         val installer = context.packageManager.packageInstaller

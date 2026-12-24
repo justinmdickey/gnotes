@@ -68,7 +68,7 @@ private sealed interface Page {
     data object Invites : Page
     data object Ai : Page
     data class Service(val kind: String, val label: String) : Page
-    data object Licences : Page
+    data object Licenses : Page
 }
 
 private fun host(url: String) = url.removePrefix("https://").removePrefix("http://").trimEnd('/')
@@ -83,10 +83,10 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
     var page by remember { mutableStateOf<Page>(Page.Root) }
     var me by remember { mutableStateOf<Me?>(null) }
     var status by remember { mutableStateOf(ServerStatus.Checking) }
-    var keys by remember { mutableStateOf<List<ApiKeyInfo>>(emptyList()) }
-    var users by remember { mutableStateOf<List<AdminUser>>(emptyList()) }
+    var keys by remember { mutableStateOf<List<ApiKeyInfo>?>(null) }
+    var users by remember { mutableStateOf<List<AdminUser>?>(null) }
     var services by remember { mutableStateOf<AdminSettings?>(null) }
-    var invites by remember { mutableStateOf<List<PendingInvite>>(emptyList()) }
+    var invites by remember { mutableStateOf<List<PendingInvite>?>(null) }
     var newToken by remember { mutableStateOf<String?>(null) }
 
     // Page-level loads are background work: a failure is kept per page and shown only inside that page, never as a toast.
@@ -105,6 +105,8 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
     fun loadInvites() = load("invites", { api, s -> api.invites(s) }) { invites = it }
     fun loadUsers() = load("people", { api, s -> api.adminUsers(s) }) { users = it }
     fun loadServices() = load("ai", { api, s -> api.adminSettings(s) }) { services = it }
+    /** Try again: the row says Loading while it asks. */
+    fun retry(name: String, load: () -> Unit) { loadErrors.remove(name); load() }
     fun check() {
         status = ServerStatus.Checking
         scope.launch {
@@ -112,7 +114,7 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
             if (m != null) { me = m; status = ServerStatus.Connected } else status = ServerStatus.CantConnect
         }
     }
-    LaunchedEffect(Unit) { check(); loadKeys(); loadInvites() }
+    LaunchedEffect(Unit) { check(); loadKeys(); loadInvites(); container.updates.checkIfDue() }
     LaunchedEffect(me?.isAdmin) { if (me?.isAdmin == true) { loadUsers(); loadServices() } }
 
     val importPick = rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris -> if (uris.isNotEmpty()) importFiles(context, container, scope, uris, toast) }
@@ -126,7 +128,7 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
 
     Column(Modifier.fillMaxSize()) {
         when (val p = page) {
-            Page.Root -> RootPage(container, me, displayName, baseUrl, status, keys.size, users.size, invites.size, admin, tree.notebooks, onBack = nav.back,
+            Page.Root -> RootPage(container, me, displayName, baseUrl, status, keys?.size, users?.size, invites?.size, admin, tree.notebooks, onBack = nav.back,
                 open = { page = it }, onImport = { importPick.launch("*/*") },
                 setScribe = { v -> call({ api, s -> api.setScribeAccess(s, v) }) { me = it; toast.show("Saved", null, null) } })
             Page.Server -> ServerPage(container, me, displayName, baseUrl, status, back, onChecked = { check() }, call = { b, ok -> call(b, ok) }, onSignOut = onSignOut, onMe = { me = it })
@@ -134,9 +136,8 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
                 SettingsHeader("API keys", back)
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
                     var newKey by remember { mutableStateOf(false) }
-                    loadErrors["keys"]?.let { SettingsSection("") { InfoRow("Couldn't load keys", it) } }
                     SettingsSection("Keys") {
-                        keys.forEach { k ->
+                        LoadedRows(keys, loadErrors["keys"], "your keys", "No keys yet", { retry("keys") { loadKeys() } }) { k ->
                             val sub = KeyScopes.label(k.scope) + (k.notebookName?.let { " · $it" } ?: "") + (k.lastUsedAt?.let { " · " + NoteGroups.whenLabel(it, java.time.LocalDate.now()) } ?: " · never used")
                             // This device's own key goes when you sign out; revoking it here would cut the app off mid-use.
                             if (k.id == ownKey) InfoRow(k.name.ifBlank { "API key" }, "This device")
@@ -169,17 +170,16 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
                 var add by remember { mutableStateOf(false) }
                 SettingsHeader("People", back)
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                    loadErrors["people"]?.let { SettingsSection("") { InfoRow("Couldn't load people", it) } }
                     SettingsSection("People") {
-                        users.forEach { u -> OpenRow(u.displayName.ifBlank { u.username }, second = listOfNotNull("@${u.username}", if (u.isAdmin) "Admin" else null, if (u.disabled) "Disabled" else null).joinToString(" · ")) { page = Page.Person(u.id) } }
+                        LoadedRows(users, loadErrors["people"], "people", "Nobody yet", { retry("people") { loadUsers() } }) { u -> OpenRow(u.displayName.ifBlank { u.username }, second = listOfNotNull("@${u.username}", if (u.isAdmin) "Admin" else null, if (u.disabled) "Disabled" else null).joinToString(" · ")) { page = Page.Person(u.id) } }
                         ActionRow("Invite someone new") { add = true }
                     }
-                    if (invites.isNotEmpty()) InvitesSection(container, invites) { loadInvites() }
+                    if (!invites.isNullOrEmpty()) InvitesSection(container, invites, loadErrors["invites"]) { retry("invites") { loadInvites() } }
                     if (add) NewUserDialog({ add = false }) { u, n, pw -> add = false; call({ api, s -> api.adminCreateUser(s, u, n, pw) }) { toast.show("Added", null, null); loadUsers() } }
                 }
             }
             is Page.Person -> {
-                val u = users.firstOrNull { it.id == p.id }
+                val u = users?.firstOrNull { it.id == p.id }
                 if (u == null) { page = Page.People } else {
                     var reset by remember { mutableStateOf(false) }
                     SettingsHeader(u.displayName.ifBlank { u.username }, back)
@@ -198,16 +198,16 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
             }
             Page.Invites -> {
                 SettingsHeader("Invites", back)
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) { InvitesSection(container, invites) { loadInvites() } }
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) { InvitesSection(container, invites, loadErrors["invites"]) { retry("invites") { loadInvites() } } }
             }
             Page.Ai -> {
                 SettingsHeader("AI services", back)
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-                    loadErrors["ai"]?.let { SettingsSection("") { InfoRow("Couldn't load services", it) } }
                     SettingsSection("Services") {
-                        SERVICES.forEach { (kind, label) ->
-                            val st = services?.service(kind)
-                            ServerRow(label, if (st == null) "…" else if (st.enabled) host(st.model.ifBlank { st.url }) else "Not set", if (st?.enabled == true) ServerStatus.Connected else ServerStatus.NotSet) { page = Page.Service(kind, label) }
+                        val loaded = services
+                        LoadedRows(loaded?.let { SERVICES }, loadErrors["ai"], "the AI services", "", { retry("ai") { loadServices() } }) { (kind, label) ->
+                            val st = loaded!!.service(kind)
+                            ServerRow(label, if (st.enabled) host(st.model.ifBlank { st.url }) else "Not set", if (st.enabled) ServerStatus.Connected else ServerStatus.NotSet) { page = Page.Service(kind, label) }
                         }
                     }
                 }
@@ -215,7 +215,7 @@ fun SettingsScreen(container: AppContainer, displayName: String, baseUrl: String
             is Page.Service -> ServicePage(p.label, services?.service(p.kind) ?: ServiceSettings(), back,
                 test = { u, m, k -> container.tree.read { a, s -> a.testService(s, p.kind, u, m, k) } },
                 save = { u, m, k, en -> container.tree.read { a, s -> a.saveService(s, p.kind, u, m, k, en) }; services = container.tree.read { a, s -> a.adminSettings(s) } })
-            Page.Licences -> LicencesScreen(back)
+            Page.Licenses -> LicensesScreen(back)
         }
     }
     newToken?.let { t ->
@@ -233,7 +233,7 @@ private fun AdminSettings.service(kind: String) = when (kind) { "summary" -> sum
 
 @Composable
 private fun RootPage(
-    container: AppContainer, me: Me?, displayName: String, baseUrl: String, status: ServerStatus, keyCount: Int, userCount: Int, inviteCount: Int, admin: Boolean,
+    container: AppContainer, me: Me?, displayName: String, baseUrl: String, status: ServerStatus, keyCount: Int?, userCount: Int?, inviteCount: Int?, admin: Boolean,
     notebooks: List<Notebook>, onBack: () -> Unit, open: (Page) -> Unit, onImport: () -> Unit, setScribe: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -265,6 +265,13 @@ private fun RootPage(
             ChoiceRow("Scribe access", scribe) { picker = "scribe" }
             ActionRow("Import notes", onClick = onImport)
         }
+        SettingsSection("Sharing") {
+            OpenRow("API keys", keyCount?.toString()) { open(Page.Keys) }
+            if (admin) {
+                OpenRow("People", userCount?.toString()) { open(Page.People) }
+                OpenRow("AI services") { open(Page.Ai) }
+            } else if ((inviteCount ?: 0) > 0) OpenRow("Invites", inviteCount.toString()) { open(Page.Invites) }
+        }
         SettingsSection("Notifications") {
             ToggleRow("Reminders", notifOn, second = if (notifOn) null else "Blocked by Android") {
                 context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
@@ -275,24 +282,11 @@ private fun RootPage(
             AccentRow(accent) { container.ui.setAccent(it) }
             ToggleRow("Haptics", haptics) { container.ui.setHaptics(it) }
         }
-        if (keyCount > 0 || admin || inviteCount > 0) SettingsSection("Sharing") {
-            OpenRow("API keys", keyCount.toString()) { open(Page.Keys) }
-            if (admin) {
-                OpenRow("People", userCount.toString()) { open(Page.People) }
-                OpenRow("AI services") { open(Page.Ai) }
-            } else if (inviteCount > 0) OpenRow("Invites", inviteCount.toString()) { open(Page.Invites) }
-        }
         SettingsSection("About") {
-            InfoRow("Version", BuildConfig.VERSION_NAME)
-            if (updateState !is UpdateState.Disabled) {
-                ActionRow(updateTitle(updateState), updateSummary(updateState), secondIsError = updateIsError(updateState), enabled = updateEnabled(updateState)) {
-                    if (updateState is UpdateState.Idle || updateState is UpdateState.UpToDate || updateState is UpdateState.Failed && (updateState as UpdateState.Failed).info == null) updates.checkNow() else updates.onTap()
-                }
-                if (showUpdateToken(updateState, tokenSet)) TextRow("Update token", if (tokenSet) "Set" else "Not set") { tokenDialog = true }
-            }
             OpenRow("Source") { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(com.erisdor.gnotes.update.ForgejoUpdateSource.DEFAULT_BASE + "/" + com.erisdor.gnotes.update.ForgejoUpdateSource.DEFAULT_REPO))) }
-            OpenRow("Licences") { open(Page.Licences) }
+            OpenRow("Licenses") { open(Page.Licenses) }
         }
+        UpdateSection(updateState, BuildConfig.VERSION_NAME, tokenSet, onCheck = updates::checkNow, onAct = updates::onTap, onCancel = updates::cancelInstall, onToken = { tokenDialog = true })
     }
     when (picker) {
         "theme" -> PickerDialog("Theme", ThemeMode.entries, theme, { it.label }, { container.ui.setTheme(it) }, { picker = null })
@@ -300,17 +294,17 @@ private fun RootPage(
             setScribe(v)
         }, { picker = null }, note = SCRIBE_NOTE)
     }
-    if (tokenDialog) EditDialog("Update token", "", "Token", secret = true, placeholder = if (tokenSet) "Saved" else null,
+    if (tokenDialog) EditDialog("Update token", "", "Token", secret = true, placeholder = if (tokenSet) "Saved" else "Read-only token",
         remove = if (tokenSet) ({ updates.setToken(null) }) else null, onSave = { updates.setToken(it) }, onDismiss = { tokenDialog = false })
 }
 
 @Composable
-private fun InvitesSection(container: AppContainer, invites: List<PendingInvite>, reload: () -> Unit) {
+private fun InvitesSection(container: AppContainer, invites: List<PendingInvite>?, error: String?, reload: () -> Unit) {
     val scope = rememberCoroutineScope()
     val toast = LocalToast.current
     var picked by remember { mutableStateOf<PendingInvite?>(null) }
     SettingsSection("Invites") {
-        invites.forEach { i -> TextRow(if (i.resourceType == null) "Join link" else "Share as ${i.role}", "Remove") { picked = i } }
+        LoadedRows(invites, error, "your invites", "No open invites", reload) { i -> TextRow(if (i.resourceType == null) "Join link" else "Share as ${i.role}", "Remove") { picked = i } }
     }
     picked?.let { i ->
         ConfirmDialog("Remove this invite?", "The link stops working.", "Remove", {

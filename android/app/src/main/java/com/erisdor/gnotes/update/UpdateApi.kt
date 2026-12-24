@@ -26,7 +26,7 @@ interface UpdateSource {
  * the download, or the token, somewhere else.
  */
 class ForgejoUpdateSource(
-    private val client: OkHttpClient,
+    client: OkHttpClient,
     /** The user's Forgejo token; null sends no credentials. */
     private val token: suspend () -> String?,
     private val baseUrl: String = DEFAULT_BASE,
@@ -35,6 +35,8 @@ class ForgejoUpdateSource(
     private val requireHttps: Boolean = true,
 ) : UpdateSource {
     private val base: HttpUrl = baseUrl.toHttpUrl().also { require(!requireHttps || it.isHttps) { "updates need https" } }
+    /** Redirects are followed, but never from https down to http. */
+    internal val http: OkHttpClient = if (requireHttps) client.newBuilder().followSslRedirects(false).build() else client
 
     override suspend fun latest(): ReleaseInfo? = withContext(Dispatchers.IO) {
         val url = base.newBuilder().addPathSegments("api/v1/repos/$repo/releases")
@@ -44,9 +46,9 @@ class ForgejoUpdateSource(
 
     override suspend fun download(info: ReleaseInfo, dir: File, progress: (Long, Long) -> Unit): File = withContext(Dispatchers.IO) {
         val auth = token()
-        val shaUrl = info.sha256Url ?: throw UpdateException(UpdateException.Kind.NoChecksum, "The release has no .sha256 file, so it is not installed")
+        val shaUrl = info.sha256Url ?: throw UpdateException(UpdateException.Kind.NoChecksum, NO_CHECKSUM)
         val expected = Checksum.parse(call(trusted(shaUrl), auth) { it.body.string() }, info.apkName)
-            ?: throw UpdateException(UpdateException.Kind.NoChecksum, "The .sha256 file is unreadable")
+            ?: throw UpdateException(UpdateException.Kind.NoChecksum, NO_CHECKSUM)
         dir.mkdirs()
         dir.listFiles()?.forEach { it.delete() } // an older download is never reused
         val out = File(dir, info.apkName)
@@ -70,10 +72,10 @@ class ForgejoUpdateSource(
                 }
             }
             if (info.apkSize > 0 && total != info.apkSize) {
-                throw UpdateException(UpdateException.Kind.SizeMismatch, "Downloaded $total bytes, the release says ${info.apkSize}")
+                throw UpdateException(UpdateException.Kind.SizeMismatch, DAMAGED)
             }
             val actual = digest.digest().joinToString("") { "%02x".format(it) }
-            if (actual != expected) throw UpdateException(UpdateException.Kind.ChecksumMismatch, "The download does not match its sha256, so it was deleted")
+            if (actual != expected) throw UpdateException(UpdateException.Kind.ChecksumMismatch, DAMAGED)
             if (!tmp.renameTo(out)) throw IOException("could not move the download into place")
             out
         } catch (t: Throwable) {
@@ -85,7 +87,7 @@ class ForgejoUpdateSource(
     private fun trusted(url: String): HttpUrl {
         val u = url.toHttpUrl()
         if (u.host != base.host || u.port != base.port || (requireHttps && !u.isHttps)) {
-            throw UpdateException(UpdateException.Kind.UntrustedHost, "The release points at ${u.host}, not ${base.host}; not sending the token there")
+            throw UpdateException(UpdateException.Kind.UntrustedHost, "The release points at another server, so it was refused")
         }
         return u
     }
@@ -95,23 +97,25 @@ class ForgejoUpdateSource(
             .apply { if (!auth.isNullOrBlank()) header("Authorization", "token $auth") }
             .build()
         try {
-            client.newCall(req).execute().use { resp ->
+            http.newCall(req).execute().use { resp ->
                 when {
-                    resp.code == 401 || resp.code == 403 -> throw UpdateException(UpdateException.Kind.Auth, "The release server refused the request (HTTP ${resp.code})")
-                    resp.code == 404 -> throw UpdateException(UpdateException.Kind.BadRelease, "No release found (HTTP 404)")
-                    !resp.isSuccessful -> throw UpdateException(UpdateException.Kind.Network, "The release server answered HTTP ${resp.code}")
+                    resp.code == 401 || resp.code == 403 -> throw UpdateException(UpdateException.Kind.Auth, "The update server answered ${resp.code}")
+                    resp.code == 429 -> throw UpdateException(UpdateException.Kind.Network, "Too many checks. Try again later")
+                    !resp.isSuccessful -> throw UpdateException(UpdateException.Kind.Network, "The update server answered ${resp.code}")
                 }
                 return read(resp)
             }
         } catch (e: UpdateException) {
             throw e
         } catch (e: IOException) {
-            throw UpdateException(UpdateException.Kind.Network, "Can't reach the release server (${e.javaClass.simpleName}).")
+            throw UpdateException(UpdateException.Kind.Network, UpdateException.UNREACHABLE)
         }
     }
 
     companion object {
         const val DEFAULT_BASE = "https://git.erisdor.com"
         const val DEFAULT_REPO = "justin/gnotes"
+        private const val NO_CHECKSUM = "The release has no checksum, so it was not installed"
+        private const val DAMAGED = "The download was damaged, so it was deleted"
     }
 }

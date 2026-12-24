@@ -56,7 +56,7 @@ fun EmptyState(title: String, body: String = "", icon: ImageVector = NoteIcon, a
     Column(Modifier.fillMaxSize().padding(GnotesTokens.Space.xl3), Arrangement.Center, Alignment.CenterHorizontally) {
         Text(title, color = Gnotes.colors.dimFg, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         if (body.isNotBlank() && action != null) Text(body, color = Gnotes.colors.mutedFg, style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
-        if (action != null) { Spacer(Modifier.height(GnotesTokens.Space.lg)); TextButton(onClick = onAction) { Text(action, color = Gnotes.colors.accent) } }
+        if (action != null) { Spacer(Modifier.height(GnotesTokens.Space.lg)); GTextButton(onClick = onAction) { Text(action) } }
     }
 }
 
@@ -102,21 +102,21 @@ fun HeaderIcon(icon: String, desc: String, tint: androidx.compose.ui.graphics.Co
     IconButton(onClick = onClick, Modifier.size(48.dp)) { GIconView(icon, tint = tint, desc = desc) }
 
 /**
- * The one row of every list: a 12 dp card on the raised colour with an optional 48 dp icon, a title, an optional second line and one trailing value.
- * No chevrons. [selected] takes the accent wash (the open note in a tablet's list).
+ * The one row of every list, as row [index] of the [count] on its group: an optional 48 dp icon, a title, an optional second line and one
+ * trailing value. [chevron] marks a row that opens another list; a note shows its date instead. [selected] takes the accent wash (the open note in a tablet's list).
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ListRow(
     title: String, modifier: Modifier = Modifier, subtitle: AnnotatedString? = null, leadingIcon: String? = null, trailing: String? = null,
-    trailingIcon: String? = null, selected: Boolean = false, dimTitle: Boolean = false, onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
+    trailingIcon: String? = null, selected: Boolean = false, dimTitle: Boolean = false, chevron: Boolean = false, index: Int = 0, count: Int = 1,
+    onLongClick: (() -> Unit)? = null, onClick: () -> Unit,
 ) {
     val c = Gnotes.colors
     val haptics = rememberHaptics()
-    val shape = RoundedCornerShape(12.dp)
-    val card = if (selected) c.accentSoft.compositeOver(c.windowBg) else androidx.compose.ui.graphics.Color.Transparent
+    val card = if (selected) c.accentSoft.compositeOver(c.cardBg) else c.cardBg
     Row(
-        modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(shape).background(card)
+        modifier.fillMaxWidth().groupRow(index, count, card)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick?.let { go -> { haptics.hold(); go() } }).heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -125,9 +125,10 @@ fun ListRow(
             Text(title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp), color = if (dimTitle) c.dimFg else c.fg, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             if (subtitle != null && subtitle.isNotEmpty()) Text(subtitle, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp), color = c.dimFg, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         }
-        if (trailing != null || trailingIcon != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (trailing != null || trailingIcon != null || chevron) Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (trailingIcon != null) GIconView(trailingIcon, tint = c.mutedFg, size = 16)
             if (trailing != null) Text(trailing, color = c.mutedFg, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp), maxLines = 1)
+            if (chevron) Chevron()
         }
     }
 }
@@ -219,10 +220,16 @@ fun GMenu(expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modifier = 
 /** What a dialog or sheet button means: the action in the accent, the way out quiet, the one that destroys in red. */
 enum class Tone { Accent, Quiet, Danger }
 
-/** Every text button in the app: Material's TextButton, but coloured from the theme (the accent as text, never the fill colour). */
+/**
+ * Every quiet button in the app: an outline, so it reads as a button, and its text in the colour of its [tone]. [flat] drops the outline
+ * and is only for a toolbar over the keyboard or a small pop-up, where the bar itself says these are buttons.
+ */
 @Composable
-fun GTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, tone: Tone = Tone.Accent, contentPadding: PaddingValues = ButtonDefaults.TextButtonContentPadding, content: @Composable RowScope.() -> Unit) {
+fun GTextButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, tone: Tone = Tone.Accent, flat: Boolean = false, contentPadding: PaddingValues = if (flat) ButtonDefaults.TextButtonContentPadding else PaddingValues(horizontal = 16.dp), content: @Composable RowScope.() -> Unit) {
     val c = Gnotes.colors
     val color = when (tone) { Tone.Accent -> c.accent; Tone.Quiet -> c.dimFg; Tone.Danger -> c.destructive }
-    TextButton(onClick = onClick, modifier = modifier, enabled = enabled, colors = ButtonDefaults.textButtonColors(contentColor = color, disabledContentColor = c.mutedFg), contentPadding = contentPadding, content = content)
+    TextButton(
+        onClick = onClick, modifier = modifier, enabled = enabled, colors = ButtonDefaults.textButtonColors(contentColor = color, disabledContentColor = c.mutedFg),
+        border = if (flat) null else androidx.compose.foundation.BorderStroke(1.dp, c.track), contentPadding = contentPadding, content = content,
+    )
 }

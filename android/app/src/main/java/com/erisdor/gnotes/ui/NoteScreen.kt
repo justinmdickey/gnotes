@@ -567,7 +567,7 @@ private fun FormatBar(onInline: (String) -> Unit, onBlock: (String) -> Unit, onI
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp).imePadding0(), verticalAlignment = Alignment.CenterVertically) {
                 // Paragraph styles by name, never H1 or H2 (6.3).
                 listOf("Title" to "# ", "Heading" to "## ", "Subheading" to "### ", "Body" to "").forEach { (name, mark) ->
-                    GTextButton(onClick = { onBlock(mark) }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(name, color = Gnotes.colors.fg, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) }
+                    GTextButton(onClick = { onBlock(mark) }, flat = true, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(name, color = Gnotes.colors.fg, style = MaterialTheme.typography.bodyMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) }
                 }
                 FBtn("bold", "Bold") { onInline("**") }
                 FBtn("italic", "Italic") { onInline("*") }
@@ -578,8 +578,8 @@ private fun FormatBar(onInline: (String) -> Unit, onBlock: (String) -> Unit, onI
                 FBtn("numbers", "Numbered list") { onBlock("1. ") }
                 FBtn("calendar", "Due date") { onDue() }
                 FBtn("quote", "Quote") { onBlock("> ") }
-                GTextButton(onClick = { onIndent(-1) }, modifier = Modifier.semantics { contentDescription = "Outdent" }) { Text("←", color = Gnotes.colors.fg) }
-                GTextButton(onClick = { onIndent(1) }, modifier = Modifier.semantics { contentDescription = "Indent" }) { Text("→", color = Gnotes.colors.fg) }
+                GTextButton(onClick = { onIndent(-1) }, flat = true, modifier = Modifier.semantics { contentDescription = "Outdent" }) { Text("←", color = Gnotes.colors.fg) }
+                GTextButton(onClick = { onIndent(1) }, flat = true, modifier = Modifier.semantics { contentDescription = "Indent" }) { Text("→", color = Gnotes.colors.fg) }
             }
         }
     }
@@ -635,7 +635,7 @@ private fun RichBar(
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (styles) {
                     // The style choices replace the strip in place (as the web's "Aa" does), so the keyboard and the caret stay where they are.
-                    GTextButton(onClick = { styles = false }, modifier = Modifier.semantics { contentDescription = "Back to formatting" }) { GIconView("back", tint = off, size = 20, desc = "Back") }
+                    GTextButton(onClick = { styles = false }, flat = true, modifier = Modifier.semantics { contentDescription = "Back to formatting" }) { GIconView("back", tint = off, size = 20, desc = "Back") }
                     listOf("Title" to 1, "Heading" to 2, "Subheading" to 3, "Body" to 0).forEach { (name, level) ->
                         val cur = if (level == 0) heading == 0 && block == null else heading == level
                         Box(
@@ -647,7 +647,7 @@ private fun RichBar(
                     }
                     return@Row
                 }
-                GTextButton(onClick = { styles = true }, modifier = Modifier.semantics { contentDescription = "Text style" }) {
+                GTextButton(onClick = { styles = true }, flat = true, modifier = Modifier.semantics { contentDescription = "Text style" }) {
                     Text("Aa", color = if (heading > 0) on else off, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
                 }
                 tog("bold", "Bold", com.erisdor.gnotes.data.RichText.Kind.Bold in marks) { onInline("**") }
@@ -667,8 +667,8 @@ private fun RichBar(
                 tog("link", "Link", com.erisdor.gnotes.data.RichText.Kind.Link in marks) { onLink() }
                 tog("table", "Insert table", false) { onTable() }
                 tog("board", "Insert kanban board", false) { onBoard() }
-                GTextButton(onClick = { onUndo?.invoke() }, enabled = onUndo != null, modifier = Modifier.semantics { contentDescription = "Undo" }) { Text("↶", color = off) }
-                GTextButton(onClick = { onRedo?.invoke() }, enabled = onRedo != null, modifier = Modifier.semantics { contentDescription = "Redo" }) { Text("↷", color = off) }
+                GTextButton(onClick = { onUndo?.invoke() }, flat = true, enabled = onUndo != null, modifier = Modifier.semantics { contentDescription = "Undo" }) { Text("↶", color = off) }
+                GTextButton(onClick = { onRedo?.invoke() }, flat = true, enabled = onRedo != null, modifier = Modifier.semantics { contentDescription = "Redo" }) { Text("↷", color = off) }
             }
         }
     }

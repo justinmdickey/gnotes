@@ -6,9 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -27,7 +27,6 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,13 +48,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.erisdor.gnotes.ui.AccentColor
+import com.erisdor.gnotes.ui.Chevron
+import com.erisdor.gnotes.ui.GTextButton
+import com.erisdor.gnotes.ui.GroupMargin
+import com.erisdor.gnotes.ui.RowGroup
+import com.erisdor.gnotes.ui.Tone
 import com.erisdor.gnotes.ui.GIcon
 import com.erisdor.gnotes.ui.Gnotes
 
 /*
- * The suite settings standard: ten row types and the section card (docs/design/settings-standard.md). Presentation only, no
- * storage. Same names and shapes as Stereo's SettingsRows.kt. Rules: one line per row (a second line only for state), no
- * dividers, no leading icons, no paragraphs; explanations go into pickers and dialogs.
+ * The suite settings standard: ten row types and the section card. Presentation only, no storage. Same names and shapes as
+ * Stereo's SettingsRows.kt. Rules: one line per row (a second line only for state), a hairline around the card and between rows,
+ * no leading icons, no paragraphs; explanations go into pickers and dialogs.
  */
 
 /** A server's state as the dot and the status line show it. */
@@ -66,15 +70,15 @@ enum class ServerStatus(val line: String) {
     Checking("Checking…"),
 }
 
-/** One section: a muted capitals label on the page, then the rows on one rounded surface card with no dividers. */
+/** One section: a muted capitals label on the page, then the rows on one lifted group. Without a [title], just the gap. */
 @Composable
-fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+fun SettingsSection(title: String, content: @Composable () -> Unit) {
     val c = Gnotes.colors
-    Text(
+    if (title.isEmpty()) Spacer(Modifier.height(24.dp)) else Text(
         title.uppercase(), color = c.mutedFg, fontSize = 12.sp, fontWeight = FontWeight.Medium, letterSpacing = 1.sp,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 4.dp),
     )
-    Column(Modifier.padding(horizontal = 12.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.cardBg), content = content)
+    RowGroup(Modifier.padding(horizontal = GroupMargin).fillMaxWidth(), content = content)
 }
 
 /** The screen header: 48 dp, the title in 18 sp bold, a back arrow when the screen was pushed. */
@@ -116,11 +120,6 @@ private fun RowFrame(
 }
 
 @Composable
-private fun Chevron() {
-    Icon(GIcon["next"], contentDescription = null, tint = Gnotes.colors.mutedFg, modifier = Modifier.padding(start = 4.dp).size(20.dp))
-}
-
-@Composable
 private fun Value(text: String) {
     Text(text, color = Gnotes.colors.dimFg, fontSize = 14.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp))
 }
@@ -147,26 +146,26 @@ fun ToggleRow(title: String, checked: Boolean, enabled: Boolean = true, second: 
 fun ChoiceRow(title: String, value: String, enabled: Boolean = true, second: String? = null, onClick: () -> Unit) {
     val c = Gnotes.colors
     RowFrame(title, second, titleColor = if (enabled) c.fg else c.mutedFg, onClick = if (enabled) onClick else null) {
-        Row(verticalAlignment = Alignment.CenterVertically) { Value(value); Chevron() }
+        Row(verticalAlignment = Alignment.CenterVertically) { Value(value); Chevron(Modifier.padding(start = 4.dp)) }
     }
 }
 
 /** A one-field editor: the value on the right ("Set" / "Not set" for secrets), a chevron; open [EditDialog]. */
 @Composable
 fun TextRow(title: String, value: String, onClick: () -> Unit) {
-    RowFrame(title, onClick = onClick) { Row(verticalAlignment = Alignment.CenterVertically) { Value(value); Chevron() } }
+    RowFrame(title, onClick = onClick) { Row(verticalAlignment = Alignment.CenterVertically) { Value(value); Chevron(Modifier.padding(start = 4.dp)) } }
 }
 
 /** Pushes a sub-screen: an optional count or value and a chevron. */
 @Composable
 fun OpenRow(title: String, value: String? = null, second: String? = null, onClick: () -> Unit) {
-    RowFrame(title, second, onClick = onClick) { Row(verticalAlignment = Alignment.CenterVertically) { if (value != null) Value(value); Chevron() } }
+    RowFrame(title, second, onClick = onClick) { Row(verticalAlignment = Alignment.CenterVertically) { if (value != null) Value(value); Chevron(Modifier.padding(start = 4.dp)) } }
 }
 
 /** A server: its name, the host (and user) as the second line, a status dot and a chevron; opens the Server screen. */
 @Composable
 fun ServerRow(name: String, host: String, status: ServerStatus, onClick: () -> Unit) {
-    RowFrame(name, host, onClick = onClick) { Row(verticalAlignment = Alignment.CenterVertically) { StatusDot(status); Spacer(Modifier.width(8.dp)); Chevron() } }
+    RowFrame(name, host, onClick = onClick) { Row(verticalAlignment = Alignment.CenterVertically) { StatusDot(status); Spacer(Modifier.width(8.dp)); Chevron(Modifier.padding(start = 4.dp)) } }
 }
 
 /** Does it now. Accent title, or red with [destructive] (then it must confirm first, see [ConfirmDialog]). */
@@ -189,6 +188,21 @@ fun InfoRow(title: String, value: String) {
     }
 }
 
+/** A list that is not there: [title] says it is loading, empty or could not be loaded, [error] why. */
+@Composable
+fun StateRow(title: String, error: String? = null) = RowFrame(title, error, secondIsError = true, titleColor = Gnotes.colors.dimFg)
+
+/** The rows of a list from the server: loading, could not load (why, and Try again), empty, or [row] for each. [what] ends "Couldn't load". */
+@Composable
+fun <T> LoadedRows(items: List<T>?, error: String?, what: String, empty: String, onRetry: () -> Unit, row: @Composable (T) -> Unit) {
+    when {
+        items == null && error != null -> { StateRow("Couldn't load $what", error); ActionRow("Try again", onClick = onRetry) }
+        items == null -> StateRow("Loading…")
+        items.isEmpty() -> StateRow(empty)
+        else -> items.forEach { row(it) }
+    }
+}
+
 /** Eight swatches edge to edge; applies at once. */
 @Composable
 fun AccentRow(current: Int, onPick: (Int) -> Unit) {
@@ -200,8 +214,9 @@ fun AccentRow(current: Int, onPick: (Int) -> Unit) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             AccentColor.SWATCHES.forEach { (name, argb) ->
                 val on = argb == current
+                // 40 dp, or an eighth of the row where eight of those don't fit (a 360 dp phone).
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape)
+                    Modifier.weight(1f, fill = false).widthIn(max = 40.dp).fillMaxWidth().aspectRatio(1f).clip(CircleShape)
                         .then(if (on) Modifier.border(2.dp, c.fg, CircleShape) else Modifier)
                         .padding(5.dp).clip(CircleShape).background(Color(argb))
                         .semantics { contentDescription = if (on) "$name, selected" else name; role = Role.RadioButton; selected = on }
@@ -248,7 +263,7 @@ fun <T> PickerDialog(title: String, options: List<T>, selected: T, label: (T) ->
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = c.dimFg) } },
+        confirmButton = { GTextButton(onClick = onDismiss, tone = Tone.Quiet) { Text("Cancel") } },
     )
 }
 
@@ -269,11 +284,11 @@ fun EditDialog(
                 SettingsField(text, { text = it }, label, placeholder = placeholder, secret = secret)
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(text); onDismiss() }, enabled = text.isNotBlank()) { Text("Save", color = if (text.isNotBlank()) c.accent else c.mutedFg) } },
+        confirmButton = { GTextButton(onClick = { onSave(text); onDismiss() }, enabled = text.isNotBlank()) { Text("Save") } },
         dismissButton = {
-            Row {
-                if (remove != null) TextButton(onClick = { remove(); onDismiss() }) { Text("Remove", color = c.destructive) }
-                TextButton(onClick = onDismiss) { Text("Cancel", color = c.dimFg) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (remove != null) GTextButton(onClick = { remove(); onDismiss() }, tone = Tone.Danger) { Text("Remove") }
+                GTextButton(onClick = onDismiss, tone = Tone.Quiet) { Text("Cancel") }
             }
         },
     )
@@ -286,8 +301,8 @@ fun ConfirmDialog(title: String, text: String, confirm: String, onConfirm: () ->
     AlertDialog(
         onDismissRequest = onDismiss, containerColor = c.dialogBg, shape = RoundedCornerShape(12.dp),
         title = { Text(title, fontSize = 18.sp, fontWeight = FontWeight.Bold) }, text = { Text(text, color = c.dimFg, fontSize = 14.sp) },
-        confirmButton = { TextButton(onClick = { onDismiss(); onConfirm() }) { Text(confirm, color = c.destructive) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = c.dimFg) } },
+        confirmButton = { GTextButton(onClick = { onDismiss(); onConfirm() }, tone = Tone.Danger) { Text(confirm) } },
+        dismissButton = { GTextButton(onClick = onDismiss, tone = Tone.Quiet) { Text("Cancel") } },
     )
 }
 
@@ -314,12 +329,14 @@ fun SettingsField(
 
 /** The one primary button of a Server screen: an accent pill, 34 dp tall inside a 48 dp target. */
 @Composable
-fun PillButton(text: String, enabled: Boolean = true, onClick: () -> Unit) {
+fun PillButton(text: String, enabled: Boolean = true, wide: Boolean = true, onClick: () -> Unit) {
     val c = Gnotes.colors
-    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+    val width = if (wide) Modifier.fillMaxWidth() else Modifier
+    Box(width.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
         Box(
-            Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(17.dp))
-                .background(if (enabled) c.accentBg else c.track).then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier),
+            width.height(34.dp).clip(RoundedCornerShape(17.dp))
+                .background(if (enabled) c.accentBg else c.track).then(if (enabled) Modifier.clickable(onClick = onClick) else Modifier)
+                .padding(horizontal = if (wide) 0.dp else 20.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(text, color = if (enabled) c.accentFg else c.mutedFg, fontSize = 14.sp, fontWeight = FontWeight.Medium)

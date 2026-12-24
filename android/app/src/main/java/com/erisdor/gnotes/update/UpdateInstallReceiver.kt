@@ -20,7 +20,7 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                 @Suppress("DEPRECATION")
                 val confirm = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                 else intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-                if (confirm == null) { updates?.onInstallStatus(false, "The installer sent nothing to confirm"); return }
+                if (confirm == null) { updates?.onInstallStatus(false, null); return }
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 // Android silently drops activity launches from the background: UpdateManager launches it now only when the
                 // app is in front, else holds it, posts a notification (taps may launch activities) and opens it on return.
@@ -29,9 +29,9 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                     notify = { UpdateNotifier.postReady(context, confirm) },
                 )
             }
-            PackageInstaller.STATUS_FAILURE_ABORTED -> updates?.onInstallStatus(false, "Install cancelled")
+            PackageInstaller.STATUS_FAILURE_ABORTED -> updates?.onInstallStatus(false, "Install canceled")
             PackageInstaller.STATUS_SUCCESS -> updates?.onInstallStatus(true, message)
-            else -> updates?.onInstallStatus(false, message ?: "Installer status $status")
+            else -> updates?.onInstallStatus(false, message)
         }
     }
 

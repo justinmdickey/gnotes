@@ -95,10 +95,12 @@ object Checksum {
 
 /** Why an update step failed, in words the Settings screen can show. */
 class UpdateException(val kind: Kind, message: String) : Exception(message) {
-    enum class Kind { Network, BadRelease, NoChecksum, ChecksumMismatch, SizeMismatch, UntrustedHost, Auth, Install }
+    companion object { const val UNREACHABLE = "Can't reach the update server" }
+
+    enum class Kind { Network, NoChecksum, ChecksumMismatch, SizeMismatch, UntrustedHost, Auth, Install }
 }
 
-/** What the updater is doing; the banner and Settings render this. */
+/** What the updater is doing; the Update section of Settings renders this. */
 sealed interface UpdateState {
     /** Debug builds have another application id: a release APK would install beside them, not over them. */
     data object Disabled : UpdateState
@@ -115,3 +117,15 @@ sealed interface UpdateState {
     data class AwaitingConfirmation(val info: ReleaseInfo) : UpdateState
     data class Failed(val message: String, val info: ReleaseInfo? = null) : UpdateState
 }
+
+/** The release on offer from the moment it is found until it is installed: the dot on the Settings entry shows while there is one. */
+val UpdateState.offered: ReleaseInfo?
+    get() = when (this) {
+        is UpdateState.Available -> info
+        is UpdateState.Downloading -> info
+        is UpdateState.NeedsInstallPermission -> info
+        is UpdateState.Installing -> info
+        is UpdateState.AwaitingConfirmation -> info
+        is UpdateState.Failed -> info
+        else -> null
+    }
