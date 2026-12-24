@@ -6,7 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconButton
@@ -52,10 +52,13 @@ fun LazyListScope.notebookTreeItems(
     rows: List<TreeRow>, footer: String, focus: String?, selectedNote: String?,
     onFolder: (Notebook) -> Unit, onNewNote: (Notebook) -> Unit, onFolderMenu: (Notebook) -> Unit, onNote: (NoteSummary) -> Unit, onNoteMenu: (NoteSummary) -> Unit,
 ) {
-    items(rows, key = { it.key }) { r ->
+    itemsIndexed(rows, key = { _, it -> it.key }) { i, r ->
+        val c = Gnotes.colors
+        val on = when (r) { is TreeRow.Folder -> focus == r.notebook.id; is TreeRow.Leaf -> selectedNote == r.note.id }
+        val slice = rowMotion().groupRow(i, rows.size, if (on) c.accentSoft.compositeOver(c.cardBg) else c.cardBg)
         when (r) {
-            is TreeRow.Folder -> FolderRow(r, focus == r.notebook.id, { onFolder(r.notebook) }, { onNewNote(r.notebook) }, { onFolderMenu(r.notebook) }, rowMotion())
-            is TreeRow.Leaf -> NoteLeaf(r, selectedNote == r.note.id, { onNote(r.note) }, { onNoteMenu(r.note) }, rowMotion())
+            is TreeRow.Folder -> FolderRow(r, { onFolder(r.notebook) }, { onNewNote(r.notebook) }, { onFolderMenu(r.notebook) }, slice)
+            is TreeRow.Leaf -> NoteLeaf(r, { onNote(r.note) }, { onNoteMenu(r.note) }, slice)
         }
     }
     item(key = "tree-footer") {
@@ -72,12 +75,12 @@ private fun Modifier.guides(depth: Int, color: Color) = if (depth == 0) this els
 }
 
 @Composable
-private fun FolderRow(r: TreeRow.Folder, focused: Boolean, onClick: () -> Unit, onNewNote: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun FolderRow(r: TreeRow.Folder, onClick: () -> Unit, onNewNote: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = Gnotes.colors
     val turn by animateFloatAsState(if (r.expanded) 0f else -90f, tween(GnotesTokens.Motion.fastMs, easing = GnotesTokens.Motion.easeOut), label = "chevron")
     val name = r.notebook.name
     Row(
-        modifier.fillMaxWidth().background(if (focused) c.accentSoft.compositeOver(c.windowBg) else Color.Transparent)
+        modifier.fillMaxWidth()
             .guides(r.depth, c.border).heightIn(min = GnotesTokens.Size.touch)
             .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
             .semantics { contentDescription = name; stateDescription = if (r.expanded) "Expanded" else "Collapsed" }
@@ -96,10 +99,10 @@ private fun FolderRow(r: TreeRow.Folder, focused: Boolean, onClick: () -> Unit, 
 }
 
 @Composable
-private fun NoteLeaf(r: TreeRow.Leaf, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun NoteLeaf(r: TreeRow.Leaf, onClick: () -> Unit, onLongClick: () -> Unit, modifier: Modifier = Modifier) {
     val c = Gnotes.colors
     Row(
-        modifier.fillMaxWidth().background(if (selected) c.accentSoft.compositeOver(c.windowBg) else Color.Transparent)
+        modifier.fillMaxWidth()
             .guides(r.depth, c.border).heightIn(min = GnotesTokens.Size.touch)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(start = TREE_PAD + TREE_INDENT * r.depth + 24.dp, end = GnotesTokens.Space.xl),

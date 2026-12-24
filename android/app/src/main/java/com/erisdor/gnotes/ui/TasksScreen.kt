@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -58,7 +59,9 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
         container.tasks.refresh()
     }
     RefreshOnForeground(container)
-    LaunchedEffect(st.error) { st.error?.let { toast.show(it, null, null); container.tasks.dismissError() } }
+    // The first load says why on the page; later ones, with a list to look at, in a toast.
+    var failed by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(st.error) { st.error?.let { if (st.loaded) toast.show(it, null, null) else failed = it; container.tasks.dismissError() } }
 
     val board = remember(st.items, tree.notebooks, tree.notes, picked, query, now) { TasksLogic.board(st.items, tree.notebooks, tree.notes, picked, query, now) }
     fun tick(t: TaskItem, done: Boolean) {
@@ -91,25 +94,26 @@ fun TasksScreen(container: AppContainer, displayName: String, baseUrl: String, o
     ) { pad ->
         PullToRefreshBox(isRefreshing = pulling.active, onRefresh = { haptics.pull(); scope.launch { pulling.run { container.tasks.refresh() } } }, modifier = Modifier.padding(pad).fillMaxSize()) {
             when {
+                !st.loaded && failed != null -> EmptyState("Couldn't load your tasks", failed!!, GIcon["offline"], "Try again") { failed = null; scope.launch { container.tasks.refresh() } }
                 !st.loaded -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp) }
                 board.isEmpty && query.isNotBlank() -> EmptyState("No results", "No open task has “${query.trim()}”.", GIcon["search"])
                 board.isEmpty -> EmptyState("Nothing to do", "Checkboxes in your notes show up here. Type “- [ ]” in a note, or add one with +.", GIcon["checklist"])
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 96.dp)) {
                     if (board.upNext.isNotEmpty()) {
                         item(key = "h:next") { SectionHeader("Up next", rowMotion()) }
-                        items(board.upNext, key = { "n" + it.key }) { t -> TaskRow(t, TasksLogic.nextLabel(t, now), { nav.openNote(t.note) }, rowMotion()) { tick(t, it) } }
+                        itemsIndexed(board.upNext, key = { _, it -> "n" + it.key }) { i, t -> TaskRow(t, TasksLogic.nextLabel(t, now), { nav.openNote(t.note) }, rowMotion().groupRow(i, board.upNext.size)) { tick(t, it) } }
                     }
                     board.sections.forEach { sec ->
                         item(key = "h:" + sec.key) { SectionHeader(sec.label, rowMotion()) }
-                        items(sec.items, key = { sec.key + it.key }) { t -> TaskRow(t, t.due?.let { TasksLogic.whenLabel(it, t.time, today) }, { nav.openNote(t.note) }, rowMotion()) { tick(t, it) } }
+                        itemsIndexed(sec.items, key = { _, it -> sec.key + it.key }) { i, t -> TaskRow(t, t.due?.let { TasksLogic.whenLabel(it, t.time, today) }, { nav.openNote(t.note) }, rowMotion().groupRow(i, sec.items.size)) { tick(t, it) } }
                     }
                     if (board.done.isNotEmpty()) {
                         item(key = "done") {
-                            GTextButton(onClick = { showDone = !showDone }, Modifier.padding(horizontal = GnotesTokens.Space.md, vertical = GnotesTokens.Space.md)) {
-                                Text(if (showDone) "Hide done" else "Show ${board.done.size} done", color = Gnotes.colors.accent)
+                            GTextButton(onClick = { showDone = !showDone }, Modifier.padding(horizontal = GroupMargin, vertical = GnotesTokens.Space.lg)) {
+                                Text(if (showDone) "Hide done" else "Show ${board.done.size} done")
                             }
                         }
-                        if (showDone) items(board.done, key = { "d" + it.key }) { t -> TaskRow(t, null, { nav.openNote(t.note) }, rowMotion()) { tick(t, it) } }
+                        if (showDone) itemsIndexed(board.done, key = { _, it -> "d" + it.key }) { i, t -> TaskRow(t, null, { nav.openNote(t.note) }, rowMotion().groupRow(i, board.done.size)) { tick(t, it) } }
                     }
                 }
             }

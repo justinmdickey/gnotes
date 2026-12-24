@@ -49,10 +49,10 @@ val CARD_MAX_WIDTH = 560.dp
 @Composable
 private fun Slice(first: Boolean, last: Boolean, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val c = Gnotes.colors
-    val r = GnotesTokens.Radius.md
+    val r = GroupRadius
     val shape = RoundedCornerShape(topStart = if (first) r else 0.dp, topEnd = if (first) r else 0.dp, bottomStart = if (last) r else 0.dp, bottomEnd = if (last) r else 0.dp)
     Box(
-        modifier.fillMaxWidth().clip(shape).then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
+        modifier.fillMaxWidth().clip(shape).background(c.cardBg).then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
             .drawBehind {
                 val w = size.width; val h = size.height; val rr = r.toPx(); val sw = 1.dp.toPx(); val half = sw / 2
                 val p = Path()

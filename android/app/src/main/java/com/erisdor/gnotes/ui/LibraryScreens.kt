@@ -3,7 +3,7 @@ package com.erisdor.gnotes.ui
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
@@ -47,20 +47,22 @@ fun TrashScreen(container: AppContainer) {
     val toast = LocalToast.current
     val scope = rememberCoroutineScope()
     var items by remember { mutableStateOf<List<TrashItem>?>(null) }
+    var failed by remember { mutableStateOf<String?>(null) }
     val haptics = rememberHaptics()
     var confirm by remember { mutableStateOf<TrashItem?>(null) }
     var confirmEmpty by remember { mutableStateOf(false) }
-    suspend fun load() { try { items = container.tree.read { api, s -> api.trash(s) } } catch (e: GnotesException) { toast.show(e.message ?: "Couldn't load the trash", null, null); if (items == null) items = emptyList() } }
+    suspend fun load() { try { items = container.tree.read { api, s -> api.trash(s) }; failed = null } catch (e: GnotesException) { failed = e.message.orEmpty(); if (items != null) toast.show(e.message ?: "Couldn't load the trash", null, null) } }
     LaunchedEffect(Unit) { load() }
     val now = remember { System.currentTimeMillis() }
-    SimpleScreen("Trash", actions = { if (!items.isNullOrEmpty()) GTextButton(onClick = { confirmEmpty = true }) { Text("Empty trash", color = Gnotes.colors.destructive) } }) {
+    SimpleScreen("Trash", actions = { if (!items.isNullOrEmpty()) GTextButton(onClick = { confirmEmpty = true }, Modifier.padding(end = 12.dp), tone = Tone.Danger) { Text("Empty trash") } }) {
         val list = items
         when {
+            list == null && failed != null -> EmptyState("Couldn't load the trash", failed!!, GIcon["offline"], "Try again") { failed = null; scope.launch { load() } }
             list == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             list.isEmpty() -> EmptyState("Trash is empty", "Deleted notes and notebooks stay here for 30 days.", GIcon["trash"])
-            else -> LazyColumn {
-                items(list, key = { it.resourceType + it.id }) { t ->
-                    Row(rowMotion().fillMaxWidth().heightIn(min = 64.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            else -> LazyColumn(contentPadding = PaddingValues(vertical = 12.dp)) {
+                itemsIndexed(list, key = { _, it -> it.resourceType + it.id }) { i, t ->
+                    Row(rowMotion().groupRow(i, list.size).fillMaxWidth().heightIn(min = 64.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Icon(if (t.resourceType == "notebook") FolderIcon else NoteIcon, null, tint = Gnotes.colors.dimFg, modifier = Modifier.size(24.dp))
                         Column(Modifier.weight(1f)) {
                             Text(TreeLogic.displayTitle(t.name), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -91,18 +93,21 @@ fun TrashScreen(container: AppContainer) {
 fun TagsScreen(container: AppContainer) {
     val nav = LocalNavigator.current
     var tags by remember { mutableStateOf<List<TagInfo>?>(null) }
-    LaunchedEffect(Unit) { tags = try { container.tree.read { api, s -> api.tags(s) } } catch (e: GnotesException) { emptyList() } }
+    var failed by remember { mutableStateOf<String?>(null) }
+    var tries by remember { mutableIntStateOf(0) }
+    LaunchedEffect(tries) { failed = null; try { tags = container.tree.read { api, s -> api.tags(s) } } catch (e: GnotesException) { failed = e.message.orEmpty() } }
     SimpleScreen("Tags") {
         val list = tags
         when {
+            list == null && failed != null -> EmptyState("Couldn't load your tags", failed!!, GIcon["offline"], "Try again") { tries++ }
             list == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             list.isEmpty() -> EmptyState("No tags yet", "Write #something in a note and it shows up here with its notes.", GIcon["tag"])
-            else -> LazyColumn {
-                items(list, key = { it.tag }) { t ->
-                    Row(rowMotion().fillMaxWidth().clickable { nav.go(Routes.tag(t.tag)) }.heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            else -> LazyColumn(contentPadding = PaddingValues(vertical = 12.dp)) {
+                itemsIndexed(list, key = { _, it -> it.tag }) { i, t ->
+                    Row(rowMotion().groupRow(i, list.size).fillMaxWidth().clickable { nav.go(Routes.tag(t.tag)) }.heightIn(min = 52.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         GIconView("tag", tint = Gnotes.colors.accent)
                         Text(t.tag, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                        Text("${t.count}", color = Gnotes.colors.dimFg)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { Text("${t.count}", color = Gnotes.colors.mutedFg); Chevron() }
                     }
                 }
             }
@@ -114,15 +119,18 @@ fun TagsScreen(container: AppContainer) {
 fun TagNotesScreen(container: AppContainer, tag: String, selectedNote: String?) {
     val nav = LocalNavigator.current
     var notes by remember { mutableStateOf<List<TagNote>?>(null) }
-    LaunchedEffect(tag) { notes = try { container.tree.read { api, s -> api.tagNotes(s, tag) } } catch (e: GnotesException) { emptyList() } }
+    var failed by remember { mutableStateOf<String?>(null) }
+    var tries by remember { mutableIntStateOf(0) }
+    LaunchedEffect(tag, tries) { failed = null; try { notes = container.tree.read { api, s -> api.tagNotes(s, tag) } } catch (e: GnotesException) { failed = e.message.orEmpty() } }
     SimpleScreen("#$tag") {
         val list = notes
         when {
+            list == null && failed != null -> EmptyState("Couldn't load these notes", failed!!, GIcon["offline"], "Try again") { tries++ }
             list == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
             list.isEmpty() -> EmptyState("No notes", "No note you can see holds #$tag.", GIcon["tag"])
-            else -> LazyColumn {
-                items(list, key = { it.id }) { n ->
-                    Row(rowMotion().fillMaxWidth().clickable { nav.openNote(n.id) }.heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            else -> LazyColumn(contentPadding = PaddingValues(vertical = 12.dp)) {
+                itemsIndexed(list, key = { _, it -> it.id }) { i, n ->
+                    Row(rowMotion().groupRow(i, list.size).fillMaxWidth().clickable { nav.openNote(n.id) }.heightIn(min = 56.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Icon(NoteIcon, null, tint = Gnotes.colors.dimFg, modifier = Modifier.size(24.dp))
                         Text(TreeLogic.displayTitle(n.title), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }

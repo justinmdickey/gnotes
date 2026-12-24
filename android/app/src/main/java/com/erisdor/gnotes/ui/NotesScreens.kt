@@ -6,7 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -23,7 +23,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.erisdor.gnotes.AppContainer
@@ -67,7 +66,9 @@ fun NoteListScreen(
             try { container.types.refresh(); container.views.refresh(); viewsOffline = false } catch (_: com.erisdor.gnotes.data.GnotesException) { viewsOffline = true }
         }
     }
-    LaunchedEffect(tree.error) { tree.error?.let { toast.show(it, null, null); container.tree.dismissError() } }
+    // The first load says why on the page; later ones, with a list to look at, in a toast.
+    var failed by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(tree.error) { tree.error?.let { if (tree.loaded) toast.show(it, null, null) else failed = it; container.tree.dismissError() } }
 
     val today = remember { LocalDate.now() }
     val folder = (place as? Place.Folder)?.id
@@ -133,7 +134,11 @@ fun NoteListScreen(
         }
         Box(Modifier.weight(1f)) {
             PullToRefreshBox(isRefreshing = pulling.active, onRefresh = { haptics.pull(); scope.launch { pulling.run { container.tree.refresh() } } }, modifier = Modifier.fillMaxSize()) {
-                if (!tree.loaded && tree.refreshing) {
+                // One group: the notebooks, then the notes.
+                val inGroup = shownFolders.size + notes.size
+                if (!tree.loaded && failed != null) {
+                    EmptyState("Couldn't load your notes", failed!!, GIcon["offline"], "Try again") { failed = null; scope.launch { container.tree.refresh() } }
+                } else if (!tree.loaded && tree.refreshing) {
                     Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
                 } else if (shownFolders.isEmpty() && notes.isEmpty() && !isRoot) {
                     when (place) {
@@ -144,9 +149,9 @@ fun NoteListScreen(
                 } else if (showRecent && notes.isEmpty()) {
                     EmptyState("No notes yet")
                 } else {
-                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+                    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 6.dp, bottom = 16.dp)) {
                         if (isRoot && !recent) {
-                            item { ListRow("Today", leadingIcon = "calendar", trailing = remember { today.format(java.time.format.DateTimeFormatter.ofPattern("EEE d")) }) { ops.openToday(nav.openNote) } }
+                            item { ListRow("Today", Modifier.padding(bottom = 12.dp), leadingIcon = "calendar", trailing = remember { today.format(java.time.format.DateTimeFormatter.ofPattern("EEE d")) }) { ops.openToday(nav.openNote) } }
                         }
                         if (treeMode) notebookTreeItems(
                             treeRows, com.erisdor.gnotes.data.NotebookTree.footer(tree.notebooks, tree.notes), focusId, selectedNote,
@@ -167,22 +172,23 @@ fun NoteListScreen(
                                 sheet = TreeLogic.displayTitle(n.title) to noteActions(n, ops, nav)
                             },
                         )
-                        if (!treeMode) items(shownFolders, key = { "f" + it.id }) { nb ->
+                        if (!treeMode) itemsIndexed(shownFolders, key = { _, it -> "f" + it.id }) { i, nb ->
                             ListRow(
                                 nb.name, rowMotion(), leadingIcon = if (isRoot) "folder" else null, trailing = "${TreeLogic.noteCount(tree.notes, tree.notebooks, nb.id)}",
                                 trailingIcon = if (nb.shared || nb.owner != displayName) "person" else null,
+                                chevron = true, index = i, count = inGroup,
                                 onLongClick = { sheet = nb.name to notebookActions(nb, nav, ops) }, onClick = { nav.openFolder(nb.id) },
                             )
                         }
-                        if (isRoot && !recent && !treeMode) items(notes, key = { "n" + it.id }) { n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, false, rowMotion()) { sheet = it } }
+                        if (isRoot && !recent && !treeMode) itemsIndexed(notes, key = { _, it -> "n" + it.id }) { i, n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, false, shownFolders.size + i, inGroup, rowMotion()) { sheet = it } }
                         if (isRoot && !recent) viewsGroup(views.list, allTypes.any { it.mine && !it.deleted }, viewsOffline, onNew = { nav.go(Routes.NEW_VIEW) }) { v -> container.views.keepDraft(v.id, null); nav.go(Routes.view(v.id)) }
                         if (showRecent) {
                             NoteGroups.group(notes, today).forEach { (label, group) ->
                                 item(key = "h$label") { SectionHeader(label, rowMotion()) }
-                                items(group, key = { "n" + it.id }) { n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, place is Place.SharedWithYou, rowMotion()) { sheet = it } }
+                                itemsIndexed(group, key = { _, it -> "n" + it.id }) { i, n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, place is Place.SharedWithYou, i, group.size, rowMotion()) { sheet = it } }
                             }
                         } else if (!isRoot) {
-                            items(notes, key = { "n" + it.id }) { n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, place is Place.SharedWithYou, rowMotion()) { sheet = it } }
+                            itemsIndexed(notes, key = { _, it -> "n" + it.id }) { i, n -> NoteRowSwipe(n, displayName, today, selectedNote == n.id, ops, nav, place is Place.SharedWithYou, shownFolders.size + i, inGroup, rowMotion()) { sheet = it } }
                         }
                     }
                 }
@@ -205,8 +211,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.viewsGroup(
 ) {
     if (list.isEmpty() && !hasType) return
     item(key = "views-head") { SectionHeader("Views") }
-    items(list, key = { "v" + it.id }) { v ->
-        ListRow(v.name, rowMotion().then(if (offline) Modifier.alpha(0.5f) else Modifier), leadingIcon = "table", trailing = v.count?.toString()) { onOpen(v) }
+    itemsIndexed(list, key = { _, it -> "v" + it.id }) { i, v ->
+        ListRow(v.name, rowMotion().then(if (offline) Modifier.alpha(0.5f) else Modifier), leadingIcon = "table", trailing = v.count?.toString(), chevron = true, index = i, count = list.size) { onOpen(v) }
     }
     if (list.isEmpty()) item(key = "views-new") { ListRow("New view", rowMotion(), leadingIcon = "plus") { onNew() } }
 }
@@ -232,7 +238,7 @@ private fun notebookActions(nb: Notebook, nav: Navigator, ops: Ops): List<SheetA
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NoteRowSwipe(
-    n: NoteSummary, me: String, today: LocalDate, selected: Boolean, ops: Ops, nav: Navigator, showOwner: Boolean,
+    n: NoteSummary, me: String, today: LocalDate, selected: Boolean, ops: Ops, nav: Navigator, showOwner: Boolean, index: Int, count: Int,
     modifier: Modifier = Modifier, openSheet: (Pair<String, List<SheetAction>>) -> Unit,
 ) {
     val canTrash = n.role == "owner"
@@ -253,7 +259,7 @@ private fun NoteRowSwipe(
             if (state.dismissDirection == SwipeToDismissBoxValue.Settled) return@SwipeToDismissBox
             val toStart = state.dismissDirection == SwipeToDismissBoxValue.EndToStart
             Box(
-                Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 3.dp).clip(RoundedCornerShape(12.dp)).background(if (toStart) Gnotes.colors.destructiveBg else Gnotes.colors.cardBg).padding(horizontal = 24.dp),
+                Modifier.fillMaxSize().padding(horizontal = GroupMargin).clip(groupShape(index, count)).background(if (toStart) Gnotes.colors.destructiveBg else Gnotes.colors.raised).padding(horizontal = 24.dp),
                 contentAlignment = if (toStart) Alignment.CenterEnd else Alignment.CenterStart,
             ) { GIconView(if (toStart) "trash" else "pin", tint = if (toStart) Gnotes.colors.onDestructive else Gnotes.colors.accent) }
         },
@@ -266,7 +272,7 @@ private fun NoteRowSwipe(
             ),
             trailing = NoteGroups.whenLabel(n.updatedAt, today),
             trailingIcon = if (n.pinned) "pin" else if (shared) "person" else null,
-            selected = selected,
+            selected = selected, index = index, count = count,
             onLongClick = {
                 openSheet(TreeLogic.displayTitle(n.title) to noteActions(n, ops, nav))
             },
