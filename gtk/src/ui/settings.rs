@@ -1,4 +1,4 @@
-//! Preferences: one page of sections in the order every Gnotes client has (docs/design/settings-standard.md), Update
+//! Preferences: one page of sections in the order every Gnotes client has (docs/design/DESIGN-SYSTEM.md, 6.11), Update
 //! last. API keys, people, AI services and note types open as pages of their own.
 
 use std::{

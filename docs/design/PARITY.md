@@ -136,7 +136,7 @@ The ledger of DESIGN-SYSTEM.md section 8: one row per feature, one column per cl
 | Account (name, password), sign out other devices | ✓ | ✓ | ✓ |
 | API keys (list, create, revoke, scopes) | ✓ | ✓ | ✓ (the app's own key is marked "This device") |
 | People (admin) | ✓ | ✓ | ✓ |
-| AI services (url, model, key, test) | ✓ | ✓ | ✓ |
+| AI services (url, model, key; tested before saving) | ✓ | ✓ | ✓ |
 | Sign In / Sign Out wording, Trash toast wording | ✓ | ✓ | ✓ |
 
 ## Native extras
@@ -145,7 +145,7 @@ The ledger of DESIGN-SYSTEM.md section 8: one row per feature, one column per cl
 |---|---|---|---|
 | Share text or images into gnotes as a new note | n/a | n/a | ✓ |
 | Launcher shortcuts, home-screen widget | n/a | n/a | ✓ |
-| In-app updater | n/a | n/a | ✓ |
+| Update section at the end of Settings | version only (the server updates it) | checks, links to the release | checks, downloads, installs |
 | Wallpaper (Material You) colours | n/a | n/a | ✓ (off by default) |
 
 ## Polish and feedback

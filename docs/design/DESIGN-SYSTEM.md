@@ -513,26 +513,24 @@ Today is an action, not a screen. It opens the note for the day, titled with the
 
 ### 6.11 Settings
 
-One scrolling page of titled groups in boxed lists. GTK may split the groups over pages of its Preferences dialog, in the same order. Group title: `text-xs` at weight 800 in `dim-fg` above the box. A row: a title in `text-md`, an optional `text-sm` `dim-fg` line under it, and one control at the end.
+One scrolling page of titled groups, in the same order on every client. A list that can grow opens as a page of its own behind a row with a chevron. A row: a title in `text-md`, an optional `text-sm` `dim-fg` line under it, and one control at the end.
 
-At the top: your avatar, name and "@username · Admin".
+At the top on web and Android: your name and "@username · Admin".
 
 | Group | Rows |
 |---|---|
-| **Account** | Name · Username · Password (Change…) |
-| **Notes** | Import Notes ("Markdown files, a .zip from Obsidian or Bear, or Evernote exports (.enex)") |
-| **Note Types** | One row per type · New Type · Add Starter Types |
-| **Scribe** | What Scribe May Do: Read Only, Add, Full |
-| **Today** | Daily Notebook ("Today opens a note for the day in this notebook."), default "Default (Daily)" |
-| **Reminders** | Notifications on This Device |
-| **Appearance** (Android only) | Use Wallpaper Colors |
-| **Devices** | Other Devices (Sign Out Others) · This Device (Sign Out) |
-| **API Keys** | One row per key · New API Key |
-| **People** (admins) | One row per person · Invite Someone New |
-| **Unused Invites** (admins, when any) | One row per invite (Cancel) |
-| **AI Services** (admins) | Speech-to-Text · Text from Photos · AI Summaries · Semantic Search. Each has Service URL, Model, API Key, Test, Save |
+| **Server** | Account · Address (Android) · Name · Password · Other devices (Sign out others) · This device (Sign out) |
+| **Notes** | Daily notebook · Scribe access: Read only, Add, Full · Import notes · Note types › (web and GTK) |
+| **Sharing** | API keys › · People › (admins) · AI services › (admins) · Invites › (when any) |
+| **Notifications** (web and Android) | Reminders on this device |
+| **Appearance** | Style (web and GTK) · Theme · Accent |
+| **About** | Keyboard shortcuts (web) · Source · Licenses › |
+| **Update** | Version, then whether a newer one is out |
 
-The page ends with the version: "Gnotes 2.0.0".
+- **Update is always last** and is the only place that shows the version. The web client shows the version alone, since the server updates it. GTK looks for a newer release at most every 6 hours, puts a dot on the main menu, and **Get** opens its page. Android downloads, checks and installs it.
+- **An AI service is tested before it is saved.** Connect asks the service first; what it answers wrong is shown and nothing is stored.
+- **A page has three states besides its rows**: loading, empty ("No keys yet"), and could not load, which says why and offers **Try again**.
+- **Groups are lifted.** GTK style: the boxed list. OLED and Android: `card-bg`, radius 14, a hairline around the group and between its rows. Rows that open something have a chevron and show hover and press. A button has a fill or an outline, never bare text.
 
 ## 7. Words
 
@@ -544,7 +542,8 @@ Plain, short, friendly, second person. Say what a thing does, not how it is buil
 
 The words are the same on every platform. The capitals follow the platform:
 
-- **Web and GTK: Title Case** for anything that names a place or an action: buttons, menu items, tabs, tooltips, dialog and group titles, empty-state titles, settings row titles ("Move to Trash", "New Notebook", "Trash Is Empty"). Small words (a, the, to, with, from, in) stay lower case unless first.
+- **Web and GTK: Title Case** for anything that names a place or an action: buttons, menu items, tabs, tooltips, dialog and group titles, empty-state titles ("Move to Trash", "New Notebook", "Trash Is Empty"). Small words (a, the, to, with, from, in) stay lower case unless first.
+- **Settings: sentence case on every client**, for its groups, rows and buttons. Dialogs opened from it keep the platform's capitals.
 - **Android: sentence case** for the same strings, as Material asks ("Move to trash", "New notebook", "Trash is empty").
 - **Everywhere: sentence case** for descriptions, placeholders, toasts, errors and status lines.
 - Names of gnotes things keep their capital on every platform: Gnotes, Scribe, Inbox, Daily, and the styles Title, Heading, Subheading, Body.
@@ -605,7 +604,7 @@ The glossary gives the Title Case form. Android lowers every word but the first 
 | **Sign In / Sign Out** | Log In, Log Out, Login | Also "signed out", "sign in again" |
 | **Sign Out Others** | Log Out Others | |
 | **Create Account** | Sign Up, Register | |
-| **Settings** | Account (as the page name), Options | GTK calls its dialog **Preferences**, as GNOME does. **Account** is the first group |
+| **Settings** | Account (as the page name), Options | GTK calls its dialog **Preferences**, as GNOME does. **Server** is the first group, **Update** the last |
 | **Name / Username** | Your Name, Display name, Login | |
 | **API Key** | Token, Key (alone) | |
 | **Read Only / Add Only / Read and Write** | | API key levels. Scribe's levels are **Read Only / Add / Full** |

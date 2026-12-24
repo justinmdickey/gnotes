@@ -13,8 +13,8 @@ Package `com.erisdor.gnotes`, minSdk 29, targetSdk 37. Debug builds install besi
 
 ## Install and update
 Download `gnotes-X.Y.Z.apk` from the newest `android-v*` release. The app checks that repository's releases itself
-(account menu, top right, **Check for updates**, and automatically at most every 6 hours), verifies the `.sha256`
-next to the APK, and hands it to Android's installer. A Forgejo with `REQUIRE_SIGNIN_VIEW` refuses anonymous reads even on a public repo (HTTP 403); the dialog then asks
+(**Update**, at the end of Settings, and automatically at most every 6 hours), verifies the `.sha256`
+next to the APK, and hands it to Android's installer. A Forgejo with `REQUIRE_SIGNIN_VIEW` refuses anonymous reads even on a public repo (HTTP 403); Settings then asks
 for a read-only token (`read:repository`), stored as Keystore ciphertext and sent only to the release host. Debug builds have the updater switched off.
 
 ## Build and check (never on the production server)
