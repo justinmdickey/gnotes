@@ -48,7 +48,7 @@ class BlameBar extends WidgetType {
 const blamedLine = Decoration.line({ class: "cm-blamed" });
 
 const when = (seconds: number) =>
-  new Date(seconds * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  new Date(seconds * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
 
 /** The bars and the author lookup, for one note's Loro doc. `shared` says whether others can edit it. */
 export function blame(doc: LoroDoc, noteId: string, shared: () => boolean) {

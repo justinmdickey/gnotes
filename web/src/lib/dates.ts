@@ -86,7 +86,7 @@ export function setDue(view: EditorView, date: string | null) {
 export const atOf = (date: string, time: string | null) => new Date(`${date}T${time ?? "12:00"}:00`);
 
 /** "HH:MM" as this device writes times: "2:30 PM" or "14:30". */
-export const timeLabel = (time: string) => atOf("2000-01-01", time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+export const timeLabel = (time: string) => atOf("2000-01-01", time).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true });
 
 /** A time as "HH:MM", in local time. */
 export const isoTime = (d: Date) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;

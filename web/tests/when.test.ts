@@ -10,6 +10,11 @@ const now = new Date(2026, 11, 9, 15, 0).getTime();
 const L = "en-US";
 const at = (y: number, m: number, d: number, h = 12, min = 0) => new Date(y, m, d, h, min).getTime();
 
+test("the clock is 12-hour in every locale", () => {
+  assert.match(rowWhen(at(2026, 11, 9, 14, 1), now, "en-GB"), /^2:01\s?pm$/i);
+  assert.match(rowWhen(at(2026, 11, 9, 14, 1), now, "de-DE"), /^2:01\s?PM$/i);
+});
+
 test("today shows the clock, 12-hour", () => {
   assert.equal(rowWhen(at(2026, 11, 9, 9, 5), now, L), "9:05 AM");
   // Both ends of the day are still today.

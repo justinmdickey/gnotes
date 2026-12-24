@@ -668,7 +668,7 @@
     toast(`Cleared ${gone.length} done`, { label: "Undo", run: steps.undo });
   }
 
-  const madeAt = (ms: number) => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const madeAt = (ms: number) => new Date(ms).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
 
   /** Editable only once content has arrived, so nothing is typed into a doc that's about to be replaced. */
   function refreshEditable() {

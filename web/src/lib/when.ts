@@ -12,7 +12,7 @@ export function rowWhen(ms: number, now: number = Date.now(), locale?: string): 
   const d = new Date(ms);
   const n = new Date(now);
   const days = dayOf(d) - dayOf(n);
-  if (days === 0) return d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+  if (days === 0) return d.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit", hour12: true });
   if (days === -1) return "Yesterday";
   return d.toLocaleDateString(locale, d.getFullYear() === n.getFullYear() ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
 }
