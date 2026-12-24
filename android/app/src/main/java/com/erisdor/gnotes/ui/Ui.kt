@@ -221,7 +221,7 @@ fun GMenu(expanded: Boolean, onDismissRequest: () -> Unit, modifier: Modifier = 
 enum class Tone { Accent, Quiet, Danger }
 
 /**
- * Every quiet button in the app: an outline, so it reads as a button, and its text in the colour of its [tone]. [flat] drops the outline
+ * Every quiet button in the app: an outline, so it reads as a button, and its text in the color of its [tone]. [flat] drops the outline
  * and is only for a toolbar over the keyboard or a small pop-up, where the bar itself says these are buttons.
  */
 @Composable

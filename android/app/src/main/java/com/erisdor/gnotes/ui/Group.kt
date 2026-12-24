@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 
 /*
- * The lifted group every section and list stands on: the card colour, radius 14, 12 dp from the screen's edges, a 1 dp hairline
+ * The lifted group every section and list stands on: the card color, radius 14, 12 dp from the screen's edges, a 1 dp hairline
  * around it and between its rows. [RowGroup] is for a few rows, [groupRow] for the rows of a lazy list.
  */
 
