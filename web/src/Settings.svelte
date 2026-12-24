@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { api, ApiError, inviteUrl, type AdminUser, type ApiKey, type PendingInvite, type ServiceSettings, type TreeNotebook } from "./lib/api";
   import Dialog from "./lib/Dialog.svelte";
   import Icon from "./lib/Icon.svelte";
@@ -8,7 +9,7 @@
   import TypeEditor from "./TypeEditor.svelte";
   import { myTypes, propSummary, refreshTypes, typeIcon } from "./lib/types.svelte";
   import type { NoteType } from "./lib/api";
-  import { app, colorFor, endSession, goBack, importable, importNotes, setUser } from "./lib/store.svelte";
+  import { app, colorFor, endSession, goBack, importable, importNotes, openSettings, setUser, type SettingsPage } from "./lib/store.svelte";
   import { ask, media, scrollEdge, toast } from "./lib/ui.svelte";
   import { disablePush, enablePush, push } from "./lib/reminders.svelte";
   import { ACCENTS } from "./lib/accents";
@@ -26,7 +27,7 @@
   let compact = $state(false);
 
   let changingPassword = $state(false);
-  /** The Keyboard Shortcuts list, opened from the API Keys group or Ctrl+?. */
+  /** The Keyboard Shortcuts list, opened from About or Ctrl+?. */
   let shortcuts = $state(false);
   let current = $state("");
   let next = $state("");
@@ -42,22 +43,63 @@
   const canCopy = "clipboard" in navigator;
   const API_DOCS = "https://github.com/justinmdickey/gnotes/blob/main/docs/API.md";
 
-  async function loadAdmin() {
-    if (!app.user?.is_admin) return;
-    let settings;
-    [users, invites, settings] = await Promise.all([api.adminUsers(), api.invites(), api.adminSettings()]);
-    whisper = settings.whisper;
-    vision = settings.vision;
-    summary = settings.summary;
-    embed = settings.embed;
+  const SOURCE = "https://github.com/justinmdickey/gnotes";
+  /** The open-source components and their licenses; the app's own comes first. */
+  const LICENSES = [
+    ["Gnotes", "MIT"],
+    ["Svelte", "MIT"],
+    ["CodeMirror", "MIT"],
+    ["Loro", "MIT"],
+    ["Axum, Tokio and serde", "MIT or Apache 2.0"],
+    ["SQLite", "Public domain"],
+  ];
+
+  const TITLES: Record<SettingsPage, string> = { "": "Settings", keys: "API keys", people: "People", ai: "AI services", types: "Note types", licenses: "Licenses" };
+  /** People and AI services are the admins'; anyone else who follows a link to them gets the main page. */
+  const page = $derived(!app.user?.is_admin && (app.settingsPage === "people" || app.settingsPage === "ai") ? "" : app.settingsPage);
+  const title = $derived(TITLES[page]);
+
+  /** Each page's list: loading until its first answer, then why it couldn't be loaded, or nothing. */
+  const load = $state({ keys: { busy: true, error: "" }, people: { busy: true, error: "" }, ai: { busy: true, error: "" } });
+  async function fetching(which: keyof typeof load, action: () => Promise<void>) {
+    const state = load[which];
+    if (state.error) state.busy = true;
+    try {
+      await action();
+      state.error = "";
+    } catch (err) {
+      state.error = err instanceof ApiError ? err.message : "Couldn't reach the server";
+    }
+    state.busy = false;
   }
+
+  const loadPeople = () =>
+    fetching("people", async () => {
+      [users, invites] = await Promise.all([api.adminUsers(), api.invites()]);
+    });
+
+  const loadServices = () =>
+    fetching("ai", async () => {
+      const settings = await api.adminSettings();
+      whisper = settings.whisper;
+      vision = settings.vision;
+      summary = settings.summary;
+      embed = settings.embed;
+    });
 
   let whisper = $state<ServiceSettings | null>(null);
   let vision = $state<ServiceSettings | null>(null);
   let summary = $state<ServiceSettings | null>(null);
   let embed = $state<ServiceSettings | null>(null);
 
-  loadAdmin();
+  // A page asks again each time it is opened, keeping what it has on screen meanwhile.
+  $effect(() => {
+    error = "";
+    compact = false;
+    if (page === "keys") untrack(loadKeys);
+    if (page === "people") untrack(loadPeople);
+    if (page === "ai") untrack(loadServices);
+  });
 
   /** The Note Types page: the type being edited, or `true` for a new one. */
   let typeEdit = $state<NoteType | true | null>(null);
@@ -80,6 +122,7 @@
   /** "One notebook" is picked, even before one is chosen from the list. */
   let limited = $state(false);
 
+  const SCRIBE = { read: "Searches and reads your notes", add: "Also makes notes, adds to them and ticks tasks", full: "Also edits, moves and trashes notes" };
   const SCOPES = { read: "Read only", add: "Add only", write: "Read and write" };
 
   /** Where a key works, for its row: its notebook's name, or all notes. */
@@ -123,10 +166,10 @@
     if (newKey) newKey.notebook = on ? (newKey.notebook ?? notebookChoices[0]?.id ?? null) : null;
   }
 
-  async function loadKeys() {
-    keys = await api.apiKeys().catch(() => keys);
-  }
-  loadKeys();
+  const loadKeys = () =>
+    fetching("keys", async () => {
+      keys = await api.apiKeys();
+    });
 
   async function createKey(e: SubmitEvent) {
     e.preventDefault();
@@ -183,11 +226,7 @@
   }
 
   async function saveScribe() {
-    if (await run(async () => {
-      setUser(await api.setScribeAccess(scribe));
-    }, "Scribe saved")) {
-      // The empty page's line and the group's note follow the new level.
-    }
+    await run(async () => setUser(await api.setScribeAccess(scribe)), "Scribe saved");
   }
 
   async function savePassword(e: SubmitEvent) {
@@ -204,7 +243,7 @@
 
   async function adminUpdate(user: AdminUser, patch: { is_admin?: boolean; disabled?: boolean }, done: string) {
     await run(() => api.adminUpdateUser(user.id, patch), done);
-    await loadAdmin();
+    await loadPeople();
   }
 
   async function saveReset(e: SubmitEvent) {
@@ -221,7 +260,7 @@
     await run(async () => {
       newInvite = inviteUrl(await api.invite());
     });
-    await loadAdmin();
+    await loadPeople();
   }
 
   async function sendInvite() {
@@ -249,315 +288,344 @@
   <header class="headerbar">
     {#if !tab}
       <div class="side"><button class="flat back" onclick={goBack}><Icon name="back" /><span>Back</span></button></div>
-      <strong class="heading">Settings</strong>
+      <strong class="heading">{title}</strong>
       <div class="side"></div>
     {:else}
       <!-- Opened from your avatar, so no tab is lit: the chevron goes back to where you were. -->
       <div class="side"><button class="flat icon circular back-icon" title="Back" aria-label="Back" onclick={goBack}><Icon name="back" /></button></div>
       <!-- The small title only appears once the big one scrolls away, as on the note lists. -->
-      <div class="title" class:shown={compact} aria-hidden={!compact}><strong>Settings</strong></div>
+      <div class="title" class:shown={compact} aria-hidden={!compact}><strong>{title}</strong></div>
       <div class="side"></div>
     {/if}
   </header>
 
+  {#key page}
   <div class="scroll" use:scrollEdge onscroll={(e) => (compact = tab && e.currentTarget.scrollTop > 40)}>
     <div class="column">
       {#if tab}
         <!-- Titled like the other tabs: a big heading at the top of the page. -->
-        <div class="hero"><h1>Settings</h1></div>
+        <div class="hero" class:sub={page !== ""}><h1>{title}</h1></div>
       {/if}
-      <div class="profile">
-        <span class="avatar large {colorFor(app.user?.id ?? '')}">{app.user?.display_name.slice(0, 1).toUpperCase()}</span>
-        <strong>{savedName}</strong>
-        <span class="dim">@{app.user?.username}{#if app.user?.is_admin}&nbsp;· Admin{/if}</span>
-      </div>
+      {#snippet opens(to: SettingsPage)}
+        <li class="opens">
+          <button class="row-btn" data-page={to} onclick={() => openSettings(to)}><span class="label">{TITLES[to]}</span><Icon name="next" size={14} /></button>
+        </li>
+      {/snippet}
+      <!-- A list that isn't there yet: a spinner, or why not and Try again. -->
+      {#snippet waiting(state: { busy: boolean; error: string }, what: string, again: () => void)}
+        <ul class="boxed">
+          <li class="waiting" role="status">
+            {#if state.busy}
+              <span class="spinner"></span> <span class="dim">Loading…</span>
+            {:else}
+              <span class="label">Couldn't load {what}<span class="dim sub">{state.error}</span></span>
+              <button onclick={again}>Try again</button>
+            {/if}
+          </li>
+        </ul>
+      {/snippet}
       {#if error && !changingPassword && !resetting && !newKey}<p class="error">{error}</p>{/if}
 
-      <!-- On a phone the page's own title already says Account. -->
-      {#if !tab}<h2 class="group-title">Account</h2>{/if}
-      <ul class="boxed" class:first={tab}>
-        <!-- An AdwEntryRow: the label small above the text, which you type into in place. -->
-        <li class="entry-row">
-          <form class="row-form" onsubmit={saveName}>
-            <label class="entry">
-              <span class="dim sub">Name</span>
-              <input id="display-name" bind:value={name} autocomplete="name" />
-            </label>
-            {#if name.trim() && name.trim() !== savedName}
-              <button class="suggested" type="submit">Save</button>
-            {:else}
-              <label class="edit dim" for="display-name" title="Edit name"><Icon name="rename" /></label>
-            {/if}
-          </form>
-        </li>
-        <li>
-          <span class="label">Username</span>
-          <span class="dim value">@{app.user?.username}</span>
-        </li>
-        <li>
-          <span class="label">Password</span>
-          <button onclick={() => (changingPassword = true)}>Change…</button>
-        </li>
-      </ul>
+      {#if page === ""}
+        <div class="profile">
+          <span class="avatar large {colorFor(app.user?.id ?? '')}">{app.user?.display_name.slice(0, 1).toUpperCase()}</span>
+          <strong>{savedName}</strong>
+          <span class="dim">@{app.user?.username}{#if app.user?.is_admin}&nbsp;· Admin{/if}</span>
+        </div>
 
-      <h2 class="group-title">Notes</h2>
-      <ul class="boxed">
-        <li>
-          <span class="label">Import notes<span class="dim sub">Markdown files, a .zip from Obsidian or Bear, or Evernote exports (.enex)</span></span>
-          <button onclick={() => picker?.click()}>Import…</button>
-          <input
-            bind:this={picker}
-            class="picker"
-            type="file"
-            multiple
-            accept=".md,.markdown,.txt,.zip,.enex,text/markdown,text/plain,application/zip"
-            onchange={(e) => {
-              const files = [...(e.currentTarget.files ?? [])].filter(importable);
-              e.currentTarget.value = "";
-              if (files.length) void importNotes(files);
-            }}
-          />
-        </li>
-      </ul>
-
-      <h2 class="group-title">Note Types</h2>
-      <ul class="boxed types">
-        {#each myTypes() as t (t.id)}
+        <h2 class="group-title">Server</h2>
+        <ul class="boxed">
+          <!-- An AdwEntryRow: the label small above the text, which you type into in place. -->
+          <li class="entry-row">
+            <form class="row-form" onsubmit={saveName}>
+              <label class="entry">
+                <span class="dim sub">Name</span>
+                <input id="display-name" bind:value={name} autocomplete="name" />
+              </label>
+              {#if name.trim() && name.trim() !== savedName}
+                <button class="suggested" type="submit">Save</button>
+              {:else}
+                <label class="edit dim" for="display-name" title="Edit name"><Icon name="rename" /></label>
+              {/if}
+            </form>
+          </li>
           <li>
-            <button class="row-btn" onclick={() => (typeEdit = t)} aria-label="Edit {t.name}">
-              <Icon name={typeIcon(t.icon)} />
-              <span class="label">{t.name}<span class="dim sub">{propSummary(t) || "No properties"}{t.note_count ? ` · ${t.note_count} ${t.note_count === 1 ? "note" : "notes"}` : ""}</span></span>
-              <Icon name="next" size={14} />
-            </button>
+            <span class="label">Password</span>
+            <button onclick={() => (changingPassword = true)}>Change…</button>
           </li>
-        {/each}
-        <li>
-          <button class="row-btn accent" disabled={app.status !== "online"} onclick={() => (typeEdit = true)}><Icon name="plus" /><span class="label">New Type</span></button>
-        </li>
-        {#if !["Book", "Recipe", "Plant"].some((n) => myTypes().some((t) => t.name === n))}
           <li>
-            <button class="row-btn accent" disabled={app.status !== "online" || startersBusy} onclick={addStarters}><Icon name="plus" /><span class="label">Add Starter Types<span class="dim sub">Book, Recipe and Plant</span></span></button>
+            <span class="label">Other devices<span class="dim sub">Signs out everywhere but here</span></span>
+            <button onclick={() => run(api.logoutOthers, "Other devices were signed out")}>Sign out others</button>
           </li>
-        {/if}
-        {#if app.status !== "online"}<li><span class="dim sub">Needs a connection</span></li>{/if}
-      </ul>
+          <li>
+            <span class="label">This device<span class="dim sub">{app.notesSaved.saving ? `Saving notes… ${app.notesSaved.done} of ${app.notesSaved.total}` : `All ${app.notesSaved.total} notes saved on this device`}</span></span>
+            <button class="destructive" onclick={endSession}><Icon name="logout" /> Sign out</button>
+          </li>
+        </ul>
 
-      {#if app.features.ask}
-        <h2 class="group-title">Scribe</h2>
-        <p class="dim group-note">What Scribe may do with your notes. It always acts as you: it never sees or changes a note you couldn't, and never shares, unshares or empties the trash.</p>
-        <ul class="boxed" role="radiogroup" aria-label="What Scribe may do">
-          <li class="pick">
-            <label class="choice">
-              <input type="radio" name="scribe" value="read" bind:group={scribe} onchange={saveScribe} />
-              <span class="label">Read only<span class="dim sub">Search and read your notes and answer</span></span>
-            </label>
+        <h2 class="group-title">Notes</h2>
+        <ul class="boxed">
+          <li>
+            <label class="label" for="daily-notebook"
+              >Daily notebook<span class="dim sub">Where Today keeps its notes</span></label
+            >
+            <select id="daily-notebook" class="daily-pick" value={app.user?.daily_notebook_id ?? ""} onchange={saveDaily}>
+              <option value="">Default (Daily)</option>
+              {#each ownedChoices as nb (nb.id)}
+                <option value={nb.id}>{"\u2003".repeat(nb.depth)}{nb.name}</option>
+              {/each}
+            </select>
           </li>
-          <li class="pick">
-            <label class="choice">
-              <input type="radio" name="scribe" value="add" bind:group={scribe} onchange={saveScribe} />
-              <span class="label">Add<span class="dim sub">Also make notes and notebooks, add to the end of a note, add tasks and tick tasks</span></span>
-            </label>
+          {#if app.features.ask}
+            <li title="Scribe acts as you. It never sees a note you can't, and never shares, unshares or empties the trash.">
+              <label class="label" for="scribe-access"
+                >Scribe access<span class="dim sub">{app.features.ask_actions ? SCRIBE[scribe] : "This chat model can only answer, not change notes"}</span></label
+              >
+              <select id="scribe-access" class="daily-pick" bind:value={scribe} onchange={saveScribe}>
+                <option value="read">Read only</option>
+                <option value="add">Add</option>
+                <option value="full">Full</option>
+              </select>
+            </li>
+          {/if}
+          <li>
+            <span class="label">Import notes<span class="dim sub">Markdown, a zip from Obsidian or Bear, or Evernote (.enex)</span></span>
+            <button onclick={() => picker?.click()}>Import…</button>
+            <input
+              bind:this={picker}
+              class="picker"
+              type="file"
+              multiple
+              accept=".md,.markdown,.txt,.zip,.enex,text/markdown,text/plain,application/zip"
+              onchange={(e) => {
+                const files = [...(e.currentTarget.files ?? [])].filter(importable);
+                e.currentTarget.value = "";
+                if (files.length) void importNotes(files);
+              }}
+            />
           </li>
-          <li class="pick">
-            <label class="choice">
-              <input type="radio" name="scribe" value="full" bind:group={scribe} onchange={saveScribe} />
-              <span class="label">Full<span class="dim sub">Also change text inside a note, rename and move notebooks, move notes, and move notes you own to the trash</span></span>
-            </label>
-          </li>
-          {#if !app.features.ask_actions}
-            <li class="dim">Actions need a chat model with tool calling; Scribe answers only.</li>
+          {@render opens("types")}
+        </ul>
+
+        <h2 class="group-title">Sharing</h2>
+        <ul class="boxed">
+          {@render opens("keys")}
+          {#if app.user?.is_admin}
+            {@render opens("people")}
+            {@render opens("ai")}
           {/if}
         </ul>
-      {/if}
 
-      <h2 class="group-title">Today</h2>
-      <ul class="boxed">
-        <li>
-          <label class="label" for="daily-notebook"
-            >Daily Notebook<span class="dim sub">Today opens a note for the day in this notebook.</span></label
-          >
-          <select id="daily-notebook" class="daily-pick" value={app.user?.daily_notebook_id ?? ""} onchange={saveDaily}>
-            <option value="">Default (Daily)</option>
-            {#each ownedChoices as nb (nb.id)}
-              <option value={nb.id}>{"\u2003".repeat(nb.depth)}{nb.name}</option>
-            {/each}
-          </select>
-        </li>
-      </ul>
-
-      <h2 class="group-title">Reminders</h2>
-      <ul class="boxed">
-        <li>
-          <span class="label"
-            >Notifications on this {media.phone ? "phone" : "device"}<span class="dim sub"
-              >{push.state === "blocked"
-                ? "Blocked in this browser's settings for Gnotes"
-                : push.state === "install"
-                  ? "Add Gnotes to your Home Screen first"
-                  : push.state === "unsupported"
-                    ? "This browser can't show notifications"
-                    : "A notification when a task with a time is due"}</span
-            ></span
-          >
-          <button
-            class="switch"
-            role="switch"
-            aria-checked={push.state === "on"}
-            aria-label="Notifications"
-            disabled={push.busy || push.state === "install" || push.state === "unsupported"}
-            onclick={() => (push.state === "on" ? disablePush() : enablePush())}
-          ></button>
-        </li>
-      </ul>
-
-      <h2 class="group-title">Appearance</h2>
-      <ul class="boxed appearance">
-        <li>
-          <label class="label" for="style-pick">Style</label>
-          <select id="style-pick" class="daily-pick" value={appearance.style} onchange={(e) => setStyle(e.currentTarget.value as Style)}>
-            {#each STYLES as s (s.id)}
-              <option value={s.id}>{s.name}</option>
-            {/each}
-          </select>
-        </li>
-        <li>
-          <label class="label" for="theme-pick">Theme</label>
-          <select id="theme-pick" class="daily-pick" value={appearance.theme} onchange={(e) => setTheme(e.currentTarget.value as Theme)}>
-            {#each THEMES as t (t.id)}
-              <option value={t.id}>{t.name}</option>
-            {/each}
-          </select>
-        </li>
-        {#if showsAccent(appearance)}
-          <li class="accent-row">
-            <span class="label" id="accent-label">Accent</span>
-            <div class="swatches" role="radiogroup" aria-labelledby="accent-label">
-              {#each ACCENTS as a (a.id)}
-                <button
-                  class="swatch"
-                  role="radio"
-                  aria-checked={appearance.accent === a.id}
-                  aria-label={a.name}
-                  title={a.name}
-                  style:--swatch={a.fill}
-                  onclick={() => setAccent(a.id)}
-                >
-                  {#if appearance.accent === a.id}<Icon name="check" size={18} />{/if}
-                </button>
-              {/each}
-            </div>
-          </li>
-        {/if}
-      </ul>
-
-      <h2 class="group-title">Devices</h2>
-      <ul class="boxed">
-        <li>
-          <span class="label">Other devices<span class="dim sub">Sign out everywhere except here, e.g. a lost phone</span></span>
-          <button onclick={() => run(api.logoutOthers, "Other devices were signed out")}>Sign Out Others</button>
-        </li>
-        <li>
-          <span class="label">This device<span class="dim sub">{app.notesSaved.saving ? `Saving notes… ${app.notesSaved.done} of ${app.notesSaved.total}` : `All ${app.notesSaved.total} notes saved on this device`}</span></span>
-          <button class="destructive" onclick={endSession}><Icon name="logout" /> Sign Out</button>
-        </li>
-      </ul>
-
-      <h2 class="group-title">API Keys</h2>
-      <p class="dim group-note">
-        Let an agent or script read and change your notes as you, through the <a href={API_DOCS} target="_blank" rel="noreferrer">Gnotes API</a>.
-      </p>
-      <ul class="boxed keys">
-        {#each keys as key (key.id)}
-          <li>
-            <Icon name="key" />
-            <span class="label">
-              <span>{key.name}</span>
-              <span class="dim sub">
-                {SCOPES[key.scope]} · {whereOf(key)} · {key.last_used_at ? `Used ${ago(key.last_used_at)}` : "Never used"}
-              </span>
-            </span>
-            <button class="destructive" onclick={() => revokeKey(key)}>Revoke</button>
-          </li>
-        {/each}
-        <li>
-          <button class="flat add-person" onclick={newKeyDialog}>
-            <Icon name="plus" /> New API Key
-          </button>
-        </li>
-        <li>
-          <span class="label">Keyboard Shortcuts<span class="dim sub">The keys for notes, editing and paragraphs</span></span>
-          <button onclick={() => (shortcuts = true)}>View</button>
-        </li>
-      </ul>
-      <p class="dim group-note">
-        An Add only key can make notes and add lines to the end of a note. It can never change or delete what is already there, move a note, or empty the trash.
-      </p>
-
-      {#if app.user?.is_admin}
-        <h2 class="group-title">People</h2>
+        <h2 class="group-title">Notifications</h2>
         <ul class="boxed">
-          {#each users as u (u.id)}
-            <li class:disabled={u.disabled}>
-              <span class="avatar {colorFor(u.id)}">{u.display_name.slice(0, 1).toUpperCase()}</span>
-              <span class="label">
-                <span>{u.display_name}{#if u.id === app.user?.id}<span class="dim">&nbsp;(you)</span>{/if}</span>
-                <span class="dim sub">{[`@${u.username}`, u.is_admin && "Admin", u.disabled && "Disabled"].filter(Boolean).join(" · ")}</span>
-              </span>
-              {#if u.id !== app.user?.id}
-                <Menu
-                  label="Manage {u.display_name}"
-                  items={[
-                    u.is_admin
-                      ? { label: "Remove Admin", icon: "shield", onselect: () => adminUpdate(u, { is_admin: false }, `${u.display_name} is no longer an admin`) }
-                      : { label: "Make Admin", icon: "shield", onselect: () => adminUpdate(u, { is_admin: true }, `${u.display_name} is now an admin`) },
-                    { label: "Reset Password…", icon: "key", onselect: () => ((resetting = u), (resetTo = "")) },
-                    u.disabled
-                      ? { label: "Enable Account", icon: "check", onselect: () => adminUpdate(u, { disabled: false }, `${u.display_name} can sign in again`) }
-                      : {
-                          label: "Disable Account",
-                          icon: "close",
-                          destructive: true,
-                          onselect: async () => {
-                            const ok = await ask({
-                              title: `Disable ${u.display_name}?`,
-                              body: "They'll be signed out everywhere and can't sign in until you enable the account again.",
-                              confirm: "Disable",
-                              destructive: true,
-                            });
-                            if (ok) adminUpdate(u, { disabled: true }, `${u.display_name} was signed out and can't sign in`);
-                          },
-                        },
-                  ]}
-                />
-              {/if}
+          <li>
+            <span class="label"
+              >Reminders on this {media.phone ? "phone" : "device"}<span class="dim sub"
+                >{push.state === "blocked"
+                  ? "Blocked in this browser's settings for Gnotes"
+                  : push.state === "install"
+                    ? "Add Gnotes to your Home Screen first"
+                    : push.state === "unsupported"
+                      ? "This browser can't show notifications"
+                      : "A notification when a task with a time is due"}</span
+              ></span
+            >
+            <button
+              class="switch"
+              role="switch"
+              aria-checked={push.state === "on"}
+              aria-label="Reminders"
+              disabled={push.busy || push.state === "install" || push.state === "unsupported"}
+              onclick={() => (push.state === "on" ? disablePush() : enablePush())}
+            ></button>
+          </li>
+        </ul>
+
+        <h2 class="group-title">Appearance</h2>
+        <ul class="boxed appearance">
+          <li>
+            <label class="label" for="style-pick">Style</label>
+            <select id="style-pick" class="daily-pick" value={appearance.style} onchange={(e) => setStyle(e.currentTarget.value as Style)}>
+              {#each STYLES as s (s.id)}
+                <option value={s.id}>{s.name}</option>
+              {/each}
+            </select>
+          </li>
+          <li>
+            <label class="label" for="theme-pick">Theme</label>
+            <select id="theme-pick" class="daily-pick" value={appearance.theme} onchange={(e) => setTheme(e.currentTarget.value as Theme)}>
+              {#each THEMES as t (t.id)}
+                <option value={t.id}>{t.name}</option>
+              {/each}
+            </select>
+          </li>
+          {#if showsAccent(appearance)}
+            <li class="accent-row">
+              <span class="label" id="accent-label">Accent</span>
+              <div class="swatches" role="radiogroup" aria-labelledby="accent-label">
+                {#each ACCENTS as a (a.id)}
+                  <button
+                    class="swatch"
+                    role="radio"
+                    aria-checked={appearance.accent === a.id}
+                    aria-label={a.name}
+                    title={a.name}
+                    style:--swatch={a.fill}
+                    onclick={() => setAccent(a.id)}
+                  >
+                    {#if appearance.accent === a.id}<Icon name="check" size={18} />{/if}
+                  </button>
+                {/each}
+              </div>
+            </li>
+          {/if}
+        </ul>
+
+        <h2 class="group-title">About</h2>
+        <ul class="boxed">
+          <li class="opens">
+            <button class="row-btn" onclick={() => (shortcuts = true)}><span class="label">Keyboard shortcuts</span><Icon name="next" size={14} /></button>
+          </li>
+          <li class="opens">
+            <a class="row-btn" href={SOURCE} target="_blank" rel="noreferrer"><span class="label">Source</span><Icon name="next" size={14} /></a>
+          </li>
+          {@render opens("licenses")}
+        </ul>
+
+        <!-- Last on every client. The web app is the server's, so it updates with it and has nothing to check. -->
+        {#if app.features.version}
+          <h2 class="group-title">Update</h2>
+          <ul class="boxed">
+            <li><span class="label">Version</span><span class="dim value version">{app.features.version}</span></li>
+          </ul>
+        {/if}
+      {:else if page === "types"}
+        <p class="dim group-note">A type gives a note properties.</p>
+        <ul class="boxed types">
+          {#each myTypes() as t (t.id)}
+            <li class="opens">
+              <button class="row-btn" onclick={() => (typeEdit = t)} aria-label="Edit {t.name}">
+                <Icon name={typeIcon(t.icon)} />
+                <span class="label">{t.name}<span class="dim sub">{propSummary(t) || "No properties"}{t.note_count ? ` · ${t.note_count} ${t.note_count === 1 ? "note" : "notes"}` : ""}</span></span>
+                <Icon name="next" size={14} />
+              </button>
             </li>
           {/each}
           <li>
-            {#if newInvite}
-              <div class="invite">
-                <span class="dim sub">Send this link. It works once and expires in 7 days.</span>
-                <div class="link-row">
-                  <input class="link" readonly value={newInvite} onfocus={(e) => e.currentTarget.select()} aria-label="Invite link" />
-                  {#if canShare || canCopy}
-                    <button class="suggested" onclick={sendInvite}>{canShare ? "Send" : "Copy"}</button>
-                  {/if}
-                </div>
-              </div>
-            {:else}
-              <button class="flat add-person" onclick={invite}><Icon name="person_add" /> Invite Someone New</button>
-            {/if}
+            <button class="row-btn accent" disabled={app.status !== "online"} onclick={() => (typeEdit = true)}><Icon name="plus" /><span class="label">New type</span></button>
           </li>
+          {#if !["Book", "Recipe", "Plant"].some((n) => myTypes().some((t) => t.name === n))}
+            <li>
+              <button class="row-btn accent" disabled={app.status !== "online" || startersBusy} onclick={addStarters}><Icon name="plus" /><span class="label">Add starter types<span class="dim sub">Book, Recipe and Plant</span></span></button>
+            </li>
+          {/if}
+          {#if app.status !== "online"}<li><span class="dim sub">Needs a connection</span></li>{/if}
         </ul>
-
-        {#if whisper || vision || summary || embed}
-          <h2 class="group-title">AI Services</h2>
-          <p class="dim group-note">Optional. Each one sends data to a service you choose, and nothing is sent while it's off.</p>
+      {:else if page === "keys"}
+        <p class="dim group-note">
+          Let an agent or script use your notes as you. <a href={API_DOCS} target="_blank" rel="noreferrer">API guide</a>
+        </p>
+        {#if !keys.length && (load.keys.busy || load.keys.error)}
+          {@render waiting(load.keys, "your keys", loadKeys)}
+        {:else}
+          <ul class="boxed keys">
+            {#each keys as key (key.id)}
+              <li>
+                <Icon name="key" />
+                <span class="label">
+                  <span>{key.name}</span>
+                  <span class="dim sub">
+                    {SCOPES[key.scope]} · {whereOf(key)} · {key.last_used_at ? `Used ${ago(key.last_used_at)}` : "Never used"}
+                  </span>
+                </span>
+                <button class="destructive" onclick={() => revokeKey(key)}>Revoke</button>
+              </li>
+            {/each}
+            {#if !keys.length}<li class="dim">No keys yet</li>{/if}
+            <li>
+              <button class="flat add-person" onclick={newKeyDialog}><Icon name="plus" /> New API key</button>
+            </li>
+          </ul>
+        {/if}
+      {:else if page === "people"}
+        {#if !users.length}
+          {@render waiting(load.people, "people", loadPeople)}
+        {:else}
+          <ul class="boxed people">
+            {#each users as u (u.id)}
+              <li class:disabled={u.disabled}>
+                <span class="avatar {colorFor(u.id)}">{u.display_name.slice(0, 1).toUpperCase()}</span>
+                <span class="label">
+                  <span>{u.display_name}{#if u.id === app.user?.id}<span class="dim">&nbsp;(you)</span>{/if}</span>
+                  <span class="dim sub">{[`@${u.username}`, u.is_admin && "Admin", u.disabled && "Disabled"].filter(Boolean).join(" · ")}</span>
+                </span>
+                {#if u.id !== app.user?.id}
+                  <Menu
+                    label="Manage {u.display_name}"
+                    items={[
+                      u.is_admin
+                        ? { label: "Remove Admin", icon: "shield", onselect: () => adminUpdate(u, { is_admin: false }, `${u.display_name} is no longer an admin`) }
+                        : { label: "Make Admin", icon: "shield", onselect: () => adminUpdate(u, { is_admin: true }, `${u.display_name} is now an admin`) },
+                      { label: "Reset Password…", icon: "key", onselect: () => ((resetting = u), (resetTo = "")) },
+                      u.disabled
+                        ? { label: "Enable Account", icon: "check", onselect: () => adminUpdate(u, { disabled: false }, `${u.display_name} can sign in again`) }
+                        : {
+                            label: "Disable Account",
+                            icon: "close",
+                            destructive: true,
+                            onselect: async () => {
+                              const ok = await ask({
+                                title: `Disable ${u.display_name}?`,
+                                body: "They'll be signed out everywhere and can't sign in until you enable the account again.",
+                                confirm: "Disable",
+                                destructive: true,
+                              });
+                              if (ok) adminUpdate(u, { disabled: true }, `${u.display_name} was signed out and can't sign in`);
+                            },
+                          },
+                    ]}
+                  />
+                {/if}
+              </li>
+            {/each}
+            <li>
+              {#if newInvite}
+                <div class="invite">
+                  <span class="dim sub">Send this link. It works once and expires in 7 days.</span>
+                  <div class="link-row">
+                    <input class="link" readonly value={newInvite} onfocus={(e) => e.currentTarget.select()} aria-label="Invite link" />
+                    {#if canShare || canCopy}
+                      <button class="suggested" onclick={sendInvite}>{canShare ? "Send" : "Copy"}</button>
+                    {/if}
+                  </div>
+                </div>
+              {:else}
+                <button class="flat add-person" onclick={invite}><Icon name="person_add" /> Invite someone new</button>
+              {/if}
+            </li>
+          </ul>
+          {#if invites.length}
+            <h2 class="group-title">Unused invites</h2>
+            <ul class="boxed">
+              {#each invites as inv (inv.id)}
+                <li>
+                  <span class="label">{inviteLabel(inv)}<span class="dim sub">Made {day(inv.created_at)} · expires {day(inv.expires_at)}</span></span>
+                  <button class="destructive" onclick={async () => (await run(() => api.revokeInvite(inv.id), "Invite canceled"), await loadPeople())}>Cancel</button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        {/if}
+      {:else if page === "ai"}
+        <p class="dim group-note">Each one sends data to a service you choose. Nothing is sent while it's off.</p>
+        {#if !whisper}
+          {@render waiting(load.ai, "the AI services", loadServices)}
         {/if}
         <div class="services">
         {#if whisper}
           <ServiceForm
             name="stt"
-            title="Speech-to-Text"
+            title="Speech-to-text"
             subtitle="Transcribe voice memos"
             explain="Voice memos are sent here to be transcribed. Any OpenAI-compatible service works, such as faster-whisper-server or OpenAI. Add a live URL to see words in the note while you record."
             urlPlaceholder="http://whisper:8000/v1"
@@ -578,7 +646,7 @@
         {#if vision}
           <ServiceForm
             name="vision"
-            title="Text from Photos"
+            title="Text from photos"
             subtitle="Read the text in photos"
             explain="Get Text on a photo sends it here, and the text in it is written under the photo. Any OpenAI-compatible service with a vision model works, such as Ollama, llama.cpp or vLLM on your own hardware."
             urlPlaceholder="http://ollama:11434/v1"
@@ -598,7 +666,7 @@
         {#if summary}
           <ServiceForm
             name="summaries"
-            title="AI Summaries"
+            title="AI summaries"
             subtitle="Summarize notes, and answer Scribe"
             explain="A note's Summary tab sends the note here and shows what comes back: the gist, key points and action items. Nothing is sent until someone opens that tab. Any OpenAI-compatible chat service works, such as Ollama, llama.cpp or vLLM on your own hardware."
             urlPlaceholder="http://ollama:11434/v1"
@@ -618,9 +686,9 @@
         {#if embed}
           <ServiceForm
             name="embed"
-            title="Semantic Search"
+            title="Semantic search"
             subtitle="Find notes by meaning in Scribe"
-            explain="Powers Scribe: when you ask a question, it finds notes by meaning, not just matching words, and the AI Summaries service answers from them. Notes are sent here in pieces to be indexed, and again after edits. Any OpenAI-compatible embeddings service works, such as Ollama with nomic-embed-text."
+            explain="Powers Scribe: when you ask a question, it finds notes by meaning, not just matching words, and the AI summaries service answers from them. Notes are sent here in pieces to be indexed, and again after edits. Any OpenAI-compatible embeddings service works, such as Ollama with nomic-embed-text."
             urlPlaceholder="http://ollama:11434/v1"
             modelPlaceholder="nomic-embed-text"
             bind:settings={embed}
@@ -640,22 +708,16 @@
         {/if}
 
         </div>
-
-        {#if invites.length}
-          <h2 class="group-title">Unused Invites</h2>
-          <ul class="boxed">
-            {#each invites as inv (inv.id)}
-              <li>
-                <span class="label">{inviteLabel(inv)}<span class="dim sub">Made {day(inv.created_at)} · expires {day(inv.expires_at)}</span></span>
-                <button class="destructive" onclick={async () => (await run(() => api.revokeInvite(inv.id), "Invite cancelled"), await loadAdmin())}>Cancel</button>
-              </li>
-            {/each}
-          </ul>
-        {/if}
+      {:else}
+        <ul class="boxed">
+          {#each LICENSES as [name, license] (name)}
+            <li><span class="label">{name}</span><span class="dim value">{license}</span></li>
+          {/each}
+        </ul>
       {/if}
-      {#if app.features.version}<p class="version dim">Gnotes {app.features.version}</p>{/if}
     </div>
   </div>
+  {/key}
 </div>
 
 {#if shortcuts}
@@ -759,12 +821,6 @@
 {/if}
 
 <style>
-  .version {
-    margin: 8px 0 0;
-    text-align: center;
-    font-size: var(--text-xs);
-  }
-
   .page {
     display: flex;
     flex-direction: column;
@@ -810,6 +866,10 @@
   .hero {
     padding: 4px 4px 6px;
     animation: rise 260ms var(--ease-out) both;
+  }
+
+  .hero.sub {
+    padding-bottom: 16px;
   }
 
   .hero h1 {
@@ -899,13 +959,27 @@
     border-top: 1px solid var(--border);
   }
 
-  /* A row that is itself a choice: the label fills it, so the whole row takes the click. */
-  .boxed li.pick {
+  /* A row that opens something: all of it takes the click, and it lights under the pointer. */
+  .boxed li.opens {
     padding: 0;
   }
 
-  .boxed li.pick .choice {
-    flex: 1;
+  .opens .row-btn {
+    padding: 6px 12px;
+    border-radius: 0;
+    color: inherit;
+    font-weight: inherit;
+    text-decoration: none;
+  }
+
+  .opens .row-btn:active {
+    background: var(--button-active);
+  }
+
+  @media (hover: hover) {
+    .opens .row-btn:hover:not(:active) {
+      background: var(--hover);
+    }
   }
 
   .boxed li.disabled .label {
@@ -965,7 +1039,6 @@
   }
 
   .entry-row:focus-within {
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
     box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent-bg) 60%, transparent);
   }
 
@@ -975,7 +1048,6 @@
     cursor: text;
   }
 
-  /* The group under the profile has no title of its own on a phone. */
   .row-btn {
     display: flex;
     align-items: center;
@@ -995,11 +1067,6 @@
     color: var(--accent);
     min-height: 44px;
   }
-  .boxed.first {
-    margin-top: 20px;
-  }
-
-
   .add-person {
     width: 100%;
     justify-content: flex-start;

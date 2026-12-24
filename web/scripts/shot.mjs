@@ -2,7 +2,7 @@
 // Starts a throwaway server with demo data, logs in, and saves one PNG per screen.
 //
 // Usage: npm run build && cargo build -p gnotes-server && node scripts/shot.mjs [options] [screen...]
-//   screens: home recent tasks shared account[:<group>] trash notebook:<name> note:<title> edit:<title> search:<query>
+//   screens: home recent tasks shared account[:<group>] settings:keys|people|ai|types|licenses trash notebook:<name> note:<title> edit:<title> search:<query>
 //            ask (the Ask tab, empty; without --ai, the page saying it isn't set up)
 //            find:<query> (typed in Ask's field, not sent, with --ai)
 //            ask:<question>[|<follow-up>...] (with --ai; --full sets Scribe to Full) service:<form> (a Settings service form, e.g. service:embed)
@@ -12,7 +12,7 @@
 //            editai:<title>[|<instruction>] (Edit with AI asking, or its preview for that, with --ai)
 //            prompt:<title>[|<prompt>] (an AI Prompt block at the end of the note, or writing that, with --ai)
 //            newtask[:<chip>] (Tasks' New Task sheet, with a chip like "In 10 min" picked)
-//            picktype:<title> (a note's type picker; note:<title> shows its property grid; account:Note Types)
+//            picktype:<title> (a note's type picker; note:<title> shows its property grid; settings:types)
 //            view:<name> (a saved view as a table; "Bookshelf" is seeded; view:new is an unsaved one)
 //            remind:<title>|<task> (a note's Reminder sheet for that task) alert (a reminder coming in on Tasks)
 //            (default: home notebook:Kitchen note:Groceries account)
@@ -356,8 +356,9 @@ async function go(page, target) {
     search: "#/",
     ask: "#/ask",
     find: "#/ask",
-    service: "#/settings",
-    keys: "#/settings",
+    service: "#/settings/ai",
+    keys: "#/settings/keys",
+    settings: `#/settings/${arg}`,
     notebook: `#/nb/${tree.notebooks.find((n) => n.name === arg)?.id}`,
     note: `#/note/${tree.notes.find((n) => n.title === arg)?.id}`,
     edit: `#/note/${tree.notes.find((n) => n.title === arg)?.id}`,

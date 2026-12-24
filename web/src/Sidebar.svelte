@@ -353,7 +353,7 @@
   <header class="headerbar">
     <div class="title"><strong class="brand"><img src="/icon.svg" alt="" width="22" height="22" />Gnotes</strong></div>
     <!-- Your avatar opens account settings, as in most phone apps. -->
-    <button class="flat icon circular account" title="Account and settings" aria-label="Settings" onclick={openSettings}>
+    <button class="flat icon circular account" title="Account and settings" aria-label="Settings" onclick={() => openSettings()}>
       <span class="avatar small {colorFor(app.user?.id ?? '')}">{app.user?.display_name.slice(0, 1).toUpperCase()}</span>
     </button>
   </header>

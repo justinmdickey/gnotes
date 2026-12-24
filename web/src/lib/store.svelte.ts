@@ -33,6 +33,10 @@ export type View =
   /** A saved view of one type's notes as a table; `new` is one not saved yet. */
   | { kind: "view"; id: string };
 
+/** What opens as a page of its own inside Settings. */
+export const SETTINGS_PAGES = ["keys", "people", "ai", "types", "licenses"] as const;
+export type SettingsPage = "" | (typeof SETTINGS_PAGES)[number];
+
 export const app = $state({
   user: null as User | null,
   tree: { notebooks: [], notes: [], shared: [] } as Tree,
@@ -55,6 +59,8 @@ export const app = $state({
   propsTick: 0,
   /** The Settings screen covers the whole app while open. */
   settings: false,
+  /** The page open inside Settings; "" is its main page. */
+  settingsPage: "" as SettingsPage,
   /** The note editor or Ask's field has focus, so the phone's tab bar steps aside for the keyboard. */
   typing: false,
   /** Optional server abilities, like speech-to-text. */
@@ -364,6 +370,7 @@ export async function endSession() {
 //   #/ask                             Ask: a conversation with your notes
 //   #/tasks                           Tasks: open checkboxes from every note
 //   #/tags  #/tag/<tag>               Tags with their counts, and one tag's notes
+//   #/settings  #/settings/<page>      Settings, and its pages (SETTINGS_PAGES)
 //   #/note/<id>  #/nb/<id>/note/<id>  a note, remembering the list it came from
 
 function viewPath(view: View): string {
@@ -409,9 +416,12 @@ export function openAsk(question?: string) {
   if (question) startChat(question);
 }
 
-export function openSettings() {
+/** Opens Settings, or one of its pages: `#/settings`, `#/settings/keys`. */
+export function openSettings(page: SettingsPage = "") {
+  const hash = page ? `#/settings/${page}` : "#/settings";
   app.settings = true;
-  if (location.hash !== "#/settings") history.pushState({ from: location.hash }, "", "#/settings");
+  app.settingsPage = page;
+  if (location.hash !== hash) history.pushState({ from: location.hash }, "", hash);
 }
 
 /**
@@ -421,7 +431,9 @@ export function openSettings() {
 export function goBack() {
   if (app.settings) {
     if (history.state?.from !== undefined) return history.back();
-    return navigate(null, null, true);
+    if (!app.settingsPage) return navigate(null, null, true);
+    app.settingsPage = "";
+    return history.replaceState(null, "", "#/settings");
   }
   const parent = app.noteId ? app.view : parentView(app.view);
   // The top folder, Recent and Shared are tabs; there's nothing above them.
@@ -474,8 +486,10 @@ export function subtree(id: string | null): Set<string | null> {
 
 export function readHash() {
   const h = location.hash.replace(/^#\/?/, "");
-  if (h === "settings") {
+  const [first, page = ""] = h.split("/");
+  if (first === "settings") {
     app.settings = true;
+    app.settingsPage = SETTINGS_PAGES.find((p) => p === page) ?? "";
     return;
   }
   const id = "([0-9a-f-]{36})";

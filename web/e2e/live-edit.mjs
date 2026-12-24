@@ -372,6 +372,16 @@ try {
     await alice.keyboard.press(keys.at(-1));
     for (const k of keys.slice(0, -1).reverse()) await alice.keyboard.up(k);
   };
+  /** Settings' pages: opens one from the main page, and goes back to it. */
+  const settingsPage = async (name) => {
+    await alice.waitForSelector(`[data-page=${name}]`);
+    await alice.$eval(`[data-page=${name}]`, (b) => b.click());
+    await alice.waitForFunction((n) => location.hash === `#/settings/${n}` && !document.querySelector("[data-page]"), {}, name);
+  };
+  const settingsBack = async () => {
+    await alice.$eval(".settings-layer .back, .tab-page .back-icon", (b) => b.click());
+    await alice.waitForSelector("[data-page=keys]");
+  };
   const oats = (has) => alice.waitForFunction((has) => document.querySelector(".cm-content").innerText.includes("milk oats") === has && document.querySelector(".cm-content").innerText.includes("milk"), { timeout: 3000 }, has);
   await new Promise((r) => setTimeout(r, 1100));
   await alice.keyboard.type(" oats");
@@ -1073,8 +1083,23 @@ try {
 
   // Settings: an admin resets Bob's password, and Bob's open app drops to the login screen.
   await alice.click("nav button[aria-label='Settings']");
+  await alice.waitForSelector(".settings-layer .version");
+  const sections = await alice.evaluate(() => [...document.querySelectorAll(".settings-layer .group-title")].map((h) => h.textContent));
+  check(sections.join(",") === "Server,Notes,Sharing,Notifications,Appearance,About,Update", `Settings has its sections in order, Update last (${sections})`);
+  check((await alice.$eval(".version", (el) => el.textContent)) === "dev", "Update shows the version");
+  // A page that can't load says so and tries again.
+  let peopleDown = true;
+  await alice.setRequestInterception(true);
+  const peopleRoute = (q) => (peopleDown && q.url().endsWith("/api/admin/users") ? q.respond({ status: 500, contentType: "application/json", body: "{}" }) : q.continue());
+  alice.on("request", peopleRoute);
+  await settingsPage("people");
+  await alice.waitForFunction(() => document.querySelector(".waiting")?.textContent.includes("Couldn't load people"));
+  peopleDown = false;
+  await alice.click(".waiting button");
   await alice.waitForSelector("button[aria-label='Manage Bob']");
-  check((await alice.$eval(".version", (el) => el.textContent)) === "Gnotes dev", "Settings shows the server's version");
+  check(true, "a page that couldn't load says so, and Try again loads it");
+  alice.off("request", peopleRoute);
+  await alice.setRequestInterception(false);
   await alice.click("button[aria-label='Manage Bob']");
   await alice.evaluate(() => [...document.querySelectorAll("[role=menuitem]")].find((b) => b.textContent.includes("Reset Password")).click());
   await alice.type("#reset-password input", "bobsnewpass");
@@ -1084,8 +1109,11 @@ try {
   await bob.waitForFunction(() => document.body.innerText.includes("You were signed out"), { timeout: 10000 });
   check(true, "admin reset signs the user out of their open app");
 
+  await settingsBack();
+  await settingsPage("keys");
+  await alice.waitForFunction(() => document.querySelector(".keys")?.textContent.includes("No keys yet"));
   // API Keys: make one, it's shown once and works on /api/v1, then revoking it shuts it out.
-  await alice.evaluate(() => [...document.querySelectorAll(".keys button")].find((b) => b.textContent.includes("New API Key")).click());
+  await alice.evaluate(() => [...document.querySelectorAll(".keys button")].find((b) => b.textContent.includes("New API key")).click());
   await alice.waitForSelector("#new-key input");
   await alice.type("#new-key input[placeholder^=Name]", "Script");
   await alice.click("#new-key input[value=write]");
@@ -1117,7 +1145,7 @@ try {
     await post("/notes", { notebook_id: b.id });
     return [{ id: a.id, name: "Scope test A" }, { id: b.id, name: "Scope test B" }];
   });
-  await alice.evaluate(() => [...document.querySelectorAll(".keys button")].find((b) => b.textContent.includes("New API Key")).click());
+  await alice.evaluate(() => [...document.querySelectorAll(".keys button")].find((b) => b.textContent.includes("New API key")).click());
   await alice.waitForSelector("#new-key input");
   await alice.type("#new-key input[placeholder^=Name]", "Hermes");
   await alice.click("#new-key input[value=add]");
@@ -1165,6 +1193,9 @@ try {
     }
   }, [scoped.id, elsewhere.id]);
 
+  await settingsBack();
+  await settingsPage("ai");
+  await alice.waitForSelector(".embed .switch");
   // AI services start folded away behind a switch; switching one on opens its form.
   check(
     await alice.evaluate(() => [".stt", ".vision", ".summaries", ".embed"].every((c) => !document.querySelector(`${c} input`))),
@@ -1221,6 +1252,7 @@ try {
   await closed(alice);
   await alice.waitForFunction(() => /Re-indexing \d+ notes?/.test(document.body.innerText));
   check(true, "Re-index embeds every note again");
+  await settingsBack();
   // Appearance: Style, Theme and Accent, each applied at once and saved on this device.
   {
     const look = () =>
@@ -1560,15 +1592,8 @@ try {
 
   // Scribe acts at the level chosen in Account. At Read only, the same question answers without acting: no card, no note.
   await alice.goto(`${base2}/#/settings`);
-  await alice.waitForSelector(".settings-layer input[name=scribe][value=read]");
-  // The levels are the card's own rows, full width: nothing beside them for a radio to cover.
-  const levelRow = await alice.$eval(".settings-layer input[name=scribe][value=read]", (r) => {
-    const row = r.closest("label").getBoundingClientRect();
-    const card = r.closest("ul").getBoundingClientRect();
-    return Math.round(row.left - card.left) + "/" + Math.round(card.right - row.right);
-  });
-  check(levelRow === "0/0", `Scribe's levels are full-width rows of their card (${levelRow})`);
-  await alice.click(".settings-layer input[name=scribe][value=read]");
+  await alice.waitForSelector("#scribe-access");
+  await alice.select("#scribe-access", "read");
   await alice.waitForFunction(() => document.body.innerText.includes("Scribe saved"));
   await alice.click(".settings-layer .back");
   await alice.waitForFunction(() => !document.querySelector(".settings-layer"));
@@ -1584,7 +1609,8 @@ try {
   if (process.env.SHOTS) await alice.screenshot({ path: join(process.env.SHOTS, "desktop-scribe-read.png") });
   // At Add, the same question makes the note, with a card to undo it.
   await alice.goto(`${base2}/#/settings`);
-  await alice.click(".settings-layer input[name=scribe][value=add]");
+  await alice.waitForSelector("#scribe-access");
+  await alice.select("#scribe-access", "add");
   await alice.waitForFunction(() => document.body.innerText.includes("Scribe saved"));
   await alice.click(".settings-layer .back");
   await alice.waitForFunction(() => !document.querySelector(".settings-layer"));
@@ -2387,13 +2413,16 @@ try {
     check(await alice.evaluate(() => !document.querySelector(".editor header .title.shown")), "on a phone the headerbar leaves the title to the note's first line");
     const noteUrl = alice.url();
     await alice.goto(`${base2}/#/settings`);
-    await alice.waitForSelector("button[aria-label='Manage Bob']");
+    await alice.waitForSelector("[data-page=people]");
     await shot("phone-settings");
-    await alice.evaluate(() => document.querySelector(".stt").scrollIntoView({ block: "center" }));
+    await settingsPage("ai");
+    await alice.waitForSelector(".stt");
     await shot("phone-settings-stt");
-    await alice.evaluate(() => document.querySelector(".keys").scrollIntoView({ block: "center" }));
+    await settingsBack();
+    await settingsPage("keys");
+    await alice.waitForSelector(".keys");
     await shot("phone-settings-keys");
-    await alice.evaluate(() => [...document.querySelectorAll(".keys button")].find((b) => b.textContent.includes("New API Key")).click());
+    await alice.evaluate(() => [...document.querySelectorAll(".keys button")].find((b) => b.textContent.includes("New API key")).click());
     await alice.waitForSelector("#new-key input");
     await shot("phone-api-key");
     await alice.type("#new-key input[placeholder^=Name]", "Claude agent");
@@ -2895,10 +2924,9 @@ try {
     await alice.waitForFunction(() => document.querySelector(".tab-page h1")?.textContent === "Settings");
     check(await alice.evaluate(() => !!document.querySelector(".tabbar") && !document.querySelector(".tabbar .tab.on")), "the avatar opens Account, with the tab bar still there and no tab lit");
     await shot("phone-account-dark");
-    check(await alice.evaluate(() => ![...document.querySelectorAll(".tab-page h2")].some((h) => h.textContent === "Account")), "Account's title isn't repeated as its first group's");
     check(await alice.evaluate(() => ![...document.querySelectorAll(".tab-page li")].some((li) => li.textContent.includes("Trash"))), "Account no longer has a Trash entry");
     check(
-      await alice.evaluate(() => [...document.querySelectorAll(".tab-page li")].some((li) => li.textContent.includes("Notifications on this phone") && li.querySelector("[role=switch]"))),
+      await alice.evaluate(() => [...document.querySelectorAll(".tab-page li")].some((li) => li.textContent.includes("Reminders on this phone") && li.querySelector("[role=switch]"))),
       "Account has a switch for notifications on this phone",
     );
     // The name is an entry row: its pencil puts the cursor in it, and Save appears once it changes.
@@ -3504,7 +3532,7 @@ try {
 
 
   // The type editor in Settings.
-  await alice.evaluate(() => (location.hash = "#/settings"));
+  await alice.evaluate(() => (location.hash = "#/settings/types"));
   await alice.waitForSelector(".types .row-btn");
   const typeRows = await alice.evaluate(() => [...document.querySelectorAll(".types .row-btn")].map((b) => b.textContent.trim().replace(/\s+/g, " ")));
   check(typeRows.some((r) => r.startsWith("Book") && r.includes("Pages")), `Settings lists the types with their properties (${typeRows[0]})`);
