@@ -326,10 +326,32 @@ pub fn delete(main: &Rc<Main>, t: NoteType) {
     dialog.present(Some(&main.window));
 }
 
-/// Settings > Note Types.
+/// Preferences > Note types. Follows changes made while it is open.
 pub fn page(main: &Rc<Main>) -> adw::PreferencesPage {
-    let page = adw::PreferencesPage::builder().name("types").title("Note Types").icon_name("view-list-symbolic").build();
-    let group = adw::PreferencesGroup::builder().title("Note Types").description("A type gives notes properties. A note takes one type, or none.").build();
+    let page = adw::PreferencesPage::new();
+    let shown = std::cell::RefCell::new(groups(main));
+    for g in shown.borrow().iter() {
+        page.add(g);
+    }
+    let (weak, m) = (page.downgrade(), Rc::downgrade(main));
+    main.store.on_types(move || {
+        let (Some(page), Some(main)) = (weak.upgrade(), m.upgrade()) else { return false };
+        let fresh = groups(&main);
+        for g in shown.borrow().iter() {
+            page.remove(g);
+        }
+        for g in &fresh {
+            page.add(g);
+        }
+        shown.replace(fresh);
+        true
+    });
+    page
+}
+
+/// The types, then the ways to add one.
+fn groups(main: &Rc<Main>) -> [adw::PreferencesGroup; 2] {
+    let group = adw::PreferencesGroup::builder().description("A type gives a note properties.").build();
     let types = main.store.my_types();
     for t in &types {
         let row = adw::ActionRow::builder()
@@ -359,18 +381,16 @@ pub fn page(main: &Rc<Main>) -> adw::PreferencesPage {
     if types.is_empty() {
         group.add(&adw::ActionRow::builder().title("No types yet").css_classes(["dim-label"]).build());
     }
-    page.add(&group);
     let more = adw::PreferencesGroup::new();
-    let new = adw::ActionRow::builder().title("New Type…").activatable(true).build();
+    let new = adw::ActionRow::builder().title("New type…").activatable(true).build();
     let m = main.clone();
     new.connect_activated(move |_| edit(&m, None, |_| {}));
     more.add(&new);
     if !["Book", "Recipe", "Plant"].iter().any(|n| types.iter().any(|t| t.name == *n)) {
-        let starters = adw::ActionRow::builder().title("Add Starter Types").subtitle("Book, Recipe and Plant").activatable(true).build();
+        let starters = adw::ActionRow::builder().title("Add starter types").subtitle("Book, Recipe and Plant").activatable(true).build();
         let m = main.clone();
         starters.connect_activated(move |_| add_starters(&m));
         more.add(&starters);
     }
-    page.add(&more);
-    page
+    [group, more]
 }

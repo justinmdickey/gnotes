@@ -25,6 +25,7 @@ mod tables;
 mod tasks;
 mod tokens;
 mod types;
+mod updates;
 mod views;
 mod styling;
 mod window;
@@ -132,6 +133,7 @@ pub fn run() -> gtk::glib::ExitCode {
             return;
         }
         window::Window::new(app).present();
+        updates::check_if_due();
     });
     app.run()
 }

@@ -178,7 +178,7 @@ pub fn open_screen(main: &Rc<Main>, target: &str) {
                 });
             }
         }
-        "settings" => super::settings::open_at(main, if arg.is_empty() { "account" } else { arg }),
+        "settings" => super::settings::open_at(main, arg),
         "menu" => {
             // Once the window has settled; a popover asked for sooner doesn't open.
             let m = main.clone();
@@ -881,6 +881,7 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
                 "status": status(main.store.status.get()),
                 "user": main.store.user().display_name,
                 "local": main.store.local,
+                "update": super::updates::dump(),
                 "dialog": main.window.visible_dialog().map(|d| d.title().to_string()),
                 "appearance": super::appearance::dump(main.window.upcast_ref(), main.window.visible_dialog().as_ref().map(|d| d.upcast_ref())),
                 "features": {

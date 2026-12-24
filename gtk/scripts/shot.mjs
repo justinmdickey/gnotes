@@ -6,17 +6,19 @@
 //   screens: login local local:settings home note:<title> notebook:<name> recent search:<query> shared trash
 //            share:<title> move:<title> new-notebook menu shortcuts notemenu:<title> styles:<title> scribe tasks new-task
 //            reminder (a reminder's alert)   (default: home note:Groceries)
-//            settings:appearance (Preferences, scrolled to Appearance) settings:types (Note Types in Preferences) picktype:<title> (a note's type picker)
+//            settings:appearance (Preferences, scrolled to Appearance) settings:update (scrolled to the end) settings[:keys|people|ai|types] (Preferences, or one of its pages) picktype:<title> (a note's type picker)
 //            view:<name> (a saved view as a table; "Bookshelf" is seeded)
 //   --narrow | --wide     window size (default: both)
 //   --size <w>x<h>        one window size of your own, named by its size (for example 1920x1080)
 //   --dark | --light      theme (default: both)
 //   --oled [--accent <id>] the OLED style of Preferences > Appearance (files are named gtk-oled-…), with that accent
+//   --update             a newer version is out (Preferences > Update and the main menu's dot)
 //   --ai                  stand-in AI services, for summary:<title> tidy:<title> editai:<title> scribe
 //   --my-theme            your own GTK config (gtk.css, fonts) instead of stock Adwaita
 //   --out <dir>           where PNGs go (default: /tmp/gnotes-shots)
 // Needs web/node_modules (loro-crdt, to write the demo notes) and sway.
 import { mkdirSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { startDemo } from "./demo.mjs";
@@ -133,6 +135,8 @@ if (targets.includes("note:Board")) {
 }
 
 mkdirSync(out, { recursive: true });
+const updates = createServer((_, res) => res.end('[{"name":"v99.0.0"}]'));
+if (flag("--update")) await new Promise((ok) => updates.listen(0, "127.0.0.1", ok));
 const saved = [];
 for (const target of targets) {
   for (const style of styles) {
@@ -154,8 +158,11 @@ for (const target of targets) {
               ? { GNOTES_DRIVE: ["wait-tree", `remind ${JSON.stringify(reminder)}`, "sleep 600", `shot ${file}`, "quit"].join("\n") }
               : target === "settings:appearance"
                 ? { GNOTES_DRIVE: ["wait-tree", "open settings", "sleep 800", "show-row Style", "sleep 500", `shot ${file}`, "quit"].join("\n") }
+              : target === "settings:update"
+                ? { GNOTES_DRIVE: ["wait-tree", "open settings", "sleep 800", "show-row Version", "sleep 500", `shot ${file}`, "quit"].join("\n") }
               : { GNOTES_OPEN: openTarget, GNOTES_SHOT: file }),
           ...(target === "scribe" ? { GNOTES_SHOT_DELAY: "6000" } : {}),
+          ...(flag("--update") ? { GNOTES_UPDATE_URL: `http://127.0.0.1:${updates.address().port}` } : {}),
           ...(flag("--my-theme") ? { XDG_CONFIG_HOME: join(homedir(), ".config") } : {}),
         },
         timeout: 20_000,

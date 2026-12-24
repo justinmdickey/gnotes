@@ -147,6 +147,7 @@ impl Sidebar {
             .build();
         header.pack_start(&new_note);
         let menu = gtk::MenuButton::builder().icon_name("open-menu-symbolic").tooltip_text("Main Menu").primary(true).build();
+        super::updates::mark_menu(&menu);
         header.pack_end(&menu);
         let offline = adw::Banner::new("Offline: changes sync when you reconnect");
 
@@ -205,7 +206,6 @@ impl Sidebar {
         let app = gio::Menu::new();
         app.append(Some("Preferences"), Some("win.settings"));
         app.append(Some("Keyboard Shortcuts"), Some("win.shortcuts"));
-        app.append(Some("About Gnotes"), Some("win.about"));
         menu.append_section(None, &app);
         self.menu.set_menu_model(Some(&menu));
     }

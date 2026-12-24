@@ -543,6 +543,24 @@ check("redrawn tables and boards leave nothing behind", blocks[0] === 2 && block
 check("the cursor steps over a table instead of opening its Markdown", dump("into-table.json").blocks[1] === 2, dump("into-table.json").blocks);
 check("clicking a [[link]] in a table cell opens its note", dump("table-link.json").title === "Snippets", dump("table-link.json").title);
 
+// Preferences > Update: a newer tag is on offer, the same one isn't, and a server that's down says nothing by itself.
+{
+  let tags = [{ name: "android-v99.0.0" }, { name: "v98.0.0" }, { name: "v97.0.0" }];
+  const releases = createServer((_, res) => res.end(JSON.stringify(tags)));
+  await new Promise((ok) => releases.listen(0, "127.0.0.1", ok));
+  const look = async (url) => {
+    const run = await demo.runApp({ env: { GNOTES_UPDATE_URL: url, GNOTES_DRIVE: ["wait-tree", "sleep 700", `dump ${f("update.json")}`, "quit"].join("\n") } });
+    check("the update check ran", run.code === 0, run);
+    return dump("update.json").update;
+  };
+  const url = `http://127.0.0.1:${releases.address().port}`;
+  check("a newer version is on offer, Android's aside", (await look(url)) === "98.0.0 available", dump("update.json").update);
+  tags = [{ name: "android-v99.0.0" }];
+  check("without a newer version it's up to date", (await look(url)) === "Up to date", dump("update.json").update);
+  releases.close();
+  check("a failed automatic check says nothing", (await look("http://127.0.0.1:9")) === "", dump("update.json").update);
+}
+
 // Settings: your name, API keys, invites, AI services and import.
 const vision = createServer((req, res) => {
   req.resume();

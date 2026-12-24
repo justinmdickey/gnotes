@@ -330,7 +330,6 @@ impl Main {
         action("tasks", Box::new(|m| m.show_place(Place::Tasks)));
         action("new-task", Box::new(super::tasks::new_task));
         action("logout", Box::new(|m| m.sign_out(true)));
-        action("about", Box::new(|m| m.about()));
         action("shortcuts", Box::new(|m| m.shortcuts()));
         action("import", Box::new(super::settings::pick_import));
         action("settings", Box::new(super::settings::open));
@@ -528,18 +527,6 @@ impl Main {
             let _ = self.window.steal_data::<Rc<Main>>("gnotes-main");
         }
         show_login(&self.window, Some(server));
-    }
-
-    fn about(&self) {
-        let about = adw::AboutDialog::builder()
-            .application_name("Gnotes")
-            .application_icon(super::APP_ID)
-            .version(crate::VERSION)
-            .license_type(gtk::License::MitX11)
-            .comments("Markdown notes on your computer, or shared live through your own server")
-            .website("https://github.com/justinmdickey/gnotes")
-            .build();
-        about.present(Some(&self.window));
     }
 
     /// Keyboard Shortcuts, from the main menu or Ctrl+?.

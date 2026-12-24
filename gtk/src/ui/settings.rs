@@ -1,8 +1,8 @@
-//! Settings, like web/src/Settings.svelte: your account, notes import, devices and API keys; for
-//! admins, people and invites, and the optional AI services (web/src/ServiceForm.svelte).
+//! Preferences: one page of sections in the order every Gnotes client has (docs/design/settings-standard.md), Update
+//! last. API keys, people, AI services and note types open as pages of their own.
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::Cell,
     rc::Rc,
 };
 
@@ -51,60 +51,122 @@ fn button(label: &str) -> gtk::Button {
 }
 
 pub fn open(main: &Rc<Main>) {
-    open_at(main, "account");
+    open_at(main, "");
 }
 
-/// Opens Settings on a page: account, people or ai.
+/// Opens Preferences, on one of its pages when `page` names it: keys, people, ai or types.
 pub fn open_at(main: &Rc<Main>, page: &str) {
+    super::updates::check_if_due();
     let dialog = adw::PreferencesDialog::builder().title("Preferences").search_enabled(false).build();
-    dialog.add(&account_page(main, &dialog));
-    // Notes on this computer have no one else to manage; AI services still apply.
-    if main.store.user().is_admin && !main.store.local {
-        dialog.add(&people_page(main, &dialog));
-    }
-    if main.store.user().is_admin {
-        dialog.add(&services_page(main, &dialog));
-    }
-    let types = super::types::page(main);
-    dialog.add(&types);
-    {
-        // The list follows changes made while Settings is open.
-        let (d, m, current) = (dialog.clone(), main.clone(), Rc::new(RefCell::new(types)));
-        main.store.on_types(move || {
-            if !d.is_mapped() {
-                return false;
-            }
-            let fresh = super::types::page(&m);
-            let visible = d.visible_page_name();
-            d.remove(&*current.borrow());
-            d.add(&fresh);
-            if let Some(v) = visible {
-                d.set_visible_page_name(&v);
-            }
-            *current.borrow_mut() = fresh;
-            true
-        });
-    }
-    dialog.set_visible_page_name(page);
+    dialog.add(&root_page(main, &dialog));
     dialog.present(Some(&main.window));
+    let (admin, local) = (main.store.user().is_admin, main.store.local);
+    match page {
+        "keys" if !local => keys_page(main, &dialog),
+        "people" if admin && !local => people_page(main, &dialog),
+        "ai" if admin => services_page(main, &dialog),
+        "types" => types_page(main, &dialog),
+        _ => {}
+    }
 }
 
-// Your account.
+/// Opens `page` over the sections, with a way back; `action` sits in its header bar.
+fn push(dialog: &adw::PreferencesDialog, title: &str, page: &adw::PreferencesPage, action: Option<&gtk::Button>) {
+    let header = adw::HeaderBar::new();
+    if let Some(b) = action {
+        header.pack_end(b);
+    }
+    let view = adw::ToolbarView::new();
+    view.add_top_bar(&header);
+    view.set_content(Some(page));
+    dialog.push_subpage(&adw::NavigationPage::builder().title(title).child(&view).build());
+}
 
-fn account_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::PreferencesPage {
+/// A row that opens something.
+fn open_row(title: &str, open: impl Fn() + 'static) -> adw::ActionRow {
+    let row = adw::ActionRow::builder().title(title).activatable(true).build();
+    row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
+    row.connect_activated(move |_| open());
+    row
+}
+
+/// A row that only says something, its value at the end.
+pub fn info_row(title: &str, value: &str) -> adw::ActionRow {
+    let row = adw::ActionRow::builder().title(title).build();
+    row.add_suffix(&gtk::Label::builder().label(value).selectable(true).css_classes(["dim-label"]).build());
+    row
+}
+
+fn boxed_list() -> gtk::ListBox {
+    gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build()
+}
+
+/// The list while its first load runs. A reload keeps what is there.
+fn show_loading(list: &gtk::ListBox) {
+    if list.first_child().is_none() {
+        let row = adw::ActionRow::builder().title("Loading…").css_classes(["dim-label"]).build();
+        row.add_prefix(&adw::Spinner::new());
+        list.append(&row);
+    }
+}
+
+/// The list when it could not be loaded: why, and Try again.
+fn show_failed(list: &gtk::ListBox, title: &str, why: &str, again: impl Fn() + 'static) {
+    list.remove_all();
+    let row = adw::ActionRow::builder().title(title).subtitle(glib::markup_escape_text(why)).build();
+    let retry = button("Try again");
+    let l = list.clone();
+    retry.connect_clicked(move |_| {
+        l.remove_all();
+        again();
+    });
+    row.add_suffix(&retry);
+    list.append(&row);
+}
+
+fn show_empty(list: &gtk::ListBox, title: &str) {
+    list.append(&adw::ActionRow::builder().title(title).css_classes(["dim-label"]).build());
+}
+
+fn root_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::PreferencesPage {
+    let page = adw::PreferencesPage::new();
+    let (admin, local) = (main.store.user().is_admin, main.store.local);
+    page.add(&server_group(main, dialog));
+    let notes = notes_group(main, dialog);
+    page.add(&notes);
+    let (m, d) = (main.clone(), dialog.clone());
+    let ai = open_row("AI services", move || services_page(&m, &d));
+    ai.set_visible(admin);
+    // Notes on this computer have no one else to manage and no API; AI services still apply.
+    if local {
+        notes.add(&ai);
+    } else {
+        let sharing = adw::PreferencesGroup::builder().title("Sharing").build();
+        let (m, d) = (main.clone(), dialog.clone());
+        sharing.add(&open_row("API keys", move || keys_page(&m, &d)));
+        if admin {
+            let (m, d) = (main.clone(), dialog.clone());
+            sharing.add(&open_row("People", move || people_page(&m, &d)));
+        }
+        sharing.add(&ai);
+        page.add(&sharing);
+    }
+    page.add(&super::appearance::group());
+    page.add(&about_group(main, dialog));
+    page.add(&super::updates::group());
+    page
+}
+
+fn server_group(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::PreferencesGroup {
     let me = main.store.user();
-    let page = adw::PreferencesPage::builder().name("account").title("Account").icon_name("avatar-default-symbolic").build();
-
-    let profile = adw::PreferencesGroup::new();
+    let local = main.store.local;
+    let account = adw::PreferencesGroup::builder().title(if local { "This computer" } else { "Server" }).build();
     let who = adw::ActionRow::builder()
         .title(glib::markup_escape_text(&me.display_name))
-        .subtitle(if main.store.local { "Notes on this computer".to_owned() } else { format!("@{}{}", me.username, if me.is_admin { " · Admin" } else { "" }) })
+        .subtitle(if local { "Your notes are kept on this computer only".to_owned() } else { format!("@{}{}", me.username, if me.is_admin { " · Admin" } else { "" }) })
         .build();
     who.add_prefix(&super::person(&me.display_name, crate::note::color_for(&me.id), 32));
-    profile.add(&who);
-    page.add(&profile);
-
-    let account = adw::PreferencesGroup::builder().title("Account").build();
+    account.add(&who);
     let name = adw::EntryRow::builder().title("Name").text(&me.display_name).show_apply_button(true).build();
     let m = main.clone();
     name.connect_apply(move |row| {
@@ -116,56 +178,47 @@ fn account_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::Prefer
         });
     });
     account.add(&name);
+    if local {
+        let row = adw::ActionRow::builder().title("Move to a server").subtitle("Use your notes on other devices, and share them").build();
+        let go = button("Move…");
+        go.add_css_class("suggested-action");
+        let (m, d) = (main.clone(), dialog.clone());
+        go.connect_clicked(move |_| move_dialog(&m, Some(&d)));
+        row.add_suffix(&go);
+        account.add(&row);
+        return account;
+    }
     let password = adw::ActionRow::builder().title("Password").build();
     let change = button("Change…");
     let (m, d) = (main.clone(), dialog.clone());
     change.connect_clicked(move |_| change_password(&m, &d));
     password.add_suffix(&change);
-    // The account for notes on this computer has a password nobody types.
-    password.set_visible(!main.store.local);
     account.add(&password);
-    page.add(&account);
-
-    let notes = adw::PreferencesGroup::builder().title("Notes").build();
-    let import = adw::ActionRow::builder().title("Import Notes").subtitle("Markdown files, a zip from Obsidian or Bear, or Evernote exports (.enex)").build();
-    let pick = button("Import…");
+    let others = adw::ActionRow::builder().title("Other devices").subtitle("Signs out everywhere but here").build();
+    let out = button("Sign out others");
     let m = main.clone();
-    pick.connect_clicked(move |_| pick_import(&m));
-    import.add_suffix(&pick);
-    notes.add(&import);
-    page.add(&notes);
-
-    let scribe = adw::PreferencesGroup::builder()
-        .title("Scribe")
-        .description("What Scribe may do with your notes. It always acts as you: it never sees or changes a note you couldn't, and never shares, unshares or empties the trash.")
-        .build();
-    let opts = gio::ListStore::new::<gtk::StringObject>();
-    for label in ["Read only", "Add", "Full"] {
-        opts.append(&gtk::StringObject::new(label));
-    }
-    let current = main.store.user().scribe_access.clone().unwrap_or_else(|| "add".into());
-    let index = match current.as_str() { "read" => 0, "full" => 2, _ => 1 };
-    let choice = adw::ComboRow::builder().title("What Scribe May Do").model(&opts).selected(index).build();
-    scribe.add(&choice);
-    let no_tools = gtk::Label::builder().css_classes(["dim-label", "caption"]).margin_start(12).margin_end(12).build();
-    no_tools.set_label("Actions need a chat model with tool calling; Scribe answers only.");
-    no_tools.set_visible(!main.store.features.borrow().ask_actions);
-    scribe.add(&no_tools);
-    let m = main.clone();
-    choice.connect_selected_notify(move |choice| {
-        let access = match choice.selected() { 0 => "read", 2 => "full", _ => "add" };
+    out.connect_clicked(move |_| {
         let m = m.clone();
         glib::spawn_future_local(async move {
             let api = m.store.api.clone();
-            if let Some(user) = call(&m, async move { api.set_scribe_access(access).await }).await {
-                m.store.set_user(user);
-                m.toast("Scribe saved");
+            if call(&m, async move { api.logout_others().await }).await.is_some() {
+                m.toast("Other devices were signed out");
             }
         });
     });
-    page.add(&scribe);
+    others.add_suffix(&out);
+    account.add(&others);
+    let here = adw::ActionRow::builder().title("This computer").subtitle("Signs out, and deletes the notes kept here").build();
+    let logout = button("Sign out");
+    logout.add_css_class("destructive-action");
+    logout.set_action_name(Some("win.logout"));
+    here.add_suffix(&logout);
+    account.add(&here);
+    account
+}
 
-    let today = adw::PreferencesGroup::builder().title("Today").build();
+fn notes_group(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::PreferencesGroup {
+    let notes = adw::PreferencesGroup::builder().title("Notes").build();
     let mut ids: Vec<Option<String>> = vec![None];
     let mut names = vec!["Default (Daily)".to_owned()];
     {
@@ -181,8 +234,8 @@ fn account_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::Prefer
     let index = ids.iter().position(|i| *i == picked).unwrap_or(0) as u32;
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let daily = adw::ComboRow::builder()
-        .title("Daily Notebook")
-        .subtitle("Today opens a note for the day in this notebook.")
+        .title("Daily notebook")
+        .subtitle("Where Today keeps its notes")
         .model(&gtk::StringList::new(&names))
         .selected(index)
         .build();
@@ -198,85 +251,116 @@ fn account_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::Prefer
             }
         });
     });
-    today.add(&daily);
-    page.add(&today);
+    notes.add(&daily);
 
-    page.add(&super::appearance::group());
-
-    let devices = adw::PreferencesGroup::builder().title("Devices").build();
-    let others = adw::ActionRow::builder().title("Other Devices").subtitle("Signs out everywhere but here").build();
-    let out = button("Sign Out Others");
+    let opts = gio::ListStore::new::<gtk::StringObject>();
+    for label in ["Read only", "Add", "Full"] {
+        opts.append(&gtk::StringObject::new(label));
+    }
+    let current = main.store.user().scribe_access.clone().unwrap_or_else(|| "add".into());
+    let index = match current.as_str() { "read" => 0, "full" => 2, _ => 1 };
+    let features = main.store.features.borrow().clone();
+    let choice = adw::ComboRow::builder()
+        .title("Scribe access")
+        .subtitle(if features.ask_actions { "What Scribe may do with your notes" } else { "This chat model can only answer, not change notes" })
+        .tooltip_text("Scribe acts as you. It never sees a note you can't, and never shares, unshares or empties the trash.")
+        .model(&opts)
+        .selected(index)
+        .visible(features.ask)
+        .build();
     let m = main.clone();
-    out.connect_clicked(move |_| {
+    choice.connect_selected_notify(move |choice| {
+        let access = match choice.selected() { 0 => "read", 2 => "full", _ => "add" };
         let m = m.clone();
         glib::spawn_future_local(async move {
             let api = m.store.api.clone();
-            if call(&m, async move { api.logout_others().await }).await.is_some() {
-                m.toast("Other devices were signed out");
+            if let Some(user) = call(&m, async move { api.set_scribe_access(access).await }).await {
+                m.store.set_user(user);
+                m.toast("Scribe saved");
             }
         });
     });
-    others.add_suffix(&out);
-    devices.add(&others);
-    let here = adw::ActionRow::builder().title("This Computer").subtitle("Sign out, and delete the notes kept here").build();
-    let logout = button("Sign Out");
-    logout.add_css_class("destructive-action");
-    logout.set_action_name(Some("win.logout"));
-    here.add_suffix(&logout);
-    devices.add(&here);
-    // Notes on this computer: no other devices or API to speak of, but a server to move to.
-    if main.store.local {
-        devices.set_visible(false);
-        let here = adw::PreferencesGroup::builder()
-            .title("This Computer")
-            .description("Your notes are kept on this computer only.")
-            .build();
-        let row = adw::ActionRow::builder()
-            .title("Move to a Server")
-            .subtitle("Use your notes on other devices, and share them")
-            .build();
-        let go = button("Move…");
-        go.add_css_class("suggested-action");
-        let (m, d) = (main.clone(), dialog.clone());
-        go.connect_clicked(move |_| move_dialog(&m, Some(&d)));
-        row.add_suffix(&go);
-        here.add(&row);
-        page.add(&here);
+    notes.add(&choice);
+
+    let import = adw::ActionRow::builder().title("Import notes").subtitle("Markdown, a zip from Obsidian or Bear, or Evernote (.enex)").build();
+    let pick = button("Import…");
+    let m = main.clone();
+    pick.connect_clicked(move |_| pick_import(&m));
+    import.add_suffix(&pick);
+    notes.add(&import);
+    let (m, d) = (main.clone(), dialog.clone());
+    notes.add(&open_row("Note types", move || types_page(&m, &d)));
+    notes
+}
+
+fn types_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) {
+    push(dialog, "Note types", &super::types::page(main), None);
+}
+
+/// The open-source components and their licenses; the app's own comes first.
+const LICENSES: [(&str, &str); 6] = [
+    ("Gnotes", "MIT"),
+    ("GTK and libadwaita", "LGPL 2.1 or later"),
+    ("GStreamer", "LGPL 2.1 or later"),
+    ("Loro", "MIT"),
+    ("Tokio, reqwest and serde", "MIT or Apache 2.0"),
+    ("gtk-rs", "MIT"),
+];
+
+fn about_group(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::PreferencesGroup {
+    let about = adw::PreferencesGroup::builder().title("About").build();
+    let server = main.store.features.borrow().version.clone();
+    if !main.store.local && !server.is_empty() {
+        about.add(&info_row("Server version", &server));
     }
-    page.add(&devices);
+    let window = main.window.clone();
+    about.add(&open_row("Source", move || gtk::UriLauncher::new(crate::update::SOURCE_URL).launch(Some(&window), gio::Cancellable::NONE, |_| {})));
+    let d = dialog.clone();
+    about.add(&open_row("Licenses", move || {
+        let group = adw::PreferencesGroup::new();
+        for (name, license) in LICENSES {
+            group.add(&info_row(name, license));
+        }
+        let page = adw::PreferencesPage::new();
+        page.add(&group);
+        push(&d, "Licenses", &page, None);
+    }));
+    about
+}
 
+// API keys.
+
+fn keys_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) {
+    let page = adw::PreferencesPage::new();
     let keys = adw::PreferencesGroup::builder()
-        .title("API Keys")
-        .description(format!("Let an agent or script read and change your notes as you, through the <a href=\"{API_DOCS}\">Gnotes API</a>."))
+        .description(format!("Let an agent or script use your notes as you. <a href=\"{API_DOCS}\">API guide</a>"))
         .build();
-    let new_key = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text("New API Key").css_classes(["flat"]).build();
-    keys.set_header_suffix(Some(&new_key));
-    let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
+    let list = boxed_list();
     keys.add(&list);
-    keys.set_visible(!main.store.local);
     page.add(&keys);
-    let reload_keys = {
-        let (m, list, dialog) = (main.clone(), list.clone(), dialog.clone());
-        Rc::new(move || {
-            let (m, list, dialog) = (m.clone(), list.clone(), dialog.clone());
-            glib::spawn_future_local(async move {
-                let api = m.store.api.clone();
-                let Some(keys) = call(&m, async move { api.api_keys().await }).await else { return };
-                show_keys(&m, &dialog, &list, keys);
-            });
-        })
-    };
-    reload_keys();
-    let (m, d, r) = (main.clone(), dialog.clone(), reload_keys.clone());
-    new_key.connect_clicked(move |_| new_key_dialog(&m, &d, r.clone()));
+    let new_key = gtk::Button::builder().icon_name("list-add-symbolic").tooltip_text("New API Key").build();
+    load_keys(main, dialog, &list);
+    let (m, d) = (main.clone(), dialog.clone());
+    new_key.connect_clicked(move |_| {
+        let (m2, d2, l) = (m.clone(), d.clone(), list.clone());
+        new_key_dialog(&m, &d, Rc::new(move || load_keys(&m2, &d2, &l)));
+    });
+    push(dialog, "API keys", &page, Some(&new_key));
+}
 
-    let about = adw::PreferencesGroup::new();
-    let version = gtk::Label::builder().css_classes(["dim-label", "caption"]).build();
-    let features = main.store.features.borrow().version.clone();
-    version.set_label(&format!("Gnotes {} · this app {}", if features.is_empty() { "?" } else { &features }, crate::VERSION));
-    about.add(&version);
-    page.add(&about);
-    page
+fn load_keys(main: &Rc<Main>, dialog: &adw::PreferencesDialog, list: &gtk::ListBox) {
+    show_loading(list);
+    let (m, d, list) = (main.clone(), dialog.clone(), list.clone());
+    glib::spawn_future_local(async move {
+        let api = m.store.api.clone();
+        match bg(async move { api.api_keys().await }).await {
+            Ok(keys) => show_keys(&m, &d, &list, keys),
+            Err(e) => {
+                let l = list.clone();
+                show_failed(&list, "Couldn't load your keys", &e.to_string(), move || load_keys(&m, &d, &l));
+            }
+        }
+    });
 }
 
 /// Saves your display name; true when it worked.
@@ -297,7 +381,7 @@ pub async fn set_name(main: &Main, name: &str) -> bool {
 
 fn change_password(main: &Rc<Main>, parent: &adw::PreferencesDialog) {
     let dialog = adw::AlertDialog::new(Some("Change Password"), Some("Your other devices are signed out."));
-    let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
+    let list = boxed_list();
     let current = adw::PasswordEntryRow::builder().title("Current Password").build();
     let next = adw::PasswordEntryRow::builder().title("New Password (8+ characters)").build();
     let again = adw::PasswordEntryRow::builder().title("Confirm New Password").build();
@@ -333,7 +417,7 @@ fn change_password(main: &Rc<Main>, parent: &adw::PreferencesDialog) {
 fn show_keys(main: &Rc<Main>, dialog: &adw::PreferencesDialog, list: &gtk::ListBox, keys: Vec<ApiKey>) {
     list.remove_all();
     if keys.is_empty() {
-        list.append(&adw::ActionRow::builder().title("No keys yet").css_classes(["dim-label"]).build());
+        show_empty(list, "No keys yet");
     }
     for key in keys {
         let used = key.last_used_at.map_or("Never used".to_owned(), |t| format!("Used {}", when(t).to_lowercase()));
@@ -364,10 +448,7 @@ fn show_keys(main: &Rc<Main>, dialog: &adw::PreferencesDialog, list: &gtk::ListB
                 let (m, id, d2, list2) = (m.clone(), id.clone(), d2.clone(), list2.clone());
                 glib::spawn_future_local(async move {
                     if revoke_key(&m, &id).await {
-                        let api = m.store.api.clone();
-                        if let Some(keys) = call(&m, async move { api.api_keys().await }).await {
-                            show_keys(&m, &d2, &list2, keys);
-                        }
+                        load_keys(&m, &d2, &list2);
                     }
                 });
             });
@@ -419,7 +500,7 @@ pub async fn revoke_key(main: &Main, id: &str) -> bool {
 
 fn new_key_dialog(main: &Rc<Main>, parent: &adw::PreferencesDialog, reload: Rc<dyn Fn()>) {
     let dialog = adw::AlertDialog::new(Some("New API Key"), None);
-    let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
+    let list = boxed_list();
     let name = adw::EntryRow::builder().title("Name, e.g. Claude agent").build();
     let read = gtk::CheckButton::new();
     let add = gtk::CheckButton::builder().group(&read).build();
@@ -451,7 +532,7 @@ fn new_key_dialog(main: &Rc<Main>, parent: &adw::PreferencesDialog, reload: Rc<d
         let picker = picker.clone();
         one.connect_toggled(move |b| picker.set_visible(b.is_active()));
     }
-    let where_list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
+    let where_list = boxed_list();
     where_list.append(&all_row);
     where_list.append(&one_row);
     where_list.append(&picker);
@@ -570,16 +651,15 @@ pub async fn import(main: &Rc<Main>, files: Vec<gio::File>) {
 
 // People and invites, for admins.
 
-fn people_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::PreferencesPage {
-    let page = adw::PreferencesPage::builder().name("people").title("People").icon_name("system-users-symbolic").build();
-    let people = adw::PreferencesGroup::builder().title("People").description("Everyone with an account on this server").build();
-    let invite = gtk::Button::builder().child(&adw::ButtonContent::builder().icon_name("list-add-symbolic").label("Invite").build()).css_classes(["flat"]).build();
-    people.set_header_suffix(Some(&invite));
-    let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
+fn people_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) {
+    let page = adw::PreferencesPage::new();
+    let people = adw::PreferencesGroup::new();
+    let invite = gtk::Button::builder().icon_name("contact-new-symbolic").tooltip_text("Invite Someone").build();
+    let list = boxed_list();
     people.add(&list);
     page.add(&people);
-    let pending = adw::PreferencesGroup::builder().title("Unused Invites").visible(false).build();
-    let invites = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
+    let pending = adw::PreferencesGroup::builder().title("Unused invites").visible(false).build();
+    let invites = boxed_list();
     pending.add(&invites);
     page.add(&pending);
 
@@ -615,7 +695,7 @@ fn people_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::Prefere
             show.present(Some(&d));
         });
     });
-    page
+    push(dialog, "People", &page, Some(&invite));
 }
 
 /// The People page's lists, which reload after each change.
@@ -630,11 +710,20 @@ struct People {
 
 impl People {
     fn reload(self: &Rc<Self>) {
+        show_loading(&self.list);
         let v = self.clone();
         glib::spawn_future_local(async move {
             let api = v.main.store.api.clone();
-            let Some((users, open)) = call(&v.main, async move { Ok((api.admin_users().await?, api.invites().await?)) }).await else { return };
+            let loaded = bg(async move { Ok::<_, crate::api::Error>((api.admin_users().await?, api.invites().await?)) }).await;
             let Some(again) = v.reload.borrow().clone() else { return };
+            let (users, open) = match loaded {
+                Ok(l) => l,
+                Err(e) => {
+                    v.pending.set_visible(false);
+                    show_failed(&v.list, "Couldn't load people", &e.to_string(), move || again());
+                    return;
+                }
+            };
             show_people(&v.main, &v.dialog, &v.list, users, again.clone());
             show_invites(&v.main, &v.invites, &v.pending, open, again);
         });
@@ -707,7 +796,7 @@ fn show_people(main: &Rc<Main>, dialog: &adw::PreferencesDialog, list: &gtk::Lis
 fn reset_password(main: &Rc<Main>, parent: &adw::PreferencesDialog, id: &str, name: &str) {
     let dialog = adw::AlertDialog::new(Some(&format!("Reset {name}'s Password")), Some("They're signed out everywhere and sign in with this one."));
     let field = adw::PasswordEntryRow::builder().title("New Password (8+ characters)").build();
-    let list = gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build();
+    let list = boxed_list();
     list.append(&field);
     dialog.set_extra_child(Some(&list));
     dialog.add_responses(&[("cancel", "Cancel"), ("reset", "Reset")]);
@@ -750,7 +839,7 @@ fn show_invites(main: &Rc<Main>, list: &gtk::ListBox, group: &adw::PreferencesGr
             glib::spawn_future_local(async move {
                 let api = m.store.api.clone();
                 if call(&m, async move { api.revoke_invite(&id).await }).await.is_some() {
-                    m.toast("Invite cancelled");
+                    m.toast("Invite canceled");
                     r();
                 }
             });
@@ -774,7 +863,7 @@ struct Service {
 const SERVICES: [Service; 4] = [
     Service {
         kind: "whisper",
-        title: "Speech-to-Text",
+        title: "Speech-to-text",
         subtitle: "Transcribe voice memos",
         explain: "Voice memos are sent here to be transcribed. Any OpenAI-compatible service works, such as faster-whisper-server or OpenAI. Add a live URL to see words in the note while you record.",
         url: "http://whisper:8000/v1",
@@ -782,7 +871,7 @@ const SERVICES: [Service; 4] = [
     },
     Service {
         kind: "vision",
-        title: "Text from Photos",
+        title: "Text from photos",
         subtitle: "Read the text in photos",
         explain: "Get Text on a photo sends it here, and the text in it is written under the photo. Any OpenAI-compatible service with a vision model works.",
         url: "http://ollama:11434/v1",
@@ -790,7 +879,7 @@ const SERVICES: [Service; 4] = [
     },
     Service {
         kind: "summary",
-        title: "AI Summaries",
+        title: "AI summaries",
         subtitle: "Summarize notes, and answer Scribe",
         explain: "Summaries, Tidy Up, Edit with AI, the AI Prompt block and Scribe's answers use this chat model. Nothing is sent until someone asks. Any OpenAI-compatible chat service works.",
         url: "http://ollama:11434/v1",
@@ -798,7 +887,7 @@ const SERVICES: [Service; 4] = [
     },
     Service {
         kind: "embed",
-        title: "Semantic Search",
+        title: "Semantic search",
         subtitle: "Find notes by meaning in Scribe",
         explain: "Notes are sent here in pieces to be indexed, and again after edits, so Scribe finds them by meaning. Any OpenAI-compatible embeddings service works, such as Ollama with nomic-embed-text.",
         url: "http://ollama:11434/v1",
@@ -806,17 +895,30 @@ const SERVICES: [Service; 4] = [
     },
 ];
 
-fn services_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::PreferencesPage {
-    let page = adw::PreferencesPage::builder().name("ai").title("AI Services").icon_name("starred-symbolic").build();
-    let group = adw::PreferencesGroup::builder()
-        .title("AI Services")
-        .description("Optional. Each one sends data to a service you choose, and nothing is sent while it's off.")
-        .build();
+fn services_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) {
+    let page = adw::PreferencesPage::new();
+    let group = adw::PreferencesGroup::builder().description("Each one sends data to a service you choose. Nothing is sent while it's off.").build();
+    let list = boxed_list();
+    group.add(&list);
     page.add(&group);
-    let (m, d, g) = (main.clone(), dialog.clone(), group.clone());
+    load_services(main, &list);
+    push(dialog, "AI services", &page, None);
+}
+
+fn load_services(main: &Rc<Main>, list: &gtk::ListBox) {
+    show_loading(list);
+    let (m, list) = (main.clone(), list.clone());
     glib::spawn_future_local(async move {
         let api = m.store.api.clone();
-        let Some(all) = call(&m, async move { api.services().await }).await else { return };
+        let all = match bg(async move { api.services().await }).await {
+            Ok(all) => all,
+            Err(e) => {
+                let l = list.clone();
+                show_failed(&list, "Couldn't load the AI services", &e.to_string(), move || load_services(&m, &l));
+                return;
+            }
+        };
+        list.remove_all();
         for s in &SERVICES {
             let settings = match s.kind {
                 "whisper" => all.whisper.clone(),
@@ -824,15 +926,14 @@ fn services_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::Prefe
                 "summary" => all.summary.clone(),
                 _ => all.embed.clone(),
             };
-            g.add(&service_row(&m, &d, s, settings));
+            list.append(&service_row(&m, s, settings));
         }
     });
-    page
 }
 
 /// A service's row: a switch, and when open its URL, model, key, and Connect, which tests them
 /// and saves only when the service answered.
-fn service_row(main: &Rc<Main>, dialog: &adw::PreferencesDialog, s: &'static Service, settings: ServiceSettings) -> adw::ExpanderRow {
+fn service_row(main: &Rc<Main>, s: &'static Service, settings: ServiceSettings) -> adw::ExpanderRow {
     let row = adw::ExpanderRow::builder()
         .title(s.title)
         .subtitle(s.subtitle)
@@ -965,7 +1066,6 @@ fn service_row(main: &Rc<Main>, dialog: &adw::PreferencesDialog, s: &'static Ser
             }
         });
     });
-    let _ = dialog;
     row
 }
 

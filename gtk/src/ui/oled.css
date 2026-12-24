@@ -56,17 +56,17 @@ toast button {
   color: var(--accent-bg-color);
 }
 
+/* A group of rows: its fill, a hairline around it and between the rows. */
 .card,
 list.boxed-list,
 list.boxed-list-separate > row {
-  box-shadow: none;
+  box-shadow: 0 0 0 1px var(--card-shade-color);
   border-radius: var(--gnotes-radius-lg);
 }
 
-/* Rows in a card have no lines between them. */
-list.boxed-list > row,
+list.boxed-list > row:not(:last-child),
 list.boxed-list > row.expander row {
-  border-bottom-color: transparent;
+  border-bottom-color: var(--card-shade-color);
 }
 
 /* The label over a group of rows: small tracked capitals. */

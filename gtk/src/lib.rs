@@ -15,6 +15,7 @@ pub mod note;
 pub mod recorder;
 pub mod sync;
 pub mod ui;
+pub mod update;
 
 use std::{future::Future, sync::OnceLock};
 
