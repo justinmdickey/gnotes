@@ -12,6 +12,11 @@ if [ "${1:-}" = "--uninstall" ]; then
   echo "Removed Gnotes from $prefix"
   exit 0
 fi
+# The version Preferences shows, from the newest release tag, as a package's own build sets it.
+if [ -z "${GNOTES_VERSION:-}" ]; then
+  tag="$(git describe --tags --match 'v[0-9]*' 2>/dev/null || true)"
+  if [ -n "$tag" ]; then GNOTES_VERSION="${tag#v}"; export GNOTES_VERSION; fi
+fi
 cargo build --release -p gnotes-gtk
 install -Dm755 target/release/gnotes "$bin"
 # The full path: a desktop session's PATH often leaves out ~/.local/bin, and would start a packaged
