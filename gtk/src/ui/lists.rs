@@ -45,6 +45,11 @@ fn boxed_list() -> gtk::ListBox {
     gtk::ListBox::builder().css_classes(["boxed-list"]).selection_mode(gtk::SelectionMode::None).build()
 }
 
+/// The date alone, "Oct 3", for days ahead as well as past ones (an invite's end).
+pub fn day(ms: i64) -> String {
+    glib::DateTime::from_unix_local(ms / 1000).ok().and_then(|t| t.format("%b %-d").ok()).map(|s| s.to_string()).unwrap_or_default()
+}
+
 /// "5 min ago", "Yesterday", "Oct 3".
 pub fn when(ms: i64) -> String {
     let secs = (now_ms() - ms).max(0) / 1000;
@@ -631,6 +636,14 @@ pub fn trash_page(main: &Rc<Main>) -> adw::NavigationPage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_invites_end_is_its_date_not_just_now() {
+        let next_week = now_ms() + 7 * 86_400_000;
+        assert_ne!(day(next_week), when(next_week));
+        let noon = glib::DateTime::from_local(2026, 10, 3, 12, 0, 0.0).unwrap().to_unix() * 1000;
+        assert_eq!(day(noon), "Oct 3");
+    }
 
     #[test]
     fn previews_read_plain() {

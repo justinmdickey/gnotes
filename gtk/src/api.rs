@@ -566,7 +566,7 @@ pub struct AskAction {
 
 #[derive(Debug)]
 pub enum Error {
-    /// The server couldn't be reached.
+    /// The server couldn't be reached, and what the network said, for the log.
     Offline(String),
     /// The session is gone (logged out elsewhere, expired).
     Unauthorized,
@@ -577,7 +577,7 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::Offline(e) => write!(f, "Couldn't reach the server ({e})"),
+            Error::Offline(_) => write!(f, "Couldn't reach the server"),
             Error::Unauthorized => write!(f, "Signed out"),
             Error::Server { message, .. } => write!(f, "{message}"),
         }
@@ -1302,5 +1302,17 @@ impl Api {
             .await
             .map_err(|e| Error::Offline(e.to_string()))?;
         read(res).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unreachable_server_is_said_without_the_networks_words() {
+        let e = Error::Offline("error sending request for url (http://127.0.0.1:9/api/me)".into());
+        assert_eq!(e.to_string(), "Couldn't reach the server");
+        assert!(e.is_offline());
     }
 }
