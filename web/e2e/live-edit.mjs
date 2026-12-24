@@ -1172,11 +1172,22 @@ try {
   );
   for (const c of [".stt", ".vision", ".summaries", ".embed"]) await alice.click(`${c} .switch`);
   // The admin points speech-to-text at a service from Settings, tests it and saves it.
+  // A service that doesn't answer isn't saved.
+  await alice.type(".stt input[type=url]", "http://127.0.0.1:9/v1");
+  await alice.click(".stt button[type=submit]");
+  await alice.waitForSelector(".stt .status.bad", { timeout: 15000 });
+  check(
+    await alice.evaluate(async () => (await (await fetch("/api/admin/settings")).json()).whisper.url === ""),
+    "an AI service that fails its test isn't saved",
+  );
+  await alice.$eval(".stt input[type=url]", (i) => {
+    i.value = "";
+    i.dispatchEvent(new Event("input", { bubbles: true }));
+  });
   await alice.type(".stt input[type=url]", `http://127.0.0.1:${port + 1}/v1`);
   await alice.type(".stt input[placeholder^='Optional, e.g. ws']", `ws://127.0.0.1:${port + 2}/v1/realtime`);
-  await alice.evaluate(() => [...document.querySelectorAll(".stt button")].find((b) => b.textContent === "Test").click());
-  await alice.waitForFunction(() => document.querySelector(".stt .status")?.textContent.includes("live transcription works"), { timeout: 8000 });
   await alice.click(".stt button[type=submit]");
+  await alice.waitForFunction(() => document.querySelector(".stt .status")?.textContent.includes("live transcription works"), { timeout: 8000 });
   await alice.waitForFunction(() => document.body.innerText.includes("Speech-to-text saved"));
   check(true, "admin sets up speech-to-text in settings");
   await alice.type(".vision input[type=url]", `http://127.0.0.1:${port + 1}/v1`);
@@ -1198,7 +1209,7 @@ try {
   await alice.click(".vision .switch");
   await alice.waitForFunction(() => document.body.innerText.includes("Text from photos turned off") && !document.querySelector(".vision input"));
   await alice.click(".vision .switch");
-  await alice.waitForFunction(() => document.querySelector(".vision .status")?.textContent.includes("On"));
+  await alice.waitForFunction(() => document.querySelector(".vision .status")?.classList.contains("ok"));
   check(
     await alice.$eval(".vision input[type=url]", (i, url) => i.value === url, `http://127.0.0.1:${port + 1}/v1`),
     "switching a service off and on keeps its settings",

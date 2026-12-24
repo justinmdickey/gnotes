@@ -1,12 +1,18 @@
 //! Settings, like web/src/Settings.svelte: your account, notes import, devices and API keys; for
 //! admins, people and invites, and the optional AI services (web/src/ServiceForm.svelte).
 
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 
-use super::{lists::when, window::Main};
+use super::{
+    lists::{day, when},
+    window::Main,
+};
 use crate::{
     api::{AdminUser, ApiKey, PendingInvite, Role, ServiceInput, ServiceSettings},
     bg,
@@ -736,7 +742,7 @@ fn show_invites(main: &Rc<Main>, list: &gtk::ListBox, group: &adw::PreferencesGr
             }
             _ => "New account".into(),
         };
-        let row = adw::ActionRow::builder().title(what).subtitle(format!("Made {} · until {}", when(inv.created_at).to_lowercase(), when(inv.expires_at))).build();
+        let row = adw::ActionRow::builder().title(what).subtitle(format!("Made {} · expires {}", day(inv.created_at), day(inv.expires_at))).build();
         let cancel = button("Cancel");
         let (m, id, r) = (main.clone(), inv.id.clone(), reload.clone());
         cancel.connect_clicked(move |_| {
@@ -824,7 +830,8 @@ fn services_page(main: &Rc<Main>, dialog: &adw::PreferencesDialog) -> adw::Prefe
     page
 }
 
-/// A service's row: a switch, and when open its URL, model, key, Test and Save.
+/// A service's row: a switch, and when open its URL, model, key, and Connect, which tests them
+/// and saves only when the service answered.
 fn service_row(main: &Rc<Main>, dialog: &adw::PreferencesDialog, s: &'static Service, settings: ServiceSettings) -> adw::ExpanderRow {
     let row = adw::ExpanderRow::builder()
         .title(s.title)
@@ -852,11 +859,9 @@ fn service_row(main: &Rc<Main>, dialog: &adw::PreferencesDialog, s: &'static Ser
     let actions = adw::ActionRow::new();
     let result = gtk::Label::builder().wrap(true).xalign(0.0).hexpand(true).build();
     actions.add_prefix(&result);
-    let test = button("Test");
-    let save = button("Save");
-    save.add_css_class("suggested-action");
-    actions.add_suffix(&test);
-    actions.add_suffix(&save);
+    let connect = button("Connect");
+    connect.add_css_class("suggested-action");
+    actions.add_suffix(&connect);
     if s.kind == "embed" {
         let reindex = button("Re-index");
         reindex.set_tooltip_text(Some("Embed every note again, e.g. after swapping the model under the same name"));
@@ -885,53 +890,102 @@ fn service_row(main: &Rc<Main>, dialog: &adw::PreferencesDialog, s: &'static Ser
         }
     };
     let input = Rc::new(input);
-    let (m, i, r) = (main.clone(), input.clone(), result.clone());
-    test.connect_clicked(move |_| {
-        let (m, body, r) = (m.clone(), i(true), r.clone());
-        r.set_label("Testing…");
-        glib::spawn_future_local(async move {
-            let api = m.store.api.clone();
-            let out = bg(async move { api.test_service(s.kind, &body).await }).await;
-            let (ok, msg) = match out {
-                Ok(t) => (t.ok, t.message),
-                Err(e) => (false, e.to_string()),
-            };
-            r.set_label(&msg);
-            r.set_css_classes(if ok { &["success"] } else { &["error"] });
-        });
-    });
-    let (m, i, r, row2, key2) = (main.clone(), input.clone(), result.clone(), row.clone(), key.clone());
-    save.connect_clicked(move |_| {
-        let (m, body, r, row2, key2) = (m.clone(), i(true), r.clone(), row2.clone(), key2.clone());
-        glib::spawn_future_local(async move {
-            if let Some(saved) = save_service(&m, s.kind, body).await {
-                r.set_label("");
-                key2.set_text("");
-                row2.set_enable_expansion(saved.enabled);
-                m.toast(if saved.enabled { "Saved" } else { "Turned off" });
+    // With the URL emptied, the button clears what was saved; there's nothing to test then.
+    let had_url = Rc::new(Cell::new(!settings.url.is_empty()));
+    let label = {
+        let (connect, had_url) = (connect.clone(), had_url.clone());
+        move |url: &adw::EntryRow| {
+            let empty = url.text().trim().is_empty();
+            connect.set_label(if empty && had_url.get() { "Remove" } else { "Connect" });
+            connect.set_sensitive(!empty || had_url.get());
+        }
+    };
+    label(&url);
+    url.connect_changed(label.clone());
+    // A check is running, or its answer is moving the switch: neither starts another.
+    let busy = Rc::new(Cell::new(false));
+    let go = {
+        let busy = busy.clone();
+        let (m, i, r, row, key, url, connect) = (main.clone(), input.clone(), result.clone(), row.clone(), key.clone(), url.clone(), connect.clone());
+        Rc::new(move || {
+            if busy.replace(true) {
+                return;
             }
-        });
-    });
-    // The switch turns a saved service on or off, keeping what's filled in.
+            let busy = busy.clone();
+            let (m, body, r, row, key, url, connect) = (m.clone(), i(true), r.clone(), row.clone(), key.clone(), url.clone(), connect.clone());
+            let (had_url, label) = (had_url.clone(), label.clone());
+            r.set_label("Checking…");
+            r.set_css_classes(&["dim-label"]);
+            connect.set_sensitive(false);
+            glib::spawn_future_local(async move {
+                match connect_service(&m, s.kind, body).await {
+                    Ok((saved, said)) => {
+                        r.set_label(&said);
+                        r.set_css_classes(&["success"]);
+                        key.set_text("");
+                        had_url.set(!saved.url.is_empty());
+                        row.set_enable_expansion(saved.enabled);
+                        m.toast(if saved.enabled { "Saved" } else { "Turned off" });
+                    }
+                    Err(e) => {
+                        r.set_label(&e);
+                        r.set_css_classes(&["error"]);
+                    }
+                }
+                label(&url);
+                busy.set(false);
+            });
+        })
+    };
+    let g = go.clone();
+    connect.connect_clicked(move |_| g());
+    // The switch turns a saved service on or off, keeping what's filled in; on is tested first, like Connect.
     let (m, i) = (main.clone(), input.clone());
     row.connect_enable_expansion_notify(move |row| {
+        if busy.get() {
+            return;
+        }
         let on = row.enables_expansion();
         let body = i(on);
+        if on {
+            row.set_expanded(true);
+        }
+        // Nothing filled in yet to turn on or off.
         if body.url.is_empty() {
-            if on {
-                row.set_expanded(true);
-            }
+            return;
+        }
+        if on {
+            go();
             return;
         }
         let m = m.clone();
         glib::spawn_future_local(async move {
             if save_service(&m, s.kind, body).await.is_some() {
-                m.toast(if on { "Turned on" } else { "Turned off" });
+                m.toast("Turned off");
             }
         });
     });
     let _ = dialog;
     row
+}
+
+/// Tests a service and saves it only when it answered as it should: what the server kept and what the test said, or why
+/// not. An empty URL clears it, with no test.
+pub async fn connect_service(main: &Rc<Main>, kind: &str, body: ServiceInput) -> Result<(ServiceSettings, String), String> {
+    let mut said = String::new();
+    let kind = kind.to_owned();
+    if !body.url.is_empty() {
+        let (api, k, b) = (main.store.api.clone(), kind.clone(), body.clone());
+        let tested = bg(async move { api.test_service(&k, &b).await }).await.map_err(|e| e.to_string())?;
+        if !tested.ok {
+            return Err(tested.message);
+        }
+        said = tested.message;
+    }
+    let api = main.store.api.clone();
+    let saved = bg(async move { api.save_service(&kind, &body).await }).await.map_err(|e| e.to_string())?;
+    main.store.refresh_features();
+    Ok((saved, said))
 }
 
 /// Saves a service's settings (an empty URL clears it); what the server kept.

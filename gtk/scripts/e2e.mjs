@@ -5,6 +5,7 @@
 //
 // Usage: cargo build -p gnotes-server -p gnotes-gtk && node gtk/scripts/e2e.mjs
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sleep, startDemo } from "./demo.mjs";
@@ -543,6 +544,13 @@ check("the cursor steps over a table instead of opening its Markdown", dump("int
 check("clicking a [[link]] in a table cell opens its note", dump("table-link.json").title === "Snippets", dump("table-link.json").title);
 
 // Settings: your name, API keys, invites, AI services and import.
+const vision = createServer((req, res) => {
+  req.resume();
+  res.setHeader("content-type", "application/json");
+  res.end(JSON.stringify({ choices: [{ message: { role: "assistant", content: "ok" } }], data: [{ id: "stand-in" }] }));
+});
+await new Promise((ok) => vision.listen(0, "127.0.0.1", ok));
+const visionPort = vision.address().port;
 writeFileSync(f("Imported.md"), "# Imported note\n\nFrom a Markdown file.");
 ({ code, stderr } = await demo.runApp({
   env: {
@@ -554,6 +562,9 @@ writeFileSync(f("Imported.md"), "# Imported note\n\nFrom a Markdown file.");
       "make-key Hermes|add|/dev/null|Kitchen",
       "revoke-key Spare",
       `invite ${f("invite.txt")}`,
+      // Vision answers, Semantic Search doesn't: only the first is saved.
+      `connect-service vision|http://127.0.0.1:${visionPort}/v1|stand-in`,
+      "connect-service embed|http://127.0.0.1:9/v1|stand-in",
       "save-service summary|http://127.0.0.1:9/v1|stand-in",
       "sleep 500",
       `import ${f("Imported.md")}`,
@@ -575,6 +586,11 @@ const hermes = keys.find((k) => k.name === "Hermes");
 check("an Add only key limited to a notebook is made in Settings", hermes?.scope === "add" && hermes.notebook_name === "Kitchen", hermes);
 check("saving AI Summaries turns summaries on", settingsDump.features?.summaries === true, settingsDump.features);
 check("Import brings in Markdown files", (await ann.tree()).notes.some((n) => n.title === "Imported note"));
+const services = await ann.call("GET", "/admin/settings");
+check("an AI service is saved once its test passes", services.vision.enabled && services.vision.url.includes(`:${visionPort}/`), services.vision);
+check("one that doesn't answer isn't saved", !services.embed.enabled && services.embed.url === "" && /connect-service: /.test(stderr), services.embed);
+vision.close();
+await ann.call("PUT", "/admin/settings/vision", { url: "", model: "" });
 await ann.call("PUT", "/admin/settings/summary", { url: "", model: "" });
 
 // Joining with that invite link.

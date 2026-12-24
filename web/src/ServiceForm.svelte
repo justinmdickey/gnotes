@@ -6,7 +6,8 @@
   /**
    * Settings for an OpenAI-compatible service the server calls out to (speech-to-text, photo reading):
    * a row with a switch, like an AdwExpanderRow, that opens URL, model, optional key, an optional live
-   * URL, and Test and Save. Folded away while the service is off.
+   * URL, and Connect, which tests what's typed and saves it only when that works. Folded away while the
+   * service is off.
    */
   let {
     name,
@@ -51,14 +52,9 @@
   let clearKey = $state(false);
   let open = $state(settings.enabled);
   let testing = $state(false);
+  /** Connect with the URL emptied clears a saved service; there's nothing to test then. */
+  const clearing = $derived(!url.trim() && !!settings.url);
   let result = $state<{ ok: boolean; message: string } | null>(null);
-  const dirty = $derived(
-    url.trim() !== settings.url ||
-      model.trim() !== settings.model ||
-      (live && liveUrl.trim() !== (settings.realtime_url ?? "")) ||
-      key !== "" ||
-      clearKey,
-  );
 
   function input(): ServiceInput {
     const body: ServiceInput = { url, model };
@@ -70,15 +66,19 @@
 
   const failure = (err: unknown) => ({ ok: false, message: err instanceof ApiError ? err.message : "Couldn't reach the server" });
 
-  async function runTest() {
+  /** Tests a body, and saves it only when the service answered as it should. What the test said stays in the foot. */
+  async function connect(body: ServiceInput) {
     testing = true;
     result = null;
+    let tested: { ok: boolean; message: string };
     try {
-      result = await test(input());
+      tested = await test(body);
     } catch (err) {
-      result = failure(err);
+      tested = failure(err);
     }
     testing = false;
+    if (tested.ok && !(await apply(body))) return;
+    result = tested;
   }
 
   /** Puts the form back to what's saved. */
@@ -96,7 +96,7 @@
   async function toggle() {
     if (!open) {
       open = true;
-      if (settings.url && !settings.enabled) await apply({ url: settings.url, model: settings.model, realtime_url: settings.realtime_url, enabled: true });
+      if (settings.url && !settings.enabled) await connect({ url: settings.url, model: settings.model, realtime_url: settings.realtime_url, enabled: true });
       return;
     }
     if (settings.enabled) {
@@ -124,6 +124,8 @@
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
+    if (testing) return;
+    if (!clearing) return connect(input());
     if (await apply(input())) open = settings.enabled;
   }
 
@@ -181,7 +183,7 @@
   <div class="foot">
     <span class="status" class:ok={result?.ok} class:bad={result && !result.ok}>
       {#if testing}
-        <span class="spinner"></span> Testing…
+        <span class="spinner"></span> Checking…
       {:else if result}
         <Icon name={result.ok ? "check" : "close"} /> {result.message}
       {:else if settings.enabled}
@@ -190,8 +192,7 @@
         <span class="dot"></span> Off
       {/if}
     </span>
-    <button type="button" disabled={!url.trim() || testing} onclick={runTest}>Test</button>
-    <button type="submit" class="suggested" disabled={!dirty}>Save</button>
+    <button type="submit" class="suggested" disabled={testing || (!url.trim() && !clearing)}>{clearing ? "Remove" : "Connect"}</button>
   </div>
   {#if reindex && settings.enabled}
     <div class="reindex">

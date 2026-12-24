@@ -716,6 +716,15 @@ async fn run(main: &Rc<Main>, cmd: &str, arg: &str) {
                 super::settings::save_service(main, kind, body).await;
             }
         }
+        "connect-service" => {
+            let parts: Vec<&str> = arg.split('|').collect();
+            if let [kind @ ("whisper" | "vision" | "summary" | "embed"), url, model] = parts[..] {
+                let body = crate::api::ServiceInput { url: url.into(), model: model.into(), key: None, realtime_url: None, enabled: true };
+                if let Err(e) = super::settings::connect_service(main, kind, body).await {
+                    eprintln!("drive: connect-service: {e}");
+                }
+            }
+        }
         "import" => super::settings::import(main, vec![gtk::gio::File::for_path(arg)]).await,
         "summary" => {
             if let Some(e) = editor() {
